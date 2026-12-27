@@ -26,6 +26,7 @@ pub struct Catalogue {
     pub chimney_smoke: fn([f32; 3], u64) -> Generator,
     pub gull_flock: fn(u64) -> Generator,
     pub moored_jetty: fn(f32, &[(f32, bool)]) -> Generator,
+    pub waterside: fn(ThemeArchetype, crate::entry::waterside::Piece) -> Generator,
     pub tyre_stack: fn() -> Generator,
     pub windsock: fn() -> Generator,
 }
@@ -171,6 +172,17 @@ pub fn tyre_stack() -> Generator {
 /// The windsock of a landing strip.
 pub fn windsock() -> Generator {
     (table().windsock)()
+}
+
+/// What a seeded town builds and moors at its water.
+pub mod waterside {
+    use super::{Generator, ThemeArchetype, table};
+    pub use crate::entry::waterside::{Boat, PIER_WIDE, PIERS, Piece, QUAY, QUAY_STANDS, QUAY_TOP};
+
+    /// `piece` in the manner of `theme`.
+    pub fn piece(theme: ThemeArchetype, piece: Piece) -> Generator {
+        (table().waterside)(theme, piece)
+    }
 }
 
 /// The jetty a seeded world stands at its shore.

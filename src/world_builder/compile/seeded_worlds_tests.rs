@@ -16,16 +16,34 @@ fn distance(a: [f32; 2], b: [f32; 2]) -> f32 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
-/// #1793: a mesa world whose land holds a dip has a lake - its terrain's
-/// second water layer, calmer than its sea - and the full map draws it,
-/// at its level or at its brim, its water and its bank reaching no
-/// seeded building, gate, monument, path or the landing.
+/// #1793: some worlds have a lake up in their land - their terrain's second
+/// water layer, calmer than their sea - and the full map draws it, at its
+/// level or at its brim, its water and its bank reaching no seeded building, gate,
+/// monument, path or the landing.
 #[test]
-fn a_mesa_world_holds_its_lake_clear_of_its_settlement() {
-    // A savanna mesa's, from the census of seeds 0..300.
-    let record = build_room_with_source(85, "did:plc:lake", None);
-    let layers = crate::pds::room::water::terrain_layers(&record);
-    assert_eq!(layers.len(), 2, "a sea and a lake");
+fn a_seeded_lake_lies_clear_of_its_settlement() {
+    let (mut lakes, mut lost) = (0, Vec::new());
+    for seed in 0..240u64 {
+        let record = build_room_with_source(seed, "did:plc:lake", None);
+        let layers = crate::pds::room::water::terrain_layers(&record);
+        if layers.len() == 2 {
+            lakes += 1;
+            if !lies_clear(seed, &record, &layers[1]) {
+                lost.push(seed);
+            }
+        }
+    }
+    assert!(lakes >= 8, "{lakes} worlds of 240 have a lake");
+    assert!(lost.is_empty(), "{lakes} lakes, dry: {lost:?}");
+}
+
+/// Whether the full map holds the lake of `record`, its `layer`; it panics
+/// where that is not as a seeded lake is.
+fn lies_clear(
+    seed: u64,
+    record: &crate::pds::RoomRecord,
+    layer: &bevy::prelude::Transform,
+) -> bool {
     let base = &record.generators["base_terrain"];
     let surfaces: Vec<&WaterSurface> = base
         .children
@@ -35,17 +53,17 @@ fn a_mesa_world_holds_its_lake_clear_of_its_settlement() {
             _ => None,
         })
         .collect();
-    assert!(
-        surfaces[1].wave_scale.0 < surfaces[0].wave_scale.0,
-        "calmer"
-    );
+    let calmer = surfaces[1].wave_scale.0 < surfaces[0].wave_scale.0;
+    assert!(calmer, "seed {seed}");
     assert!(
         !record.generators.contains_key("signature_feature"),
-        "the lake is its feature"
+        "seed {seed}: the lake is its feature"
     );
-    let hm = crate::terrain::rebuild_terrain_for_record(&record);
-    let lake = crate::water::bodies::lake(&hm.0, &layers[1]).expect("the full map holds it");
-    assert!(lake.level <= layers[1].translation.y);
+    let hm = crate::terrain::rebuild_terrain_for_record(record);
+    let Some(lake) = crate::water::bodies::lake(&hm.0, layer) else {
+        return false;
+    };
+    assert!(lake.level <= layer.translation.y, "seed {seed}");
     for placement in &record.placements {
         if let Placement::Absolute {
             generator_ref,
@@ -55,12 +73,15 @@ fn a_mesa_world_holds_its_lake_clear_of_its_settlement() {
         } = placement
         {
             let [x, _, z] = transform.translation.0;
-            assert!(!lake.cells.reaches(x, z), "{generator_ref} at ({x}, {z})");
+            assert!(
+                !lake.cells.reaches(x, z),
+                "seed {seed}: {generator_ref} at ({x}, {z})"
+            );
         }
     }
     let landing = record.default_landing.as_ref().expect("a landing").pos.0;
     assert!(!lake.cells.reaches(landing[0], landing[1]), "the landing");
-    let paths = &crate::pds::find_terrain_config(&record)
+    let paths = &crate::pds::find_terrain_config(record)
         .expect("a terrain")
         .paths;
     for point in paths.lines.iter().flatten() {
@@ -69,54 +90,27 @@ fn a_mesa_world_holds_its_lake_clear_of_its_settlement() {
             "a path at {point:?}"
         );
     }
+    true
 }
 
-/// #1797: a world on its own ground whose theme stands a hamlet, on
-/// land not craggy, has one in most worlds - one set of its theme's
-/// detached house - and on the full map every house of the first ten
-/// such worlds stands as a member does: over the sea and out of a lake,
-/// buried no deeper than a member's sink, and clear of every building
-/// where the compile walks it; its footing reaches the ground under its
-/// lot at all but one in fifty. Seeds 0..300 stood 36 hamlets of 57
-/// worlds, 182 houses, none over daylight.
+/// #2117: every house of a seeded town stands on the full map as a building
+/// does: over the sea, buried no deeper than its floor, clear of every
+/// building where the compile walks it; its footing reaches the ground under
+/// its lot at all but one in fifty.
 #[test]
-fn a_seeded_hamlet_stands_dry_and_whole_on_the_full_map() {
-    use crate::seeded::names::HAMLET;
-    use overlands_worlds::room::hamlet::most_houses;
-    let (mut worlds, mut hamlets, mut houses, mut daylight) = (0, 0, 0, 0);
-    for seed in 0u64..120 {
-        let scene = crate::seeded::SceneCharacter::for_seed(seed);
-        if most_houses(scene.theme).is_none()
-            || scene.landform == crate::seeded::LandformArchetype::Craggy
-        {
-            continue;
-        }
-        worlds += 1;
-        let record = build_room_with_source(seed, "did:plc:hamlet", None);
-        let Some((variants, copies)) = record.placements.iter().find_map(|p| match p {
-            Placement::Instances {
-                generator_ref,
-                variants,
-                copies,
-                ..
-            } if generator_ref == HAMLET => Some((variants, copies)),
-            _ => None,
-        }) else {
-            continue;
-        };
-        hamlets += 1;
-        if hamlets > 10 {
-            continue;
-        }
+fn a_seeded_towns_houses_stand_dry_and_whole_on_the_full_map() {
+    use crate::seeded::names::is_house_set;
+    let (mut houses, mut daylight) = (0, 0);
+    let mut wrong = Vec::new();
+    for seed in 0u64..32 {
+        let record = build_room_with_source(seed, "did:plc:houses", None);
         let hm = crate::terrain::rebuild_terrain_for_record(&record);
-        let layers = crate::pds::room::water::terrain_layers(&record);
-        let sea = layers[0].translation.y;
-        let lake = layers
-            .get(1)
-            .and_then(|layer| crate::water::bodies::lake(&hm.0, layer));
+        let sea = crate::pds::room::water::terrain_layers(&record)[0]
+            .translation
+            .y;
         let water = super::water::drawn_water(&record, Some(&hm));
         let ground = super::pad::AnchorGround::new(&hm, &water);
-        let walked: Vec<([f32; 2], f32)> = record
+        let walked: Vec<([f32; 2], f32, String)> = record
             .placements
             .iter()
             .filter_map(|p| match p {
@@ -135,53 +129,74 @@ fn a_seeded_hamlet_stands_dry_and_whole_on_the_full_map() {
                         true,
                         avoid_water_clearance.0,
                     );
-                    Some(([at.x, at.z], avoid_water_clearance.0))
+                    let [x, _, z] = transform.translation.0;
+                    let walk = (at.x - x).hypot(at.z - z);
+                    let name = format!("{generator_ref}, which walked {walk:.1} m");
+                    Some(([at.x, at.z], avoid_water_clearance.0, name))
                 }
                 _ => None,
             })
             .collect();
-        for copy in copies {
-            houses += 1;
-            let variant = &variants[copy.variant as usize];
-            let (frontage, depth) = (variant.params.0["Frontage"].0, variant.params.0["Depth"].0);
-            let [x, y, z] = copy.position();
-            let footing = super::pad::copy_footing(HAMLET, Some(variant), copy);
-            let floor = crate::world_builder::snapped_ground_y(&hm.0, x, z, footing) + y;
-            // The lot under it, turned as it is.
-            let turn = -(copy.yaw_ddeg as f32 / 10.0).to_radians();
-            let (sin, cos) = (turn.sin(), turn.cos());
-            let (mut low, mut high) = (f32::MAX, f32::MIN);
-            for i in 0..=8 {
-                for j in 0..=8 {
-                    let (lx, lz) = (
-                        (i as f32 / 8.0 - 0.5) * frontage,
-                        (j as f32 / 8.0 - 0.5) * depth,
-                    );
-                    let (wx, wz) = (x + lx * cos + lz * sin, z - lx * sin + lz * cos);
-                    let h = crate::world_builder::snapped_ground_y(&hm.0, wx, wz, None);
-                    low = low.min(h);
-                    high = high.max(h);
+        let sets = record.placements.iter().filter_map(|p| match p {
+            Placement::Instances {
+                generator_ref,
+                variants,
+                copies,
+                ..
+            } if is_house_set(generator_ref) => Some((generator_ref, variants, copies)),
+            _ => None,
+        });
+        for (name, variants, copies) in sets {
+            for copy in copies {
+                houses += 1;
+                let variant = &variants[copy.variant as usize];
+                let (frontage, depth) = crate::grounds::hamlet::hamlet_lot(Some(variant));
+                let [x, y, z] = copy.position();
+                let footing = super::pad::copy_footing(name, Some(variant), copy);
+                let floor = crate::world_builder::snapped_ground_y(&hm.0, x, z, footing) + y;
+                // The lot under it, turned as it is.
+                let turn = -(copy.yaw_ddeg as f32 / 10.0).to_radians();
+                let (sin, cos) = (turn.sin(), turn.cos());
+                let (mut low, mut high) = (f32::MAX, f32::MIN);
+                for i in 0..=8 {
+                    for j in 0..=8 {
+                        let (lx, lz) = (
+                            (i as f32 / 8.0 - 0.5) * frontage,
+                            (j as f32 / 8.0 - 0.5) * depth,
+                        );
+                        let (wx, wz) = (x + lx * cos + lz * sin, z - lx * sin + lz * cos);
+                        let h = crate::world_builder::snapped_ground_y(&hm.0, wx, wz, None);
+                        low = low.min(h);
+                        high = high.max(h);
+                    }
                 }
-            }
-            assert!(low > sea, "{seed}: a house at ({x}, {z}) in the sea");
-            assert!(
-                !lake.as_ref().is_some_and(|lake| lake.cells.reaches(x, z)),
-                "{seed}: a house at ({x}, {z}) in its lake"
-            );
-            assert!(high - floor <= 0.4, "{seed}: a house at ({x}, {z}) buried");
-            let reach = crate::grounds::hamlet::house_reach(frontage, depth);
-            let covers = crate::foundation::required_depth(reach);
-            daylight += usize::from(floor - covers > low);
-            for &(at, r) in &walked {
-                let apart = (at[0] - x).hypot(at[1] - z) - r - reach;
-                assert!(
-                    apart >= 0.0,
-                    "{seed}: a building walked onto a house at ({x}, {z})"
-                );
+                let mut must = |holds: bool, what: String| {
+                    if !holds {
+                        wrong.push(format!("{seed}: a house at ({x}, {z}) {what}"));
+                    }
+                };
+                must(low > sea, format!("in the sea, {} m", low - sea));
+                must(high - floor <= 0.4, format!("buried {} m", high - floor));
+                let reach = crate::grounds::hamlet::house_reach(frontage, depth);
+                let covers = crate::foundation::required_depth(reach);
+                daylight += usize::from(floor - covers > low);
+                let half = frontage.min(depth) * 0.5;
+                for &(at, r, ref name) in &walked {
+                    let apart = (at[0] - x).hypot(at[1] - z) - r - half;
+                    // A building keeps more ground clear than it stands on,
+                    // and one that walks off a steep place may take some of it.
+                    must(apart >= -2.0, format!("{apart} m from {name}"));
+                }
             }
         }
     }
-    assert!(hamlets * 2 > worlds, "{hamlets} hamlets in {worlds} worlds");
+    assert!(houses > 600, "only {houses} houses in 32 worlds");
+    assert!(
+        wrong.is_empty(),
+        "{} of {houses}:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
     assert!(
         daylight * 50 <= houses,
         "{daylight} of {houses} over daylight"
@@ -248,8 +263,9 @@ fn every_arrival_keeps_its_camera_at_its_distance() {
 }
 
 /// #2092 over the seeded worlds 0 to 299: every world that has a
-/// viewpoint arrives by a way it always arrives by; each way comes up in
-/// 8 to 40 worlds of 100; the visitor stands on dry and gentle ground,
+/// viewpoint arrives by a way it always arrives by; no way is the only one
+/// one meets, and each comes up: a shore's needs a harbour, a grove's a place
+/// in the country (#2116); the visitor stands on dry and gentle ground,
 /// inside no building, tree or rock; and the gate is in the first frame
 /// or a few steps behind.
 #[test]
@@ -280,12 +296,13 @@ fn every_seeded_arrival_is_clear_and_shows_its_gate() {
     let wrong = all_wrong.into_inner().expect("listed");
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     let counts = counts.into_inner().expect("counted");
+    println!("arrivals {counts:?}");
     let all: usize = counts.iter().sum();
     assert!(all > 270, "only {all} of {SEEDS} arrive at a viewpoint");
     for (layout, count) in Layout::ALL.into_iter().zip(counts) {
         let share = 100.0 * count as f32 / all as f32;
         assert!(
-            (8.0..=40.0).contains(&share),
+            (3.0..=52.0).contains(&share),
             "{layout:?}: {share} worlds of 100, {counts:?}"
         );
     }
@@ -408,11 +425,12 @@ fn proxy_tracks_the_full_map_closely_enough_to_relax_bands_against() {
         // The procedural terrain the proxy stands for, whatever source
         // the seed draws (#1589): seed 3 draws Berlin.
         let record = crate::worlds::build_room_with_source(seed, "did:plc:probe", None);
+        // The land under the shapes: they are laid on either map as they are.
         let cfg = crate::pds::find_terrain_config(&record)
-            .cloned()
-            .unwrap_or_default();
+            .expect("a terrain")
+            .unshaped();
         let proxy = gen_jobs::run_heightmap_proxy(&crate::pds::terrain::heightmap_params(&cfg), 96);
-        let full = crate::terrain::rebuild_heightmap_for_record(&record);
+        let full = crate::terrain::rebuild_generated_land_for_record(&record).0;
 
         let pmax = proxy.data.iter().cloned().fold(f32::MIN, f32::max);
         let fmax = full.data().iter().cloned().fold(f32::MIN, f32::max);

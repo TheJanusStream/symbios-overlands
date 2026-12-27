@@ -165,24 +165,33 @@ fn draw(exe: &Path, thing: Thing, drawings: &Path) -> Result<(), String> {
             let (seed, room) = entry
                 .build("did:render:catalogue")
                 .ok_or("the entry found no seed")?;
-            let seed = seed.to_string();
-            let (focus, yaw) = match landmark_of(&room) {
-                Some([x, _, z]) => (
-                    format!("{x},{z}"),
-                    side_of_arrival(&room, [x, z]).unwrap_or(145.0),
-                ),
-                None => ("settlement".into(), 145.0),
-            };
+            // Its recipe with its kinds said: a bare seed may be Berlin's.
+            let seed = entry.recipe().map_or(seed.to_string(), |recipe| {
+                format!(
+                    "{seed}:land={:?},place={:?},theme={:?},climate={:?}",
+                    recipe.land, recipe.place, recipe.theme, recipe.biome
+                )
+            });
+            let landmark = landmark_of(&room).map(|[x, _, z]| [x, z]);
+            let yaw = landmark
+                .and_then(|at| side_of_arrival(&room, at))
+                .unwrap_or(145.0);
             let yaw = format!("--yaw={yaw:.0}");
             let (width, height) = (FRAME.0.to_string(), FRAME.1.to_string());
-            // Its landmark, from a little above, at ten in the morning: at the
-            // size of a stamp the view on arrival is mostly grass, and in a
-            // dark world mostly dark. From the side one arrives on, though:
-            // no wood stands between there and the landmark, where from any
-            // other side a tree can fill the picture.
-            add(&["--world", &seed, &format!("--focus={focus}")]);
-            add(&["--dist", "54", "--elev", "15", &yaw]);
-            add(&["--lift", "6", "--hour", "10"]);
+            // From the side one arrives on, so what it is known for stands
+            // behind the rest: at the size of a stamp the view on arrival is
+            // mostly grass. At ten on a clear morning: in a dark world, or a
+            // snowed in one, it would be mostly dark, or white.
+            add(&["--world", &seed, &yaw, "--hour", "10"]);
+            add(&["--weather", "overcast:0"]);
+            match landmark {
+                // A square of Berlin is streets on every side: its church.
+                Some([x, z]) if matches!(entry.ground, Ground::Berlin(_)) => {
+                    add(&[&format!("--focus={x},{z}"), "--lift", "6"]);
+                    add(&["--dist", "54", "--elev", "15"]);
+                }
+                _ => add(&["--focus=settlement", "--dist", "170", "--elev", "20"]),
+            }
             add(&["--width", &width, "--height", &height]);
         }
     }

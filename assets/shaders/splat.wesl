@@ -171,6 +171,8 @@ struct SplatUniforms {
     far_sky: vec4<f32>,
     far_air: vec4<f32>,
     far_look: vec4<f32>,
+    /// How many times as often as `tile_scale` says each layer repeats.
+    layer_repeats: vec4<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(106) var<uniform> splat_uniforms: SplatUniforms;
@@ -456,6 +458,8 @@ fn fragment(
 
         // Tiled UV - sampler Repeat mode handles wrapping, preserving GPU derivatives.
         let tiled_uv = in.uv * splat_uniforms.tile_scale;
+        let repeats = splat_uniforms.layer_repeats;
+        let rock_scale = splat_uniforms.triplanar_scale * repeats.z;
 
         // Triplanar data for the Rock layer - computed once, shared by albedo
         // and normal sampling below.
@@ -469,13 +473,13 @@ fn fragment(
         // Grass (0), Dirt (1), Snow (3) use standard top-down tiled UVs.
         // Rock (2) uses triplanar world-space projection to eliminate stretching
         // on steep cliff faces.
-        let a0 = textureSample(albedo_array, albedo_array_sampler, tiled_uv, 0);
-        let a1 = textureSample(albedo_array, albedo_array_sampler, tiled_uv, 1);
+        let a0 = textureSample(albedo_array, albedo_array_sampler, tiled_uv * repeats.x, 0);
+        let a1 = textureSample(albedo_array, albedo_array_sampler, tiled_uv * repeats.y, 1);
         let a2 = triplanar_albedo(
             albedo_array, albedo_array_sampler, 2,
-            world_pos, splat_uniforms.triplanar_scale, tp_weights,
+            world_pos, rock_scale, tp_weights,
         );
-        let a3 = textureSample(albedo_array, albedo_array_sampler, tiled_uv, 3);
+        let a3 = textureSample(albedo_array, albedo_array_sampler, tiled_uv * repeats.w, 3);
 
         pbr_input.material.base_color =
             a0 * weights.r + a1 * weights.g + a2 * weights.b + a3 * weights.a;
@@ -610,9 +614,9 @@ fn fragment(
             let tbn = calculate_tbn_mikktspace(in.world_normal, in.world_tangent);
 
             // Convert packed tangent-space normals → world space via the mesh TBN.
-            let n0 = textureSample(normal_array, normal_array_sampler, tiled_uv, 0).rgb;
-            let n1 = textureSample(normal_array, normal_array_sampler, tiled_uv, 1).rgb;
-            let n3 = textureSample(normal_array, normal_array_sampler, tiled_uv, 3).rgb;
+            let n0 = textureSample(normal_array, normal_array_sampler, tiled_uv * repeats.x, 0).rgb;
+            let n1 = textureSample(normal_array, normal_array_sampler, tiled_uv * repeats.y, 1).rgb;
+            let n3 = textureSample(normal_array, normal_array_sampler, tiled_uv * repeats.w, 3).rgb;
             let flip_y = STANDARD_MATERIAL_FLAGS_FLIP_NORMAL_MAP_Y;
             let wn0 = apply_normal_mapping(flip_y, tbn, false, is_front, n0);
             let wn1 = apply_normal_mapping(flip_y, tbn, false, is_front, n1);
@@ -621,7 +625,7 @@ fn fragment(
             // Rock: triplanar world-space conversion per projection plane.
             let wn2 = triplanar_normal_world(
                 normal_array, normal_array_sampler, 2,
-                world_pos, in.world_normal, splat_uniforms.triplanar_scale, tp_weights,
+                world_pos, in.world_normal, rock_scale, tp_weights,
             );
 
             pbr_input.N = normalize(

@@ -30,8 +30,8 @@ use crate::entry::{CatalogueEntry, StructureRole};
 /// sink alone - and the 90th percentile for building-sized footprints
 /// sits near `0.35 x radius`, which is what this is.
 ///
-/// Sizing to the *worst case* instead (`2 x BUILD_SLOPE_LIMIT`, the
-/// steepest ground the siter accepts) demands roughly double this and
+/// Sizing to the *worst case* instead (twice 0.28, the
+/// steepest ground the siter accepted then) demands roughly double this and
 /// would put a 4.5 m podium under an ordinary 8 m house to cover ground
 /// that 90 % of them never stand on. The long tail is real - the
 /// measured maximum is 25 m, on cliff-edge outliers - but no plinth

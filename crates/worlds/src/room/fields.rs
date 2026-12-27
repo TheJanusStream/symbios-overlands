@@ -202,6 +202,32 @@ pub fn farm(
     Some(farm)
 }
 
+/// The fields a place ploughs itself (`town::farm`), as they are painted: the
+/// theme's crops, or grain where it farms nothing of its own.
+pub fn sown(theme: ThemeArchetype, lots: &[super::town::Lot], seed: u64) -> Vec<SovereignField> {
+    let mut rng = ChaCha8Rng::seed_from_u64(seed ^ FIELDS_STREAM_SALT);
+    let own = farm(theme, BiomeArchetype::Lush, LandformArchetype::Rolling);
+    let crops = own.map_or(&[PLOUGHED, SPRING_WHEAT, RIPE_WHEAT, BARLEY][..], |farm| {
+        farm.crops
+    });
+    lots.iter()
+        .map(|lot| {
+            let kinds = (2 + (rng.next_u32() & 1) as usize).min(crops.len());
+            let start = rng.next_u32() as usize % crops.len();
+            let strip = range_f32(&mut rng, 5.0, 9.0);
+            SovereignField {
+                center: Fp2(lot.frame.at),
+                size: Fp2([lot.half[0] * 2.0, lot.half[1] * 2.0]),
+                bearing: Fp(bearing(lot.frame.right())),
+                strip: Fp(strip),
+                crops: (0..kinds)
+                    .map(|k| Fp3(crops[(start + k) % crops.len()]))
+                    .collect(),
+            }
+        })
+        .collect()
+}
+
 /// A field as drawn, before its ground is found: its length, its strips'
 /// width and how many, and its crops in turn.
 #[derive(Clone, Debug)]
@@ -492,7 +518,7 @@ mod tests {
             scale: CELL,
             data,
         };
-        TerrainProbe::new(&map, 0.0, crate::BUILD_SLOPE_LIMIT)
+        TerrainProbe::new(&map, 0.0)
     }
 
     fn view() -> Viewpoint {
@@ -504,7 +530,6 @@ mod tests {
             probe,
             view,
             kept: Kept(vec![Ground::disc(view.landing, 14.0)]),
-            wind: [0.0, 1.0],
             theme: ThemeArchetype::RuralFarmland,
         }
     }

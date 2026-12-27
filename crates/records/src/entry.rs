@@ -661,6 +661,66 @@ pub mod jetty {
     pub const BERTH_OFF: f32 = HEAD[0] * 0.5 + 0.95 + 0.35;
 }
 
+/// What a seeded town builds and moors at its water (#2117), and the numbers
+/// it is laid out by.
+pub mod waterside {
+    /// How long one length of quay wall is (m).
+    pub const QUAY: f32 = 8.0;
+    /// How far behind its face a length of quay stands on the ground (m): its
+    /// origin. Its stones cover the ground from the face to nearly there.
+    pub const QUAY_STANDS: f32 = 5.5;
+    /// How much higher its stones lie than the ground behind it (m).
+    pub const QUAY_TOP: f32 = 0.1;
+    /// How wide a pier is (m), and the lengths one is built in.
+    pub const PIER_WIDE: f32 = 2.8;
+    pub const PIERS: [f32; 3] = [16.0, 24.0, 34.0];
+
+    /// How large a boat of a town's fleet is.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum Boat {
+        /// To row, or to sit in.
+        Small,
+        /// To fish or to sail with.
+        Middle,
+        /// The ship in the harbour.
+        Large,
+    }
+
+    impl Boat {
+        /// Half her length and half her beam (m), oars and yards left out.
+        pub fn half(self) -> [f32; 2] {
+            match self {
+                Self::Small => [2.9, 1.1],
+                Self::Middle => [6.0, 2.0],
+                Self::Large => [12.5, 3.5],
+            }
+        }
+    }
+
+    /// One kind of thing at the water. The front of each looks out over it; a
+    /// boat's stem points along X.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum Piece {
+        /// A length of the quay's wall.
+        Quay,
+        /// A pier, the `n`th of [`PIERS`].
+        Pier(usize),
+        Bollard,
+        Lamp,
+        /// One of three heaps of goods.
+        Goods(usize),
+        Crane,
+        /// A harbour light.
+        Beacon,
+        Boat {
+            size: Boat,
+            /// Which of the town's three colours she wears.
+            colour: usize,
+            under_sail: bool,
+        },
+    }
+}
+
 /// What a person can turn about a street building that stands in a world
 /// (#2084): `items::street::dials` in the catalogue, which knows the building
 /// by its rules. `values` are its placement's own, `seed` its look.

@@ -65,6 +65,7 @@ pub static CATALOGUE: overlands_records::catalogue::Catalogue =
         chimney_smoke: items::fx::chimney_smoke,
         gull_flock: items::life::gull_flock,
         moored_jetty: items::crafts::jetty::moored,
+        waterside: items::crafts::waterside::piece,
         tyre_stack: items::crafts::tyre_stack::tyre_stack,
         windsock: items::crafts::windsock::windsock,
     };

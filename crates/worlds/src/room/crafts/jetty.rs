@@ -12,10 +12,16 @@
 //! deck's height over the water, unsnapped, and its boats are part of it
 //! (`catalogue::items::crafts::jetty::moored`), so they go where it goes.
 
-use super::{FARTHEST, Ground, MARGIN, Place, Siting, Stands, Wiring, facing, placed, unit};
+use super::{FARTHEST, Ground, MARGIN, Siting, facing, unit};
 use crate::catalogue::jetty as kit;
+use crate::pds::{Fp, Fp3, Fp4, Generator, Placement, TransformData};
 use crate::room::siting::TerrainProbe;
 use crate::seeded::names::JETTY;
+use rand_chacha::ChaCha8Rng;
+use rand_chacha::rand_core::{RngCore, SeedableRng};
+
+/// Sub-stream salt distinct from every sibling room deriver.
+const CRAFTS_STREAM_SALT: u64 = 0x1782_C4AF_1782_C4AF;
 
 /// How long a seeded jetty is (m): the kit's, which the compile reads its
 /// head's depth at.
@@ -75,11 +81,11 @@ fn seaward(probe: &TerrainProbe, at: [f32; 2]) -> Option<[f32; 2]> {
     unit(pull)
 }
 
-impl Place for Jetty {
+impl Jetty {
     /// The bank nearest the landing near the probe's water line, square to
     /// its shore, the sea past its length, clear of what is kept along all
     /// the way the compile may walk it.
-    fn site(siting: &Siting) -> Option<Self> {
+    pub(super) fn site(siting: &Siting) -> Option<Self> {
         let probe = siting.probe;
         let water = probe.water_y();
         siting
@@ -93,37 +99,45 @@ impl Place for Jetty {
                 let out = seaward(probe, land)?;
                 let past = water - probe.height_between(along(land, out, LENGTH + 2.0));
                 let jetty = Jetty { land, out };
-                (past >= SEA && siting.kept.clear(&jetty.ground()[0], MARGIN)).then_some(jetty)
+                (past >= SEA && siting.kept.clear(&jetty.ground(), MARGIN)).then_some(jetty)
             })
     }
 
     /// From the bank behind it to its head, its boats beside, and as far
     /// either way along its axis as the compile's walk may take it.
-    fn ground(&self) -> Vec<Ground> {
-        vec![Ground {
+    pub fn ground(&self) -> Ground {
+        Ground {
             a: along(self.land, self.out, -(kit::BACK + WALK)),
             b: along(self.land, self.out, LENGTH + WALK),
             r: kit::BERTH_OFF + 1.2,
-        }]
+        }
     }
 
-    /// The jetty and its boats at its deck's height over the water, running
-    /// out along its front: one boat lying out to sea, or a second beside
-    /// it lying back to the land.
-    fn wire(&self, wiring: &mut Wiring) {
-        let berths: Vec<(f32, bool)> = [(1.0, true), (-1.0, false)]
-            .into_iter()
-            .take(wiring.boats)
-            .collect();
-        wiring
-            .generators
-            .push((JETTY.to_string(), kit::moored(LENGTH, &berths)));
-        wiring.placements.push(placed(
-            JETTY,
-            self.land,
-            wiring.water_y + kit::FREEBOARD,
-            facing(self.out),
-            Stands::Placed(BANK_KEEP),
-        ));
+    /// The jetty and its boats, one or two by `seed`, and where it stands: at
+    /// its deck's height over the water at `water_y`, running out along its
+    /// front - one boat lying out to sea, a second beside it lying back to
+    /// the land. Unsnapped, the scatters keeping off its bank end by its name
+    /// (`compile::scatter::KEPT_BY_NAME`).
+    pub fn wire(&self, water_y: f32, seed: u64) -> (Generator, Placement) {
+        let mut rng = ChaCha8Rng::seed_from_u64(seed ^ CRAFTS_STREAM_SALT);
+        let boats = 1 + (rng.next_u32() & 1) as usize;
+        let berths = [(1.0, true), (-1.0, false)];
+        let half = facing(self.out) * 0.5;
+        let placement = Placement::Absolute {
+            generator_ref: JETTY.to_string(),
+            transform: TransformData {
+                translation: Fp3([self.land[0], water_y + kit::FREEBOARD, self.land[1]]),
+                // libm's (#1132), as a member's.
+                rotation: Fp4([0.0, libm::sinf(half), 0.0, libm::cosf(half)]),
+                scale: Fp3([1.0, 1.0, 1.0]),
+            },
+            snap_to_terrain: false,
+            avoid_water: false,
+            avoid_water_clearance: Fp(BANK_KEEP),
+            seed: None,
+            params: Default::default(),
+            size: Default::default(),
+        };
+        (kit::moored(LENGTH, &berths[..boats]), placement)
     }
 }

@@ -36,6 +36,14 @@ impl Sanitize for SovereignTerrainConfig {
             limits::MAX_HEIGHT_SCALE,
             50.0,
         ));
+        if let Some(height) = &mut self.band_height {
+            *height = Fp(clamp_finite(
+                height.0,
+                limits::MIN_HEIGHT_SCALE,
+                limits::MAX_HEIGHT_SCALE,
+                50.0,
+            ));
+        }
         self.octaves = self.octaves.clamp(1, limits::MAX_OCTAVES);
 
         // Noise / erosion coefficients. `unit` bounds the fields whose semantics
@@ -88,6 +96,10 @@ impl Sanitize for SovereignTerrainConfig {
             limits::MAX_TILE_SCALE,
             crate::basis::ground::TILE_SCALE,
         ));
+        for repeats in &mut self.material.layer_repeats {
+            let (least, most) = (limits::MIN_LAYER_REPEATS, limits::MAX_LAYER_REPEATS);
+            *repeats = Fp(clamp_finite(repeats.0, least, most, 1.0));
+        }
         // Cap per-variant octave-like fields so a forward-compat peer cannot
         // weaponise texture-size × octave blowups.
         for layer in self.material.layers.iter_mut() {
@@ -121,5 +133,14 @@ mod tests {
         cfg.material.tile_scale = Fp(0.0);
         cfg.sanitize();
         assert_eq!(cfg.material.tile_scale.0, limits::MIN_TILE_SCALE);
+        cfg.material.layer_repeats = [f32::NAN, 0.0, 3.0, 1.0e9].map(Fp);
+        cfg.sanitize();
+        let kept = [
+            1.0,
+            limits::MIN_LAYER_REPEATS,
+            3.0,
+            limits::MAX_LAYER_REPEATS,
+        ];
+        assert_eq!(cfg.material.layer_repeats, kept.map(Fp));
     }
 }

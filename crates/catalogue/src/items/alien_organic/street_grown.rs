@@ -114,7 +114,7 @@ pub(crate) fn materials() -> HashMap<String, SovereignMaterialSettings> {
         roughness: 0.25,
     };
     let dark_room = SovereignChitinConfig {
-        seam_width: Fp64(0.10),
+        seam_width: Fp64(0.05),
         ..Default::default()
     };
     let teal_wall = SovereignChitinConfig {

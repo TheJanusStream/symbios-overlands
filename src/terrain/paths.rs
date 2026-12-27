@@ -109,15 +109,27 @@ pub(crate) fn ways(
     paths: &crate::pds::SovereignPathsConfig,
     ground: Option<Ground<'_>>,
 ) -> Vec<(Vec<Vec2>, f32)> {
+    layered_ways(paths, ground)
+        .into_iter()
+        .map(|(line, width, _)| (line, width))
+        .collect()
+}
+
+/// [`ways`], each with the ground layer that paints it.
+fn layered_ways(
+    paths: &crate::pds::SovereignPathsConfig,
+    ground: Option<Ground<'_>>,
+) -> Vec<(Vec<Vec2>, f32, u8)> {
     let footways = paths.lines.len();
     paths
         .ways()
-        .map(|(line, width)| {
+        .zip(paths.way_layers())
+        .map(|((line, width), layer)| {
             let line: Vec<Vec2> = line.iter().map(|p| Vec2::from_array(p.0)).collect();
-            (line, width)
+            (line, width, layer)
         })
         .enumerate()
-        .filter(|(k, (line, width))| {
+        .filter(|(k, (line, width, _))| {
             *k < footways || ground.is_none_or(|ground| drawn(ground, line, *width))
         })
         .map(|(_, way)| way)
@@ -138,13 +150,37 @@ pub(crate) fn paint(
     paths: &crate::pds::SovereignPathsConfig,
     ground: Option<Ground<'_>>,
 ) {
-    let layer = usize::from(paths.layer);
-    if n < 2 || cell <= 0.0 || layer > 3 || paths.is_empty() {
+    if n < 2 || cell <= 0.0 || paths.layer > 3 || paths.is_empty() {
         return;
     }
+    // The paths' own layer first, then each a track names for itself, so a
+    // paved street lies over the lanes that meet it.
+    let ways = layered_ways(paths, ground);
+    let mut layers = vec![paths.layer];
+    for (_, _, layer) in &ways {
+        if *layer <= 3 && !layers.contains(layer) {
+            layers.push(*layer);
+        }
+    }
+    for layer in layers {
+        paint_layer(weights, n, cell, paths, ground, &ways, layer);
+    }
+}
+
+/// [`paint`] for the ways one ground layer paints - and, for the paths' own,
+/// the fields.
+fn paint_layer(
+    weights: &mut [[u8; 4]],
+    n: usize,
+    cell: f32,
+    paths: &crate::pds::SovereignPathsConfig,
+    ground: Option<Ground<'_>>,
+    ways: &[(Vec<Vec2>, f32, u8)],
+    layer: u8,
+) {
     let half = (n - 1) as f32 * cell * 0.5;
     let mut share = vec![0.0f32; n * n];
-    for (line, width) in &ways(paths, ground) {
+    for (line, width, _) in ways.iter().filter(|(_, _, own)| *own == layer) {
         let (inner, outer) = (width * 0.5, width * 0.5 + FEATHER);
         for pair in line.windows(2) {
             // In pieces no longer than PIECE, so each reads only the
@@ -169,15 +205,17 @@ pub(crate) fn paint(
     }
     // The fields (#1791): wholly the layer across each, fading over the
     // paths' feather past its edge - on `ground`, those it does not flood.
-    for field in fields(paths, ground) {
-        field_stroke(&mut share, n, cell, half, field);
+    if layer == paths.layer {
+        for field in fields(paths, ground) {
+            field_stroke(&mut share, n, cell, half, field);
+        }
     }
     for (texel, s) in weights.iter_mut().zip(share) {
         if s <= 0.0 {
             continue;
         }
         for (c, w) in texel.iter_mut().enumerate() {
-            let target = if c == layer { 255.0 } else { 0.0 };
+            let target = if c == usize::from(layer) { 255.0 } else { 0.0 };
             *w = (f32::from(*w) * (1.0 - s) + target * s).round() as u8;
         }
     }
@@ -316,6 +354,7 @@ mod tests {
             tracks: vec![crate::pds::SovereignTrack {
                 line: vec![Fp2([-16.0, 4.0]), Fp2([16.0, 4.0])],
                 width: Fp(18.0),
+                layer: None,
             }],
             fields: Vec::new(),
         };
@@ -349,6 +388,7 @@ mod tests {
         let track = |x: f32| crate::pds::SovereignTrack {
             line: line(x).into_iter().map(|p| Fp2(p.to_array())).collect(),
             width: Fp(12.0),
+            layer: None,
         };
         let paths = crate::pds::SovereignPathsConfig {
             lines: vec![vec![Fp2([-30.0, 0.0]), Fp2([-20.0, 0.0])]],

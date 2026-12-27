@@ -3296,14 +3296,14 @@ mod tests {
     /// and the second row, refused once, is drawn merged.
     #[test]
     fn a_room_merges_no_more_than_its_bound() {
-        use crate::world_builder::shape::MERGE_ROOM_MAX_TERMINALS;
+        use crate::world_builder::shape::MERGE_ROOM_MAX_BOXES;
         let mut record = test_record(1);
         record.generators.insert("row".to_string(), row_of_three());
         let mut app = compile_app(record);
         settle(&mut app);
         app.world_mut()
             .resource_mut::<ShapeMeshCache>()
-            .hold_merged(("elsewhere".to_string(), 0), MERGE_ROOM_MAX_TERMINALS - 3);
+            .hold_merged(("elsewhere".to_string(), 0), MERGE_ROOM_MAX_BOXES - 3);
         let edit = |app: &mut App, f: &dyn Fn(&mut RoomRecord)| {
             f(&mut app.world_mut().resource_mut::<LiveRoomRecord>().0);
             settle(app);

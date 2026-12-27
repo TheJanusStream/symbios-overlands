@@ -65,6 +65,11 @@ pub(super) fn draw_material_forge(
         egui::CollapsingHeader::new(format!("{} texture", label))
             .default_open(false)
             .show(ui, |ui| {
+                let repeats = &mut mat.layer_repeats[i];
+                fp_slider(ui, "Finer by", repeats, 0.1, 10.0, dirty).on_hover_text(
+                    "How many times as often this layer repeats as the tile scale says: a \
+                     street's stones want 3 or 4, a meadow 1.",
+                );
                 draw_ground_texture_bridge(
                     ui,
                     &mut mat.layers[i],

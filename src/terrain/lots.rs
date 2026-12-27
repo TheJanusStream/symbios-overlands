@@ -484,16 +484,11 @@ pub(crate) fn pool_for(
     .collect()
 }
 
-/// The scene a network's district grows from (#1772): at layout revision 3
-/// the world's own - its theme suited to its land, the settlement's scene -
-/// and before it the scene every world drew before ([`SceneCharacter::even`]),
-/// so a district grown then grows again byte for byte.
+/// The scene a network's district grows from (#1772): the world's own as it
+/// was drawn when the network's layout revision was the latest, so a district
+/// grown then grows again byte for byte ([`RoadConfig::scene`]).
 pub(crate) fn district_scene(did: &str, config: &RoadConfig) -> SceneCharacter {
-    if config.suits_land() {
-        SceneCharacter::for_did(did)
-    } else {
-        SceneCharacter::even_for_did(did)
-    }
+    config.scene(did)
 }
 
 /// [`inject_lots`] as layout revision 0 grows lots - every network saved

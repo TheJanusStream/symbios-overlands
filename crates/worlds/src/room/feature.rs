@@ -1,6 +1,6 @@
 //! A seeded world's signature feature (#1781): one memorable thing of its
 //! land by its settlement - a lone giant tree, a sea stack, a hilltop ruin,
-//! a stone ring or a lake in a dip of its land (#1793, [`super::lake`]) -
+//! a stone ring or a lake up in its land (#1793, [`super::lake`]) -
 //! from a table by its landform and biome ([`FeatureKind::candidates`],
 //! [`FeatureKind::lake_suits`]), sited on ground that fits it, clear of the
 //! settlement, its paths and the view down to its landmark, and - where any
@@ -10,9 +10,8 @@
 //! Which of its kinds a world tries first is drawn from a stream of its own,
 //! so that no other deriver's draws move; a kind no ground takes gives way
 //! to the next, and the stone ring, which fits nearly any land, comes last.
-//! A lake comes first wherever it suits: the land holds one in few worlds
-//! (the owner's choice of 2026-10-26, a lake only where the land holds one),
-//! and a world whose land holds none tries its kinds as before it.
+//! A lake comes first in one world of [`LAKES`] it suits: it is dug where it
+//! goes (#2116), so that most lands could have one.
 //!
 //! The siting reads the settlement's probe, ten metres a sample, which
 //! under-reads the full map's relief (#1773, #1788): a feature asks more
@@ -28,6 +27,7 @@
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::{RngCore, SeedableRng};
 
+use super::lake::Lake;
 use super::paths::{distance2, off_segment};
 use super::settlement::{SITE_SLOPE, facing, member_fits};
 use super::siting::TerrainProbe;
@@ -62,6 +62,9 @@ const LEAST_OFF: f32 = 0.99;
 /// How far a feature keeps off the ground of what stands in the
 /// settlement, and off its paths' edges (m).
 const MARGIN: f32 = 10.0;
+
+/// One in how many worlds that a lake suits tries for one first.
+const LAKES: f32 = 5.0;
 
 /// How many times its size a giant tree is drawn.
 const GIANT: f32 = 2.5;
@@ -143,8 +146,8 @@ pub enum FeatureKind {
     HilltopRuin,
     /// A ring of standing stones.
     StoneRing,
-    /// Water standing in a dip of the land above the sea (#1793): a second
-    /// terrain water layer, not a placement ([`super::lake`]).
+    /// Water standing in the land above the sea (#1793): dug there, and a
+    /// second terrain water layer, not a placement ([`super::lake`]).
     Lake,
 }
 
@@ -156,8 +159,7 @@ impl FeatureKind {
     }
 
     /// Whether a lake suits a world of `scene` (#1793): any but a desert's,
-    /// a badland's or an ice field's - its land decides, holding a lake in
-    /// few worlds of any biome (its basins are a mesa's, near enough all).
+    /// a badland's or an ice field's.
     pub fn lake_suits(scene: &SceneCharacter) -> bool {
         !matches!(
             scene.biome,
@@ -228,9 +230,8 @@ pub struct SignatureFeature {
     pub slug: &'static str,
     /// The seed its draw takes: a ruin's grammar, a stack's chunks.
     pub seed: u64,
-    /// A lake's water layer: its level and its rectangle about `at`, the
-    /// floor of its basin (#1793).
-    pub lake: Option<super::lake::LakeLayer>,
+    /// The lake to be dug at `at` (#1793).
+    pub lake: Option<Lake>,
 }
 
 /// What a world's signature feature keeps clear of (#1781).
@@ -266,35 +267,24 @@ pub fn choose(
     let ruin = pick(&RUINS, &mut rng);
     let turn = unit_f32(&mut rng) * std::f32::consts::TAU;
     let draw = rng.next_u64();
+    let lake = Lake::drawn(&mut rng);
+    let watered = unit_f32(&mut rng) < 1.0 / LAKES;
     // The stone ring stays last: it fits nearly any land, so a kind tried
     // after it would never stand.
     let before_the_ring = kinds.len() - 1;
     if before_the_ring > 1 {
         kinds[..before_the_ring].rotate_left(first % before_the_ring);
     }
-    // A lake first, wherever the land holds one (#1793).
-    if FeatureKind::lake_suits(scene) {
+    if watered && FeatureKind::lake_suits(scene) {
         kinds.insert(0, FeatureKind::Lake);
     }
     kinds.into_iter().find_map(|kind| {
-        if kind == FeatureKind::Lake {
-            let (at, radius, lake) = super::lake::site(probe, viewpoint, clear)?;
-            return Some(SignatureFeature {
-                kind,
-                at,
-                yaw: 0.0,
-                radius,
-                slug: "",
-                seed: draw,
-                lake: Some(lake),
-            });
-        }
         let slug = match kind {
             FeatureKind::HilltopRuin => ruin,
             FeatureKind::StoneRing => "stone_circle",
             FeatureKind::GiantTree | FeatureKind::SeaStack | FeatureKind::Lake => "",
         };
-        let (at, radius) = site(probe, kind, slug, viewpoint, clear)?;
+        let (at, radius) = site(probe, (kind, slug, &lake), viewpoint, clear)?;
         let yaw = match kind {
             FeatureKind::HilltopRuin | FeatureKind::StoneRing => {
                 facing([viewpoint.landing[0] - at[0], viewpoint.landing[1] - at[1]])
@@ -308,13 +298,13 @@ pub fn choose(
             radius,
             slug,
             seed: draw,
-            lake: None,
+            lake: (kind == FeatureKind::Lake).then_some(lake),
         })
     })
 }
 
-/// Where a feature of `kind` (drawn from `slug` where it is built) stands
-/// best round the arrival of `viewpoint`, and its reach: of the points a
+/// Where a feature of `kind` (drawn from `slug` where it is built, `lake`
+/// where it is one) stands best round the arrival of `viewpoint`, and its reach: of the points a
 /// probe cell apart between [`NEAREST`] and [`FARTHEST`] of the landing and
 /// off the view's heading, those whose ground takes it - clear by
 /// [`MARGIN`] of what `clear` holds, the paths' edges - scored by whether
@@ -323,8 +313,7 @@ pub fn choose(
 /// crest it stands on. The first of equals.
 fn site(
     probe: &TerrainProbe,
-    kind: FeatureKind,
-    slug: &str,
+    (kind, slug, lake): (FeatureKind, &str, &Lake),
     viewpoint: &Viewpoint,
     clear: &KeepClear,
 ) -> Option<([f32; 2], f32)> {
@@ -333,6 +322,7 @@ fn site(
     let radius = match (kind, entry) {
         (FeatureKind::GiantTree, _) => CLEARING,
         (FeatureKind::SeaStack, _) => STACK_RADIUS,
+        (FeatureKind::Lake, _) => lake.reach(),
         (_, Some(entry)) => entry.footprint().clearance,
         (_, None) => return None,
     };
@@ -375,6 +365,7 @@ fn site(
                     )
                 }
                 (FeatureKind::SeaStack, _) => (stands_at_sea(probe, at), probe.water_y() + 6.0),
+                (FeatureKind::Lake, _) => (lake.fits(probe, at), height + 0.5),
                 (FeatureKind::HilltopRuin, Some(entry)) => (
                     probe.prominence(at) >= CREST && built_fits(probe, at, entry, radius),
                     height + 4.0,
@@ -497,15 +488,52 @@ fn land_within(probe: &TerrainProbe, at: [f32; 2], reach: f32) -> Option<f32> {
     nearest
 }
 
+/// One of a sea stack's chunks: where its middle is over the sea floor at the
+/// stack's own middle (m), its radius, and how it is stretched.
+type Chunk = ([f32; 3], f32, [f32; 3]);
+
+/// What the sea has left standing off a shore (#2116), each rising some 26 m
+/// off the sea floor: a stack with a lesser one beside it, an arch with
+/// its stump, and a row of needles.
+const STACKS: [&[Chunk]; 3] = [
+    &[
+        ([0.0, 4.5, 0.0], 6.2, [1.0; 3]),
+        ([0.8, 13.5, 0.3], 4.8, [0.95, 1.5, 1.0]),
+        ([-0.5, 21.0, 0.6], 3.4, [1.0, 1.45, 0.9]),
+        ([8.0, 4.0, 2.4], 3.6, [1.0, 1.5, 1.0]),
+        ([8.3, 9.5, 2.0], 2.6, [0.9, 1.4, 1.0]),
+    ],
+    &[
+        ([-6.0, 4.5, 0.0], 5.0, [1.0, 1.25, 1.1]),
+        ([-6.6, 13.0, 0.3], 3.7, [1.0, 1.7, 1.1]),
+        ([-4.6, 20.6, 0.2], 3.9, [1.2, 1.0, 1.0]),
+        ([0.6, 23.0, 0.0], 3.7, [1.55, 0.85, 0.95]),
+        ([5.6, 19.8, -0.4], 3.3, [1.05, 1.15, 0.95]),
+        ([6.6, 11.5, -0.4], 2.9, [1.0, 2.1, 1.0]),
+        ([6.4, 3.4, -0.2], 4.0, [1.0, 1.2, 1.05]),
+        ([8.6, 3.4, 4.0], 2.4, [1.0, 1.8, 1.0]),
+    ],
+    &[
+        ([0.0, 6.0, 0.0], 3.6, [1.05, 2.3, 1.0]),
+        ([0.5, 17.0, 0.2], 2.5, [0.9, 3.4, 0.95]),
+        ([-6.2, 5.0, 1.2], 3.1, [1.0, 2.2, 1.0]),
+        ([-6.0, 13.0, 1.5], 1.9, [0.95, 3.0, 0.95]),
+        ([5.4, 4.6, -1.0], 2.7, [1.0, 3.4, 1.0]),
+        ([-9.4, 3.4, 2.4], 2.2, [1.0, 2.8, 1.0]),
+        ([9.8, 2.8, -1.8], 2.0, [1.0, 2.7, 1.0]),
+    ],
+];
+
 /// A sea stack (#1781): rock of the world's own - `stone` and `gap` its
 /// palette's light and dark - hewn as its boulders are, faceted chunks
-/// twisted and tapered, piled into a stack rising some 26 m off the sea
-/// floor at the generator's origin, with a lesser one beside it; the
-/// chunks' turns and twist are `seed`'s. The stack stands at least 14 m
-/// clear of the deepest water it is sited in ([`STACK_DEPTH`]).
+/// twisted and tapered, piled into one of [`STACKS`] on the sea floor at the
+/// generator's origin; which of them, and the chunks' turns and twist, are
+/// `seed`'s. It stands at least 14 m clear of the deepest water it is sited
+/// in ([`STACK_DEPTH`]).
 pub fn sea_stack(stone: [f32; 3], gap: [f32; 3], seed: u64) -> Generator {
     let mut rng = ChaCha8Rng::seed_from_u64(seed);
     let twist = 0.3 + unit_f32(&mut rng) * 0.3;
+    let shape = STACKS[(unit_f32(&mut rng) * STACKS.len() as f32) as usize % STACKS.len()];
     let chunk = |radius: f32, twist: f32| {
         Generator::from_kind(GeneratorKind::Sphere {
             radius: Fp(radius),
@@ -532,23 +560,19 @@ pub fn sea_stack(stone: [f32; 3], gap: [f32; 3], seed: u64) -> Generator {
             },
         })
     };
-    // The stack's foot, the root: unstretched, so that what stands on it,
-    // in its frame, keeps its own shape.
-    let mut stack = chunk(6.2, twist);
-    stack.transform.translation = Fp3([0.0, 4.5, 0.0]);
-    // Each `(offset in the foot's frame, radius, stretch)`: the stack's
-    // upper chunks, then the lesser stack's two.
-    let parts = [
-        ([0.8, 9.0, 0.3], 4.8, [0.95, 1.5, 1.0]),
-        ([-0.5, 16.5, 0.6], 3.4, [1.0, 1.45, 0.9]),
-        ([8.0, -0.5, 2.4], 3.6, [1.0, 1.5, 1.0]),
-        ([8.3, 5.0, 2.0], 2.6, [0.9, 1.4, 1.0]),
-    ];
-    for (offset, radius, stretch) in parts {
+    // The root is a stone inside the first chunk, turned no way and
+    // unstretched, so that the chunks, in its frame, keep their own shapes.
+    let (foot, radius, _) = shape[0];
+    let mut stack = chunk(radius * 0.7, twist);
+    stack.transform.translation = Fp3(foot);
+    for &(at, radius, stretch) in shape {
         let mut part = chunk(radius, -twist);
         // libm's (#1132): the turn is in the record every peer derives.
         let half = unit_f32(&mut rng) * std::f32::consts::PI;
-        part.transform.translation = Fp3(offset);
+        part.transform.translation = Fp3([at[0] - foot[0], at[1] - foot[1], at[2] - foot[2]]);
+        // A chunk much longer one way than another keeps to a small turn: an
+        // arch's crown lies across its legs.
+        let half = if stretch[0] > 1.4 { half * 0.04 } else { half };
         part.transform.rotation = Fp4([0.0, libm::sinf(half), 0.0, libm::cosf(half)]);
         part.transform.scale = Fp3(stretch);
         stack.children.push(part);
@@ -618,7 +642,7 @@ mod tests {
                 })
                 .collect(),
         };
-        let coast = TerrainProbe::new(&map, 0.0, crate::BUILD_SLOPE_LIMIT);
+        let coast = TerrainProbe::new(&map, 0.0);
         let near = land_within(&coast, [-35.0, 5.0], 70.0).expect("the coast is in reach");
         assert!((36.0..=46.0).contains(&near), "{near}");
         assert_eq!(land_within(&coast, [-200.0, 5.0], 70.0), None);
@@ -688,7 +712,17 @@ mod tests {
         assert!(FeatureKind::HilltopRuin.is_built() && FeatureKind::StoneRing.is_built());
         assert!(!FeatureKind::GiantTree.is_built() && !FeatureKind::SeaStack.is_built());
         let stack = sea_stack([0.5; 3], [0.2; 3], 7);
-        assert_eq!(stack.children.len(), 4);
         assert_ne!(stack, sea_stack([0.5; 3], [0.2; 3], 8), "the seed turns it");
+        let shapes: std::collections::BTreeSet<_> = (0..40)
+            .map(|seed| sea_stack([0.5; 3], [0.2; 3], seed).children.len())
+            .collect();
+        assert_eq!(shapes.len(), STACKS.len(), "the seed picks its shape");
+        // A stack is sited by its reach: no chunk stands past it.
+        for (shape, chunks) in STACKS.iter().enumerate() {
+            for ([x, _, z], radius, stretch) in *chunks {
+                let reach = x.hypot(*z) + radius * stretch[0].max(stretch[2]).min(1.1);
+                assert!(reach <= STACK_RADIUS + 0.3, "{shape}: a chunk at {x}, {z}");
+            }
+        }
     }
 }

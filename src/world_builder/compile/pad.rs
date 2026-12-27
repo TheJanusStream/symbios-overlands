@@ -5,7 +5,7 @@
 //! a single sample at the anchor centre leaves the whole footprint
 //! tilted around that one point, so on a hillside the uphill wall sinks
 //! into the ground by `slope × radius` while the downhill wall lifts off
-//! it by the same amount. At the derive-time `BUILD_SLOPE_LIMIT` of 0.28
+//! it by the same amount. On ground that rises 0.28 in one
 //! and a typical 8 m clearance that is ±2.2 m of error, against the
 //! 0.35 m foundation bite the record authors.
 //!
@@ -179,7 +179,7 @@ pub(crate) fn copy_footing(
     variant: Option<&crate::pds::InstanceVariant>,
     copy: &crate::pds::InstanceCopy,
 ) -> Option<Footing> {
-    (generator_ref == crate::seeded::names::HAMLET).then(|| {
+    crate::seeded::names::is_house_set(generator_ref).then(|| {
         let (frontage, depth) = crate::grounds::hamlet::hamlet_lot(variant);
         Footing::building(crate::grounds::hamlet::house_reach(frontage, depth) * copy.scale())
     })
@@ -838,6 +838,7 @@ mod tests {
         let strip = |x: f32| crate::pds::SovereignTrack {
             line: vec![crate::pds::Fp2([x, -30.0]), crate::pds::Fp2([x, 30.0])],
             width: crate::pds::Fp(12.0),
+            layer: None,
         };
         let flooded = [strip(20.0)];
         let sock = placed(32.0, 0.0, 0.0);
@@ -905,7 +906,7 @@ mod tests {
     /// is left above the resolved floor, so no wall starts underground.
     #[test]
     fn no_ground_in_the_footprint_rises_above_the_resolved_height() {
-        // A slope steeper than BUILD_SLOPE_LIMIT, plus a cross-ridge, so
+        // A slope steeper than a seeded place builds on, plus a cross-ridge, so
         // the high point is neither the centre nor a single edge sample.
         let hm = map_from(|x, z| 0.3 * x + 2.0 * (-(z * z) / 50.0).exp());
         let (cx, cz) = (5.0, -4.0);

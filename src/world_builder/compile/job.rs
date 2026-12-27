@@ -495,6 +495,11 @@ impl FingerprintPass {
             .into_iter()
             .map(|(x, z, reach)| [x, z, reach])
             .collect();
+        // And its quay (#2117), whose lengths are copies as well.
+        let quays: Vec<[f32; 6]> = crate::grounds::hamlet::quay_grounds(record)
+            .into_iter()
+            .map(|(middle, along, [hl, hd])| [middle.x, middle.y, along.x, along.y, hl, hd])
+            .collect();
         Self {
             water_level: Some(room_water.key()),
             terrain: serde_json::to_value(&land).ok(),
@@ -503,6 +508,7 @@ impl FingerprintPass {
                 && paths.is_none()
                 && orchards.is_empty()
                 && houses.is_empty()
+                && quays.is_empty()
             {
                 Some(serde_json::Value::Null)
             } else {
@@ -517,7 +523,7 @@ impl FingerprintPass {
                         f32::from(u8::from(landing.avoid_water)),
                     ]
                 });
-                serde_json::to_value((&structures, landing, paths, &orchards, &houses)).ok()
+                serde_json::to_value((&structures, landing, paths, &orchards, &houses, &quays)).ok()
             },
             play: play.clone(),
         }
@@ -862,31 +868,61 @@ mod tests {
         assert_ne!(fingerprints(&record)[scatter], before);
     }
 
-    /// #1797: every scatter is rebuilt when a seeded hamlet's house moves,
+    /// #1797: every scatter is rebuilt when a seeded town's house moves,
     /// which it keeps off - though the set's own unit is not, its copies
     /// being followed in place (#1644).
     #[test]
-    fn a_hamlets_moved_house_reaches_every_scatters_fingerprint() {
+    fn a_towns_moved_house_reaches_every_scatters_fingerprint() {
         use crate::pds::Placement;
-        // A farm on its own ground, with a hamlet.
-        let mut record = crate::worlds::build_room_with_source(34, "did:plc:fp_test", None);
+        let farm = crate::seeded::recipe::Recipe::for_seed(34)
+            .with("land=valley,place=farm,theme=ruralfarmland,climate=meadow")
+            .expect("a recipe");
+        let mut record = crate::worlds::build_room_of(farm, "did:plc:fp_test");
         let scatter = record
             .placements
             .iter()
             .position(|p| matches!(p, Placement::Scatter { .. }))
             .expect("a seeded scatter");
-        let hamlet = record
+        let houses = record
             .placements
             .iter()
-            .position(|p| p.generator_ref() == Some(crate::seeded::names::HAMLET))
-            .expect("a seeded hamlet");
+            .position(|p| {
+                p.generator_ref()
+                    .is_some_and(crate::seeded::names::is_house_set)
+            })
+            .expect("a seeded town's houses");
         let before = fingerprints(&record);
-        if let Placement::Instances { copies, .. } = &mut record.placements[hamlet] {
+        if let Placement::Instances { copies, .. } = &mut record.placements[houses] {
             copies[0].x_cm += 500;
         }
         let after = fingerprints(&record);
         assert_ne!(after[scatter], before[scatter], "a moved house");
-        assert_eq!(after[hamlet], before[hamlet], "its set followed in place");
+        assert_eq!(after[houses], before[houses], "its set followed in place");
+    }
+
+    /// And so when a length of its quay moves (#2117).
+    #[test]
+    fn a_towns_moved_quay_reaches_every_scatters_fingerprint() {
+        use crate::pds::Placement;
+        let harbour = crate::seeded::recipe::Recipe::for_seed(34)
+            .with("land=harbour,place=harbourfront,theme=medieval,climate=coastal")
+            .expect("a recipe");
+        let mut record = crate::worlds::build_room_of(harbour, "did:plc:fp_test");
+        let scatter = record
+            .placements
+            .iter()
+            .position(|p| matches!(p, Placement::Scatter { .. }))
+            .expect("a seeded scatter");
+        let before = fingerprints(&record);
+        let quay = record
+            .placements
+            .iter_mut()
+            .find(|p| p.generator_ref() == Some(crate::seeded::names::QUAY));
+        let Some(Placement::Instances { copies, .. }) = quay else {
+            panic!("a harbour town has its quay");
+        };
+        copies[0].x_cm += 500;
+        assert_ne!(fingerprints(&record)[scatter], before[scatter]);
     }
 
     /// #1791: every scatter is rebuilt when a field's ground or a seeded
@@ -896,8 +932,11 @@ mod tests {
     #[test]
     fn a_field_or_an_orchard_edit_reaches_the_scatters_and_a_recolour_nothing() {
         use crate::pds::{Fp, Fp3, GeneratorKind, Placement};
-        // A farm on its own ground, with two fields and an orchard.
-        let mut record = crate::worlds::build_room_with_source(34, "did:plc:fp_test", None);
+        // A farm on its own ground, with fields and an orchard.
+        let farm = crate::seeded::recipe::Recipe::for_seed(34)
+            .with("land=valley,place=farm,theme=ruralfarmland,climate=meadow")
+            .expect("a recipe");
+        let mut record = crate::worlds::build_room_of(farm, "did:plc:fp_test");
         let scatter = record
             .placements
             .iter()

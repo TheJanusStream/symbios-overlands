@@ -219,7 +219,7 @@ fn seeded_room_bytes_are_pinned() {
 /// `1..=40`: the square, every generator's rkey, the placements and the
 /// landing. Moving the gate's spot, the monument's or the draw moves every
 /// unsaved Berlin room on every peer - a migration, never a re-bless.
-/// Moved six times, by the owner's decisions: #1637 made every seeded square
+/// Moved seven times, by the owner's decisions: #1637 made every seeded square
 /// a kilometre, and only the squares moved; #1789 wrapped the landing's yaw
 /// into [0, 360), as the sanitiser holds it, and only the yaws moved; #1923
 /// gave the catalogue's lamps authored lights (seeded worlds get lights, the
@@ -230,7 +230,10 @@ fn seeded_room_bytes_are_pinned() {
 /// draws every theme's gates and monuments anew, set by set (the owner's
 /// standing order, 2026-12-22), and only the generator hashes move with each;
 /// #2091 drew the grounds' broken cells at the size of a step (the review of
-/// the look, 2026-12-24), and only the generator hashes moved.
+/// the look, 2026-12-24), and only the generator hashes moved; #2117 plans no
+/// town for a square any more only to read off it which way its gate stands
+/// (the owner let every unsaved world change, 2026-12-27): the way is one of
+/// sixteen winds, the seed's own, and only placements and landings moved.
 #[test]
 fn seeded_berlin_room_bytes_are_pinned() {
     use symbios_overlands::seeded::{RegionSource, SourceKind, fnv1a_64};

@@ -517,12 +517,12 @@ pub(super) fn apply_splat_textures(
     // The record's texture tiling (#1669: the Tile scale slider wrote it for
     // months while the shader read the constant), and the rock layer's
     // world-space scale, as dense as the top-down layers'.
-    let tile_scale = record
+    let material = record
         .as_ref()
         .and_then(|r| crate::pds::find_terrain_config(&r.0))
-        .map_or(crate::basis::ground::TILE_SCALE, |c| {
-            c.material.tile_scale.0
-        });
+        .map(|c| &c.material);
+    let tile_scale = material.map_or(crate::basis::ground::TILE_SCALE, |m| m.tile_scale.0);
+    let layer_repeats = material.map_or(Vec4::ONE, |m| m.layer_repeats.map(|times| times.0).into());
     let triplanar_scale = tile_scale / world_extent.max(1.0);
 
     if let Some(mut mat) = materials.get_mut(&splat_mat.0) {
@@ -530,7 +530,7 @@ pub(super) fn apply_splat_textures(
             &mut mat,
             wm_handle,
             (albedo_array, normal_array),
-            (tile_scale, triplanar_scale),
+            (tile_scale, triplanar_scale, layer_repeats),
             &water,
         );
 
@@ -624,7 +624,7 @@ fn enable_splat(
     mat: &mut SplatTerrainMaterial,
     weight_map: Handle<Image>,
     (albedo_array, normal_array): (Handle<Image>, Handle<Image>),
-    (tile_scale, triplanar_scale): (f32, f32),
+    (tile_scale, triplanar_scale, layer_repeats): (f32, f32, Vec4),
     water: &crate::water::bodies::RoomWater,
 ) {
     textured_surface(&mut mat.base);
@@ -634,6 +634,7 @@ fn enable_splat(
     mat.extension.uniforms.enabled = 1;
     mat.extension.uniforms.tile_scale = tile_scale;
     mat.extension.uniforms.triplanar_scale = triplanar_scale;
+    mat.extension.uniforms.layer_repeats = layer_repeats;
     let (water_y, strength) = moisture(water);
     mat.extension.uniforms.water_y = water_y;
     mat.extension.uniforms.moisture_depth = tcfg::splat::MOISTURE_DEPTH;
@@ -1067,7 +1068,8 @@ pub(super) fn free_referenced_splat_sources(
 }
 
 /// The splat mapper the ground's weight map is generated with: the record's
-/// four rules, heights scaled from fractions of `height_scale` to metres -
+/// four rules, heights scaled from fractions of the height its bands are read
+/// over to metres -
 /// or the canonical defaults for a record with no terrain generator. Pulling
 /// the rules from the record is what lets the World Editor re-balance the
 /// ground without a recompile.
@@ -1078,7 +1080,7 @@ pub(super) fn free_referenced_splat_sources(
 pub fn record_splat_mapper(record: Option<&crate::pds::RoomRecord>) -> SplatMapper {
     let (rules, hs) = record
         .and_then(|r| {
-            crate::pds::find_terrain_config(r).map(|c| (c.material.rules, c.height_scale.0))
+            crate::pds::find_terrain_config(r).map(|c| (c.material.rules, c.bands_over().0))
         })
         .unwrap_or_else(|| {
             (

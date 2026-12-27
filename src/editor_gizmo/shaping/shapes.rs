@@ -21,6 +21,13 @@ pub fn piece(record: &RoomRecord, index: usize) -> Option<&ShapedPiece> {
     shapes(record).get(index)?.piece()
 }
 
+/// The shapes a hand laid or changed: not the seeded land's own.
+pub fn by_hand(record: &RoomRecord) -> impl Iterator<Item = &LandShape> {
+    shapes(record)
+        .iter()
+        .filter(|shape| shape.piece().is_none_or(|piece| !piece.seeded))
+}
+
 /// Its name on the screen.
 pub fn name(piece: &ShapedPiece) -> &'static str {
     match piece.kind {
@@ -97,6 +104,7 @@ pub fn add(record: &mut RoomRecord, mut piece: ShapedPiece) -> Result<usize, Str
             limits::MAX_LAND_SHAPES
         ));
     }
+    piece.seeded = false;
     if piece.seed == 0 {
         piece.seed = seed_of(&piece, terrain.shapes.len());
     }
@@ -119,7 +127,8 @@ fn seed_of(piece: &ShapedPiece, before: usize) -> u32 {
         .max(1)
 }
 
-/// Change the shape `index` as `change` says. Refused, it stays as it was.
+/// Change the shape `index` as `change` says, which makes one of the seeded
+/// land's own the owner's. Refused, it stays as it was.
 pub fn change(
     record: &mut RoomRecord,
     index: usize,
@@ -127,6 +136,7 @@ pub fn change(
 ) -> Result<(), String> {
     let mut next = piece(record, index).ok_or(GONE)?.clone();
     change(&mut next);
+    next.seeded = false;
     if let Some(why) = refusal(record, &next) {
         return Err(why);
     }
@@ -173,8 +183,11 @@ mod tests {
     use super::*;
     use crate::pds::Fp;
 
+    /// A world whose land has no shapes of its own.
     fn world() -> RoomRecord {
-        crate::worlds::build_room_for_did("did:plc:shaper")
+        let mut record = crate::worlds::build_room_for_did("did:plc:shaper");
+        terrain_mut(&mut record).expect("a terrain").shapes.clear();
+        record
     }
 
     fn written(record: &RoomRecord) -> serde_json::Value {
@@ -202,6 +215,22 @@ mod tests {
         remove(&mut record, 0).expect("off");
         assert!(remove(&mut record, 0).is_err());
         assert_eq!(written(&record), before, "nothing of it is left");
+    }
+
+    /// A seeded land's shape becomes its owner's with the first change, and
+    /// not by a look at it.
+    #[test]
+    fn a_changed_shape_is_its_owners() {
+        let mut record = world();
+        let mut own = hill([0.0, 0.0]);
+        own.seeded = true;
+        let terrain = terrain_mut(&mut record).expect("a terrain");
+        terrain.shapes = vec![own.clone().into(), own.into()];
+        assert_eq!(by_hand(&record).count(), 0);
+        change(&mut record, 1, |piece| piece.height = Fp(9.0)).expect("higher");
+        assert_eq!(by_hand(&record).next(), shapes(&record).last());
+        add(&mut record, hill([50.0, 0.0])).expect("a hill");
+        assert_eq!(by_hand(&record).count(), 2);
     }
 
     #[test]

@@ -71,6 +71,13 @@ pub(super) fn draw_terrain_forge(
             );
             fp_slider(ui, "Height scale", &mut cfg.height_scale, 1.0, 500.0, dirty)
                 .on_hover_text("How tall the hills are. Everything gets steeper together.");
+            if let Some(over) = &mut cfg.band_height {
+                fp_slider(ui, "Layers measured over", over, 1.0, 500.0, dirty).on_hover_text(
+                    "The height in metres that the Material's rules count as 1. A seeded \
+                     world's mountains are shapes laid over low ground, so its layers are \
+                     measured over the whole land and not over its height scale.",
+                );
+            }
         });
 
     egui::CollapsingHeader::new("Algorithm")

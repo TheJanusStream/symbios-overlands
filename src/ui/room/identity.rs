@@ -17,11 +17,12 @@ use crate::pds::identity::{clean_world_name, world_name_refusal};
 use crate::pds::{BannerDivision, BannerMark, WorldIdentity};
 use crate::seeded::SceneCharacter;
 
-/// What a suggestion is drawn from: the world's seed - its land - and the
-/// borough a Berlin square lies in.
+/// What a suggestion is drawn from: the world's seed, the scene it drew - its
+/// land - and the borough a Berlin square lies in.
 #[derive(Clone, Copy)]
 pub(super) struct Suggestions {
     pub seed: u64,
+    pub scene: SceneCharacter,
     pub berlin: Option<geodata::berlin::Borough>,
 }
 
@@ -29,14 +30,10 @@ impl Suggestions {
     /// The `n`th suggestion for the world: the 0th is the one a seeded
     /// world derives, and each after it another of its land's.
     fn nth(self, n: u64) -> WorldIdentity {
-        let scene = match self.berlin {
-            Some(_) => SceneCharacter::even(self.seed),
-            None => SceneCharacter::for_seed(self.seed),
-        };
         let stream = self
             .seed
             .wrapping_add(n.wrapping_mul(0x9E37_79B9_7F4A_7C15));
-        crate::worlds::identity(&scene, stream, self.berlin)
+        crate::worlds::identity(&self.scene, stream, self.berlin)
     }
 }
 
@@ -181,9 +178,10 @@ mod tests {
     fn suggestions_start_with_the_worlds_own() {
         let suggestions = Suggestions {
             seed: 42,
+            scene: SceneCharacter::own_ground(42),
             berlin: None,
         };
-        let own = crate::worlds::identity(&SceneCharacter::for_seed(42), 42, None);
+        let own = crate::worlds::identity(&SceneCharacter::own_ground(42), 42, None);
         assert_eq!(suggestions.nth(0), own);
         let names: std::collections::HashSet<String> =
             (0..8).map(|n| suggestions.nth(n).name).collect();
@@ -191,6 +189,7 @@ mod tests {
         // A Berlin square's are all its borough's name, its banners various.
         let berlin = Suggestions {
             seed: 42,
+            scene: SceneCharacter::even(42),
             berlin: Some(geodata::berlin::Borough::Pankow),
         };
         assert!((0..8).all(|n| berlin.nth(n).name == "Pankow"));

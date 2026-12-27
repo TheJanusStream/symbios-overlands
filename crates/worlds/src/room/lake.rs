@@ -1,92 +1,50 @@
-//! A seeded world's signature lake (#1793): water standing in a dip of its
-//! land above the sea - a second terrain water layer, which the compile
-//! fills round its point to its level within its rectangle
-//! (`water::bodies::lake`, #1760).
+//! A seeded world's lake up in its land (#1793): water standing over the sea,
+//! a second terrain water layer, which the compile fills round its point to
+//! its level within its rectangle (`water::bodies::lake`, #1760).
 //!
-//! It is sited as the other features are ([`super::feature`]), after the
-//! settlement and its paths, on the probe: a basin whose floor lies between
-//! [`NEAREST`] and [`FARTHEST`] of the arrival - a cell lower than its four
-//! neighbours, filled as water fills it until it would run over its rim
-//! ([`TerrainProbe::basins_near`]). Its water stands [`SPILL_MARGIN`] under
-//! that rim at the most, covers [`MOST_CELLS`] cells at the most, and is
-//! [`LEAST_DEPTH`] deep and [`LEAST_CELLS`] cells wide at the least. The
-//! probe under-reads the full map's relief (#1773) - its shores by many
-//! metres along a gentle bank - so the layer's rectangle reaches
-//! [`RECT_PAD`] past the probe's lake, and that whole rectangle keeps
-//! [`MARGIN`] off every building, path, landing and gate, the view down to
-//! the landmark among them: whatever the full map floods, it floods nothing
-//! of the settlement. The full map's dip is deeper than the probe reads,
-//! and its rim notched where the probe reads it whole: where its water
-//! would run past the rectangle, the compile stands it at its brim
-//! (`water::bodies::brim`), the highest its ground holds there - about half
-//! the seeded lakes, a few metres under their level. The basin the first
-//! frame shows, beside the landmark and near the reach the other features
-//! keep, is the best; the first of equals.
-//!
-//! The probe's land holds few basins deep enough (#1793's census: of 4,317
-//! over 211 worlds, 48 two metres deep), near enough all of them a mesa's
-//! pits between its terraces: a lake stands where the land holds one, the
-//! owner's choice of 2026-10-26, in about one world in ten.
+//! It is dug where it goes (#2116): a level place with a hollow in it, sited
+//! as the other features are ([`super::feature`]) on gentle ground well over
+//! the sea. It used to stand in a dip the land happened to hold, and the
+//! composed lands hold none: what the probe took for one between two of its
+//! samples was dry on the full map in five of six. The place is made level at
+//! a height over the sea that is known ([`Lake::dug`]), so its rim is
+//! whole and its water stands where the record says.
 
-use super::feature::KeepClear;
-use super::paths::off_segment;
+use rand_chacha::ChaCha8Rng;
+
 use super::siting::TerrainProbe;
-use super::viewpoint::Viewpoint;
+use crate::pds::types::Fp;
+use crate::pds::{LandShapeKind, ShapedPiece};
+use crate::seeded::scene::range_f32;
 
-/// How near the arrival a lake's floor lies at the least, and at the most
-/// (m): as the other features.
-const NEAREST: f32 = 50.0;
-const FARTHEST: f32 = 260.0;
+/// How deep its floor lies under its rim, and how far under the rim its
+/// water stands (m).
+const DEPTH: f32 = 5.0;
+const FREEBOARD: f32 = 0.7;
 
-/// How far over the sea a lake's floor lies at the least (m): a dip by the
-/// shore is the sea's.
+/// How wide its floor is, and how far its banks run up from it (m).
+const FLOOR: f32 = 10.0;
+const BANKS: f32 = 14.0;
+
+/// How wide its shore is, level, before the land begins again, and how far
+/// that runs in to it (m).
+const SHORE: f32 = 4.0;
+const SIDES: f32 = 20.0;
+
+/// How much its ground may rise and fall for it, and how high over the sea
+/// all of that lies at the least (m).
+const RELIEF: f32 = 8.0;
 const OVER_THE_SEA: f32 = 4.0;
-
-/// How many cells a basin's water may cover before it runs over its rim
-/// for the basin to be read at all: a dip as wide as a valley floor is no
-/// lake's.
-const BASIN_CELLS: usize = 400;
-
-/// How many probe cells a lake covers at the most (about 7,000 m2 on a
-/// 10 m probe), and at the least.
-const MOST_CELLS: usize = 60;
-const LEAST_CELLS: usize = 4;
-
-/// How far under its basin's rim a lake's water stands at the least (m):
-/// the full map's rim can be notched where the probe reads it whole.
-const SPILL_MARGIN: f32 = 1.5;
-
-/// How deep a lake stands over its floor at the least, on the probe (m).
-const LEAST_DEPTH: f32 = 1.0;
-
-/// How far its rectangle reaches past the probe's lake (m): the full map's
-/// shore lies metres off the probe's along a gentle bank.
-const RECT_PAD: f32 = 25.0;
-
-/// How far a lake's rectangle keeps off the ground of what stands in the
-/// settlement, and off its paths' edges (m): as a feature does.
-const MARGIN: f32 = 10.0;
-
-/// How far off the view's heading a lake lies best, and at the most, as
-/// the cosine of that angle: as a feature does.
-const BEST_OFF: f32 = 0.94;
-const LEAST_OFF: f32 = 0.99;
-
-/// How far from the arrival a lake lies best (m).
-const BEST_REACH: f32 = 120.0;
 
 /// How calm a lake is beside the sea: its waves and foam this share of the
 /// sea's.
 pub const CALM: f32 = 0.3;
 
-/// How opaque a lake reads from above at the least: a mesa's pit holds
-/// water metres deep, and the sea's own plane stands in the bottom of most
-/// (#1793's critic: 51 of 91 lakes over ground below the sea), which a
-/// clear lake would show through it as a second shore.
+/// How opaque a lake reads from above at the least: a clear one a few metres
+/// deep is a pit with a gloss.
 pub const DEEP: f32 = 0.9;
 
-/// A signature lake's water layer: its level and its rectangle about its
-/// point - the feature's `at`, its basin's floor.
+/// A lake's water layer: its level and its rectangle about its point.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LakeLayer {
     /// Its water's level (world Y).
@@ -96,239 +54,134 @@ pub struct LakeLayer {
     pub half: [f32; 2],
 }
 
-impl LakeLayer {
-    /// How far round its point its rectangle reaches at the most (m): the
-    /// ground what is sited after it keeps off.
+/// A lake to be dug: how long it is, how it bends and how it lies.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lake {
+    /// Half its middle line's length, and how far that bows aside (m).
+    half: f32,
+    bow: f32,
+    /// The way it lies (radians).
+    turn: f32,
+}
+
+impl Lake {
+    pub fn drawn(rng: &mut ChaCha8Rng) -> Self {
+        Self {
+            half: range_f32(rng, 7.0, 20.0),
+            bow: range_f32(rng, 4.0, 12.0),
+            turn: range_f32(rng, 0.0, std::f32::consts::TAU),
+        }
+    }
+
+    /// How far round its middle its made ground reaches (m).
     pub fn reach(&self) -> f32 {
-        (self.half[0] * self.half[0] + self.half[1] * self.half[1]).sqrt()
+        self.half + FLOOR * 0.5 + BANKS + SHORE + SIDES * 0.5
     }
-}
 
-/// The best basin for a lake round the arrival of `viewpoint` (see the
-/// module docs), clear of what `clear` holds: its point, its reach and its
-/// layer. `None` where no basin takes one.
-pub fn site(
-    probe: &TerrainProbe,
-    viewpoint: &Viewpoint,
-    clear: &KeepClear,
-) -> Option<([f32; 2], f32, LakeLayer)> {
-    let landing = viewpoint.landing;
-    let heading = viewpoint.toward;
-    let edge = probe.half_extent();
-    let mut best: Option<(f32, [f32; 2], LakeLayer)> = None;
-    for basin in probe.basins_near(landing, NEAREST, FARTHEST, OVER_THE_SEA, BASIN_CELLS) {
-        let at = basin.floor_at;
-        let (dx, dz) = (at[0] - landing[0], at[1] - landing[1]);
-        let far = (dx * dx + dz * dz).sqrt();
-        let off = (dx * heading[0] + dz * heading[1]) / far;
-        if off > LEAST_OFF {
-            continue;
-        }
-        let level = match basin.level_for(MOST_CELLS) {
-            Some(full) => full.min(basin.spill - SPILL_MARGIN),
-            None => basin.spill - SPILL_MARGIN,
-        };
-        if level - basin.floor < LEAST_DEPTH {
-            continue;
-        }
-        let water: Vec<[f32; 2]> = basin.under(level).collect();
-        if water.len() < LEAST_CELLS {
-            continue;
-        }
-        // Its rectangle about its point: the probe's lake, each cell's half
-        // and the pad; and how far its water reaches round it.
-        let cell = probe.cell_size();
-        let half = water.iter().fold([0.0f32; 2], |half, p| {
-            [
-                half[0].max((p[0] - at[0]).abs()),
-                half[1].max((p[1] - at[1]).abs()),
-            ]
+    /// Whether the ground of `probe` at `at` takes it.
+    pub fn fits(&self, probe: &TerrainProbe, at: [f32; 2]) -> bool {
+        let ground = probe.footprint(at, self.reach());
+        ground.relief <= RELIEF && ground.above_water >= OVER_THE_SEA
+    }
+
+    /// The shapes that dig it at `at`, and its water: the ground there raised
+    /// far out of the sea, sunk to the sea and levelled over that, so that
+    /// its height is known whatever lay there; and the hollow in it.
+    pub fn dug(&self, probe: &TerrainProbe, at: [f32; 2]) -> ([ShapedPiece; 4], LakeLayer) {
+        let (sin, cos) = (libm::sinf(self.turn), libm::cosf(self.turn));
+        let line = [(-self.half, 0.0), (0.0, self.bow), (self.half, 0.0)].map(|(x, z)| {
+            // Its middle lies in the middle of its bow.
+            let z = z - self.bow * 0.5;
+            [at[0] + x * cos + z * sin, at[1] - x * sin + z * cos]
         });
-        let water_reach = (half[0] * half[0] + half[1] * half[1]).sqrt() + cell * 0.5;
-        let half = half.map(|h| h + cell * 0.5 + RECT_PAD);
-        if at[0].abs() + half[0] > edge || at[1].abs() + half[1] > edge {
-            continue;
-        }
-        let lake = LakeLayer { level, half };
-        if !keeps_clear(at, half, clear) {
-            continue;
-        }
-        // Its water seen over its pit's rim, not past it.
-        let mut score = if viewpoint.shows(probe, at, level + 0.5, water_reach) {
-            3.0
-        } else {
-            0.0
+        let rim = probe.height_between(at) - probe.water_y();
+        let shape = |kind, width: f32, sides: f32, height: f32| {
+            let mut shape = ShapedPiece::new(kind, line);
+            shape.width = Fp(width);
+            shape.sides = Fp(sides);
+            shape.height = Fp(height);
+            shape.weathered = Fp(0.0);
+            shape.seeded = true;
+            shape
         };
-        score -= (off - BEST_OFF).abs() * 8.0;
-        score -= ((far - BEST_REACH) / BEST_REACH).abs();
-        if off < 0.0 {
-            // Behind the arrival: met on the way out, not seen coming in.
-            score -= 2.0;
-        }
-        if best.as_ref().is_none_or(|(kept, ..)| score > *kept) {
-            best = Some((score, at, lake));
-        }
+        let wide = FLOOR + 2.0 * (BANKS + SHORE);
+        let shapes = [
+            shape(LandShapeKind::Hill, wide - 4.0, 1.5, 45.0),
+            shape(LandShapeKind::Bay, wide * 0.9, wide * 0.05 + 1.0, 0.2),
+            shape(LandShapeKind::Level, wide, SIDES, rim + 0.13),
+            shape(LandShapeKind::Hill, FLOOR, BANKS, -DEPTH),
+        ];
+        let half = self.half + self.bow * 0.5 + FLOOR * 0.5 + BANKS + 2.0;
+        let layer = LakeLayer {
+            level: probe.water_y() + rim - FREEBOARD,
+            half: [half; 2],
+        };
+        (shapes, layer)
     }
-    best.map(|(_, at, lake)| (at, lake.reach(), lake))
-}
-
-/// Whether the rectangle `half` round `at` keeps [`MARGIN`] off every disc
-/// of `clear` and off its paths' edges.
-fn keeps_clear(at: [f32; 2], half: [f32; 2], clear: &KeepClear) -> bool {
-    // How far `p` lies outside the rectangle: nought inside it.
-    let outside = |p: [f32; 2]| {
-        let (dx, dz) = (
-            ((p[0] - at[0]).abs() - half[0]).max(0.0),
-            ((p[1] - at[1]).abs() - half[1]).max(0.0),
-        );
-        (dx * dx + dz * dz).sqrt()
-    };
-    let width = clear.width * 0.5;
-    let reach = (half[0] * half[0] + half[1] * half[1]).sqrt();
-    clear
-        .stands
-        .iter()
-        .all(|&(spot, r)| outside(spot) >= r + MARGIN)
-        && clear
-            .paths
-            .iter()
-            .flat_map(|line| line.windows(2))
-            .all(|pair| {
-                // A way past the rectangle's reach is clear of it; a nearer
-                // one is read a metre apart along it.
-                off_segment(at, pair[0], pair[1]) >= reach + width + MARGIN
-                    || way_clear(pair[0], pair[1], &outside, width + MARGIN)
-            })
-}
-
-/// Whether every point of the way `a`-`b`, read a metre apart, lies
-/// `margin` or more outside the rectangle `outside` measures.
-fn way_clear(a: [f32; 2], b: [f32; 2], outside: &impl Fn([f32; 2]) -> f32, margin: f32) -> bool {
-    let length = ((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1])).sqrt();
-    let steps = length.ceil().max(1.0) as usize;
-    (0..=steps).all(|k| {
-        let t = k as f32 / steps as f32;
-        outside([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]) >= margin
-    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rand_chacha::rand_core::SeedableRng;
 
-    /// A plain about 10 m over the sea, rising a centimetre a metre east,
-    /// and a bowl 6 m deep, 60 m across, 120 m east of an arrival looking
-    /// north: its rim lowest to the west, where its water runs over.
-    fn bowl() -> TerrainProbe {
-        const GRID: usize = 96;
-        const CELL: f32 = 10.0;
-        let half = (GRID - 1) as f32 * CELL * 0.5;
-        let height = |x: f32, z: f32| {
-            let r = (x - 120.0).hypot(z);
-            10.0 + (x - 120.0) * 0.01 - 6.0 * (1.0 - (r / 30.0).min(1.0)).powi(2)
-        };
-        let data = (0..GRID * GRID)
-            .map(|i| {
-                height(
-                    (i % GRID) as f32 * CELL - half,
-                    (i / GRID) as f32 * CELL - half,
-                )
-            })
-            .collect();
+    /// A hillside that rises a tenth from west to east, the sea at `sea`.
+    fn hillside(sea: f32) -> TerrainProbe {
+        const GRID: usize = 160;
+        const CELL: f32 = 6.0;
         let map = gen_jobs::HeightmapData {
             width: GRID as u32,
             height: GRID as u32,
             scale: CELL,
-            data,
-        };
-        TerrainProbe::new(&map, 0.0, crate::BUILD_SLOPE_LIMIT)
-    }
-
-    fn view() -> Viewpoint {
-        Viewpoint::looking([0.0, 0.0], [0.0, -1.0], 0.2)
-    }
-
-    /// The bowl takes a lake: its point the bowl's floor, its water under
-    /// the rim by the margin, deep enough, and its rectangle round the
-    /// bowl with the pad.
-    #[test]
-    fn a_bowl_holds_a_lake() {
-        let probe = bowl();
-        let view = view();
-        let clear = KeepClear {
-            stands: &[],
-            paths: &[],
-            width: 2.5,
-        };
-        let (at, reach, lake) = site(&probe, &view, &clear).expect("a lake");
-        assert!(
-            (at[0] - 120.0).abs() <= 10.0 && at[1].abs() <= 10.0,
-            "{at:?}"
-        );
-        // Its rim's lowest, to the west, is 9.7 m.
-        assert!(lake.level <= 9.7 - SPILL_MARGIN + 0.1, "{lake:?}");
-        assert!(
-            lake.level - probe.height_between(at) >= LEAST_DEPTH,
-            "{lake:?}"
-        );
-        for half in lake.half {
-            assert!(
-                (RECT_PAD..=30.0 + RECT_PAD + 10.0).contains(&half),
-                "{lake:?}"
-            );
-        }
-        assert!((reach - lake.reach()).abs() < 1e-6);
-    }
-
-    /// A building or a path inside the lake's rectangle and its margin
-    /// keeps the lake away; one well clear of it does not.
-    #[test]
-    fn a_lake_keeps_off_the_settlement_and_its_paths() {
-        let probe = bowl();
-        let view = view();
-        let near = [([150.0, 0.0], 8.0)];
-        let blocked = KeepClear {
-            stands: &near,
-            paths: &[],
-            width: 2.5,
-        };
-        assert!(
-            site(&probe, &view, &blocked).is_none(),
-            "a building in its way"
-        );
-        let way = vec![vec![[120.0, -200.0], [120.0, 200.0]]];
-        let crossed = KeepClear {
-            stands: &[],
-            paths: &way,
-            width: 2.5,
-        };
-        assert!(site(&probe, &view, &crossed).is_none(), "a path across it");
-        let far = [([-200.0, 0.0], 8.0)];
-        let clear = KeepClear {
-            stands: &far,
-            paths: &[],
-            width: 2.5,
-        };
-        assert!(site(&probe, &view, &clear).is_some(), "a building far off");
-    }
-
-    /// A probe with no dip holds no lake.
-    #[test]
-    fn a_plain_holds_none() {
-        let map = gen_jobs::HeightmapData {
-            width: 96,
-            height: 96,
-            scale: 10.0,
-            data: (0..96 * 96)
-                .map(|i| 10.0 + (i % 96) as f32 * 0.01)
+            data: (0..GRID * GRID)
+                .map(|i| 5.0 + (i % GRID) as f32 * CELL * 0.1)
                 .collect(),
         };
-        let probe = TerrainProbe::new(&map, 0.0, crate::BUILD_SLOPE_LIMIT);
-        let clear = KeepClear {
-            stands: &[],
-            paths: &[],
-            width: 2.5,
+        TerrainProbe::new(&map, sea)
+    }
+
+    /// Dug into a hillside a lake is closed all round: its floor well under
+    /// its water, its rim over it, its rectangle past its banks.
+    #[test]
+    fn a_dug_lake_holds_its_water() {
+        let probe = hillside(0.0);
+        for seed in 0..40 {
+            let lake = Lake::drawn(&mut ChaCha8Rng::seed_from_u64(seed));
+            let at = [20.0, -35.0];
+            assert!(lake.fits(&probe, at) == (probe.footprint(at, lake.reach()).relief <= RELIEF));
+            let (shapes, layer) = lake.dug(&probe, at);
+            let dug = probe.shaped(&shapes);
+            let floor = dug.height_between(at);
+            assert!(layer.level - floor > 2.0, "{lake:?}: {floor}, {layer:?}");
+            // Round it, a step outside its banks.
+            let round = lake.half + lake.bow * 0.5 + FLOOR * 0.5 + BANKS;
+            for k in 0..24 {
+                let turn = k as f32 / 24.0 * std::f32::consts::TAU;
+                let highest = (0..12)
+                    .map(|out| round * out as f32 / 11.0)
+                    .map(|out| [at[0] + out * turn.sin(), at[1] + out * turn.cos()])
+                    .map(|p| dug.height_between(p))
+                    .fold(f32::MIN, f32::max);
+                assert!(highest > layer.level + 0.3, "{lake:?}: {highest} at {turn}");
+            }
+        }
+    }
+
+    /// The sea's edge takes none, nor does a slope too long for it.
+    #[test]
+    fn a_lake_lies_over_the_sea_on_gentle_ground() {
+        let short = Lake {
+            half: 7.0,
+            bow: 6.0,
+            turn: 0.0,
         };
-        assert!(site(&probe, &view(), &clear).is_none());
+        let far_up = [300.0, 0.0];
+        assert!(short.fits(&hillside(0.0), far_up));
+        assert!(!short.fits(&hillside(80.0), far_up), "at the sea's edge");
+        let long = Lake {
+            half: 20.0,
+            ..short
+        };
+        assert!(!long.fits(&hillside(0.0), far_up), "too much of a slope");
     }
 }

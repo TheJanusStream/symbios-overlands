@@ -22,6 +22,10 @@ pub const MAX_TEXTURE_SIZE: u32 = 4096;
 /// slider's range: one tile across the whole terrain to five hundred.
 pub const MIN_TILE_SCALE: f32 = 1.0;
 pub const MAX_TILE_SCALE: f32 = 500.0;
+/// How many times as often as the ground's tile one layer of it repeats, at
+/// the least and at the most.
+pub const MIN_LAYER_REPEATS: f32 = 0.1;
+pub const MAX_LAYER_REPEATS: f32 = 10.0;
 /// A world's paths (#1779): how many lines, how many points in all, how
 /// far from the middle a point may stand (m, the landing's own bound), and
 /// how narrow and how wide a path may be (m).
@@ -46,10 +50,11 @@ pub const MAX_LAND_SHAPE_WIDTH: f32 = 1_000.0;
 pub const MAX_LAND_SHAPE_SIDES: f32 = 500.0;
 pub const MAX_LAND_SHAPE_HEIGHT: f32 = 500.0;
 /// A world's tracks (#1782): how many, how many points and metres in all,
-/// and how wide each - an airstrip's 12 m, a car's track's 6 m.
-pub const MAX_TRACKS: usize = 4;
-pub const MAX_TRACK_POINTS: usize = 256;
-pub const MAX_TRACK_LENGTH: f32 = 2_000.0;
+/// and how wide each - an airstrip's 12 m, a car's track's 6 m, a town's
+/// streets and the strips its squares are paved in (#2117).
+pub const MAX_TRACKS: usize = 40;
+pub const MAX_TRACK_POINTS: usize = 512;
+pub const MAX_TRACK_LENGTH: f32 = 4_000.0;
 pub const MIN_TRACK_WIDTH: f32 = 2.0;
 pub const MAX_TRACK_WIDTH: f32 = 30.0;
 /// A world's fields (#1791): at most four - the ground shader's uniform

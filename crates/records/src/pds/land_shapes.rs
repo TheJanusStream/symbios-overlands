@@ -111,6 +111,9 @@ pub struct ShapedPiece {
     /// Where its weathering is counted from, when its first point is not
     /// that place any more: a ridge keeps its crags while one end is pulled.
     pub pin: Option<Fp2>,
+    /// The seeded land's own, touched by no hand since: another roll of the
+    /// world brings its own in its place, and keeps what a hand laid.
+    pub seeded: bool,
 }
 
 impl ShapedPiece {
@@ -126,6 +129,7 @@ impl ShapedPiece {
             weathered: Fp(start.weathered),
             seed: 0,
             pin: None,
+            seeded: false,
         }
     }
 
@@ -281,6 +285,8 @@ struct PieceOnWire {
     seed: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pin: Option<Fp2>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    seeded: bool,
 }
 
 fn is_zero(seed: &u32) -> bool {
@@ -299,6 +305,7 @@ impl Serialize for LandShape {
                 weathered: (piece.weathered.on_wire() != Fp::ONE).then_some(piece.weathered),
                 seed: piece.seed,
                 pin: piece.pin,
+                seeded: piece.seeded,
             }
             .serialize(s),
             Self::Newer(value) => value.serialize(s),
@@ -322,6 +329,7 @@ impl<'de> Deserialize<'de> for LandShape {
             weathered: read.weathered.unwrap_or(start.weathered),
             seed: read.seed,
             pin: read.pin,
+            seeded: read.seeded,
         }))
     }
 }
@@ -384,6 +392,7 @@ mod tests {
             let mut piece = ShapedPiece::new(kind, [[1.5, -2.25], [40.0, 8.0]]);
             piece.seed = n as u32;
             piece.weathered = Fp(n as f32 / 5.0);
+            piece.seeded = n % 2 == 0;
             terrain.shapes.push(piece.into());
             assert_eq!(LandShapeKind::of_word(kind.word()), Some(kind));
             assert_eq!(json!(kind), json!(kind.word()), "one word everywhere");

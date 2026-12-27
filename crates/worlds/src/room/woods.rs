@@ -140,6 +140,9 @@ const FARTHEST: f32 = 300.0;
 /// How far ahead of an arrival by the water no wood hides it (m, #2092).
 const OVER_WATER: f32 = 75.0;
 
+/// And how far ahead of one on a height (m, #2116).
+const BELOW: f32 = 95.0;
+
 /// How far apart two woods stand at the least, middle to middle (m).
 const APART: f32 = 95.0;
 
@@ -269,6 +272,21 @@ impl Land<'_> {
             let (dx, dz) = (at[0] - self.view.landing[0], at[1] - self.view.landing[1]);
             let (on, off) = (dx * tx + dz * tz, dx * -tz + dz * tx);
             if on > -radius && on < OVER_WATER && off.abs() < 8.0 + 0.45 * on.max(0.0) + radius {
+                return false;
+            }
+        }
+        // Who looks out over a country sees no crowns before it, from a height
+        // least of all; one under trees has them all round.
+        let open = match self.view.layout {
+            super::layout::Layout::Rise => Some((BELOW, 0.55)),
+            super::layout::Layout::Forecourt | super::layout::Layout::Foot => Some((65.0, 0.4)),
+            _ => None,
+        };
+        if let Some((far, wide)) = open {
+            let [tx, tz] = self.view.toward;
+            let (dx, dz) = (at[0] - self.view.landing[0], at[1] - self.view.landing[1]);
+            let (on, off) = (dx * tx + dz * tz, dx * -tz + dz * tx);
+            if on > -radius && on < far && off.abs() < 9.0 + wide * on.max(0.0) + radius {
                 return false;
             }
         }
@@ -665,7 +683,6 @@ mod tests {
                 data,
             },
             6.0,
-            0.3,
         )
     }
 

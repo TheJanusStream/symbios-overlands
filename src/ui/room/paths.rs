@@ -1,8 +1,8 @@
-//! The terrain panel's Paths section (#1779): the footways a seeded world
-//! routed from its landing to its buildings, painted on its ground - the
-//! layer that paints them, how much of it, how wide, or none at all - its
-//! tracks (#1782), the wider ways of its airstrip and its car's track, each
-//! its own width, and its fields (#1791), strips of crops in turn.
+//! The terrain panel's Paths section (#1779): the lanes of a seeded world's
+//! place, painted on its ground - the layer that paints them, how much of it,
+//! how wide, or none at all - its tracks (#1782), the wider ways of its streets
+//! and squares (#2117), each its own width and layer, and its fields (#1791),
+//! strips of crops in turn.
 
 use bevy_egui::egui;
 
@@ -24,8 +24,8 @@ pub(super) fn draw_paths_section(
     if paths.is_empty() {
         ui.label(
             egui::RichText::new(
-                "This world has no paths. A world seeded on its own ground routes them \
-                 from its landing to each of its buildings.",
+                "This world has no paths. A world seeded on its own ground has those of \
+                 its town.",
             )
             .small()
             .color(weak),
@@ -37,8 +37,8 @@ pub(super) fn draw_paths_section(
         let length: f32 = paths.lines.iter().map(|line| run_of(line)).sum();
         ui.label(
             egui::RichText::new(format!(
-                "{} paths, {length:.0} m in all, from the landing to the world's buildings: \
-                 painted on the ground, where no grass, tree or rock grows.",
+                "{} paths, {length:.0} m in all: painted on the ground, where no grass, tree \
+                 or rock grows.",
                 paths.lines.len()
             ))
             .small()
@@ -218,7 +218,8 @@ fn draw_fields(ui: &mut egui::Ui, paths: &mut SovereignPathsConfig, dirty: &mut 
 }
 
 /// The tracks (#1782): each described by its shape and length, with its
-/// width, and a way to clear them all.
+/// width and the layer that paints it, and a way to clear them all. A seeded
+/// town has two dozen: its streets and its squares (#2117).
 fn draw_tracks(ui: &mut egui::Ui, paths: &mut SovereignPathsConfig, dirty: &mut bool) {
     if paths.tracks.is_empty() {
         return;
@@ -227,28 +228,20 @@ fn draw_tracks(ui: &mut egui::Ui, paths: &mut SovereignPathsConfig, dirty: &mut 
     ui.add_space(4.0);
     ui.label(
         egui::RichText::new(
-            "Tracks: ways wider than the paths, in the same paint - an airstrip, a car's \
-             track.",
+            "Tracks: ways wider than the paths, each in the paths' paint or in one of its \
+             own - a town's streets and squares, an airstrip.",
         )
         .small()
         .color(weak),
     );
-    for (k, track) in paths.tracks.iter_mut().enumerate() {
-        let closed = track.line.len() > 2 && track.line.first() == track.line.last();
-        let what = if closed { "A loop" } else { "A straight" };
-        let label = format!("{what}, {:.0} m: width (m)", run_of(&track.line));
-        ui.push_id(("track", k), |ui| {
-            fp_slider(
-                ui,
-                &label,
-                &mut track.width,
-                limits::MIN_TRACK_WIDTH,
-                limits::MAX_TRACK_WIDTH,
-                dirty,
-            )
-            .on_hover_text("How wide this track is painted, and kept clear of trees and rocks.");
+    egui::CollapsingHeader::new(format!("Its {} tracks", paths.tracks.len()))
+        .id_salt("tracks")
+        .default_open(paths.tracks.len() <= 4)
+        .show(ui, |ui| {
+            for (k, track) in paths.tracks.iter_mut().enumerate() {
+                ui.push_id(("track", k), |ui| draw_track(ui, track, dirty));
+            }
         });
-    }
     if ui
         .button("Clear tracks")
         .on_hover_text(
@@ -257,6 +250,38 @@ fn draw_tracks(ui: &mut egui::Ui, paths: &mut SovereignPathsConfig, dirty: &mut 
         .clicked()
     {
         paths.tracks.clear();
+        *dirty = true;
+    }
+}
+
+/// One track's width and its layer.
+fn draw_track(ui: &mut egui::Ui, track: &mut crate::pds::SovereignTrack, dirty: &mut bool) {
+    const LIKE_THE_PATHS: &str = "The paths' own";
+    let closed = track.line.len() > 2 && track.line.first() == track.line.last();
+    let what = if closed { "A loop" } else { "A way" };
+    let label = format!("{what}, {:.0} m: width (m)", run_of(&track.line));
+    fp_slider(
+        ui,
+        &label,
+        &mut track.width,
+        limits::MIN_TRACK_WIDTH,
+        limits::MAX_TRACK_WIDTH,
+        dirty,
+    )
+    .on_hover_text("How wide this track is painted, and kept clear of trees and rocks.");
+    let mut layer = track.layer;
+    egui::ComboBox::from_label("painted with")
+        .selected_text(layer.map_or(LIKE_THE_PATHS, |k| LAYERS[usize::from(k.min(3))]))
+        .show_ui(ui, |ui| {
+            ui.selectable_value(&mut layer, None, LIKE_THE_PATHS);
+            for (k, name) in (0u8..).zip(LAYERS) {
+                ui.selectable_value(&mut layer, Some(k), name);
+            }
+        })
+        .response
+        .on_hover_text("The ground layer this one is painted in.");
+    if layer != track.layer {
+        track.layer = layer;
         *dirty = true;
     }
 }
@@ -282,13 +307,20 @@ mod tests {
         let strip = crate::pds::SovereignTrack {
             line: vec![Fp2([40.0, -20.0]), Fp2([120.0, -20.0])],
             width: Fp(12.0),
+            layer: None,
         };
         let seeded = SovereignPathsConfig {
             lines: vec![
                 vec![Fp2([0.0, 60.0]), Fp2([0.5, 30.0]), Fp2([0.0, 9.0])],
                 vec![Fp2([0.0, 60.0]), Fp2([8.0, 55.0])],
             ],
-            tracks: vec![strip.clone()],
+            tracks: vec![
+                strip.clone(),
+                crate::pds::SovereignTrack {
+                    layer: Some(3),
+                    ..strip.clone()
+                },
+            ],
             fields: vec![crate::pds::SovereignField {
                 center: Fp2([60.0, -40.0]),
                 bearing: Fp(35.0),
@@ -309,6 +341,7 @@ mod tests {
                 width: Fp(40.0),
                 tracks: vec![crate::pds::SovereignTrack {
                     width: Fp(500.0),
+                    layer: Some(9),
                     ..strip
                 }],
                 fields: vec![crate::pds::SovereignField {

@@ -1151,7 +1151,7 @@ mod tests {
             .resource_mut::<crate::world_builder::ShapeMeshCache>()
             .hold_merged(
                 ("elsewhere".into(), 0),
-                crate::world_builder::shape::MERGE_ROOM_MAX_TERMINALS,
+                crate::world_builder::shape::MERGE_ROOM_MAX_BOXES,
             );
         let root = anchor(&mut app, 0);
         run_to_idle(&mut app);

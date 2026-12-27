@@ -109,19 +109,17 @@ fn the_prims_a_settlements_crafts_place_stands_on_are_pinned() {
 
 use crate::for_tests::settlement_names;
 
-/// **A seeded world's places for a craft are its pad, its mast and its
-/// settlement's own dock or landing pad, and nothing else** (#1905,
-/// #1910), on 128 seeds and against what the seeder stood there: each
-/// world is built with the settlement its build wired
-/// (`build_room_planned`), and a building of it is a craft's place
-/// exactly where the entry it was built from serves a craft that takes
-/// room - with that craft's room, whatever its world's wealth and strife
-/// made of its tree. Nothing else a seeded world stands is one. (Until
-/// #1910 a settlement's own were left out by their names: no seeded
-/// world's scatters moved.)
+/// **A seeded world's places for a craft are its place's own dock or landing
+/// pad, and nothing else** (#1905, #1910), on 128 seeds and against what the
+/// seeder stood there: each world is built with the plan its build wired
+/// (`build_room_planned`), and a building of it is a craft's place exactly
+/// where the entry it was built from serves a craft that takes room - with
+/// that craft's room, whatever its world's wealth and age made of its tree.
+/// Nothing else a seeded world stands is one; the pads and masts it stood for
+/// what flies are gone (#2117).
 #[test]
-fn a_seeded_worlds_crafts_places_are_its_pad_its_mast_and_its_settlements_own() {
-    let (mut pads, mut masts, mut buildings) = (0, 0, 0);
+fn a_seeded_worlds_crafts_places_are_its_settlements_own() {
+    let mut buildings = 0;
     let mut own = std::collections::BTreeMap::<String, Vec<u64>>::new();
     for seed in 0u64..128 {
         let berlin = crate::seeded::RegionSource::for_seed(seed).berlin_square();
@@ -161,14 +159,12 @@ fn a_seeded_worlds_crafts_places_are_its_pad_its_mast_and_its_settlements_own() 
             };
             let craft = craft_room(&record, generator_ref);
             match generator_ref.as_str() {
-                PAD => pads += usize::from(craft.is_some()),
-                MAST => masts += usize::from(craft.is_some()),
+                PAD | MAST => panic!("seed {seed}: {generator_ref} stands"),
                 other if names.iter().any(|(name, _)| name == other) => {}
                 other => assert!(craft.is_none(), "seed {seed}: {other} is a craft's place"),
             }
         }
     }
-    assert!(pads > 0 && masts > 0, "the premise: seeded pads and masts");
     assert!(buildings > 500, "the premise: settlements, {buildings}");
     assert_eq!(
         own.keys().map(String::as_str).collect::<Vec<_>>(),

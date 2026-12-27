@@ -54,7 +54,7 @@ impl LandformArchetype {
 /// Discrete biome family. Drives palette anchors and biome thresholds
 /// (snow line, vegetation, water hue) toward archetype-appropriate
 /// regions of colour space.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BiomeArchetype {
     /// Deep greens, brown soil, abundant water.
     Lush,
@@ -141,11 +141,11 @@ impl BiomeArchetype {
 /// the theme nudges back onto the natural derivers (fog tint, ambient
 /// audio, particle mood).
 ///
-/// A world on its own terrain draws one that suits its land three times in
-/// four ([`theme_for_land`], #1772); the fourth time a surreal collision - a
-/// cyberpunk volcano, a medieval glacier - and those stay intentional. A
-/// Berlin square draws among them all.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A world on its own terrain draws it first of all, and then a land and a
+/// climate for it ([`super::Recipe`], #2116); one in seven is a surreal
+/// collision - a cyberpunk volcano, a medieval glacier - and those stay
+/// intentional. A Berlin square draws among them all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ThemeArchetype {
     // --- Historical ---
     /// Greco-Roman / bronze-age: temples, villas, observatories.
@@ -416,14 +416,26 @@ impl SceneCharacter {
     /// of [`Self::for_did`] so tests can sample a known seed without
     /// picking a DID string that happens to hash to it.
     ///
-    /// A world on its own terrain draws a theme that suits its land three
-    /// times in four (#1772, [`theme_for_land`]). A Berlin square's land is
+    /// A world on its own ground is what its [`Recipe`] says (#2118): theme,
+    /// climate and land chosen to fit each other. A Berlin square's land is
     /// the city whatever its biome, and it draws [`Self::even`]'s scene, as
     /// every world did before.
+    ///
+    /// [`Recipe`]: crate::seeded::Recipe
     pub fn for_seed(seed: u64) -> Self {
         let berlin =
             crate::seeded::RegionSource::for_seed(seed).kind == crate::seeded::SourceKind::Berlin;
-        Self::drawn(seed, !berlin)
+        if berlin {
+            Self::even(seed)
+        } else {
+            Self::own_ground(seed)
+        }
+    }
+
+    /// The scene of `seed`'s world on its own ground, whether or not the seed
+    /// draws a square of Berlin.
+    pub fn own_ground(seed: u64) -> Self {
+        crate::seeded::Recipe::for_seed(seed).scene()
     }
 
     /// The scene `seed` drew before #1772: its theme drawn evenly among them
@@ -434,44 +446,22 @@ impl SceneCharacter {
     /// saved before the land-suited draw. A Berlin square's scene is this
     /// one ([`Self::for_seed`]).
     pub fn even(seed: u64) -> Self {
-        Self::drawn(seed, false)
+        let mut rng = ChaCha8Rng::seed_from_u64(seed);
+        Self {
+            base_hue_deg: unit_f32(&mut rng) * 360.0,
+            temperature: signed_unit_f32(&mut rng),
+            time_of_day_bias: signed_unit_f32(&mut rng),
+            landform: pick(&LandformArchetype::ALL, &mut rng),
+            biome: pick(&BiomeArchetype::ALL, &mut rng),
+            theme: pick(&ThemeArchetype::ALL, &mut rng),
+            prosperity: unit_f32(&mut rng),
+            escalation: unit_f32(&mut rng),
+        }
     }
 
     /// [`Self::even`] for a room-owner DID.
     pub fn even_for_did(did: &str) -> Self {
         Self::even(fnv1a_64(did))
-    }
-
-    /// `seed`'s scene, its theme suited to its land when `suited`.
-    fn drawn(seed: u64, suited: bool) -> Self {
-        let mut rng = ChaCha8Rng::seed_from_u64(seed);
-        let base_hue_deg = unit_f32(&mut rng) * 360.0;
-        let temperature = signed_unit_f32(&mut rng);
-        let time_of_day_bias = signed_unit_f32(&mut rng);
-        let landform = pick(&LandformArchetype::ALL, &mut rng);
-        let biome = pick(&BiomeArchetype::ALL, &mut rng);
-        let theme = if suited {
-            theme_for_land(landform, biome, &mut rng)
-        } else {
-            pick(&ThemeArchetype::ALL, &mut rng)
-        };
-        // The socio-political axes are the last two draws, orthogonal to
-        // everything above. (A land-suited theme takes two draws where the
-        // even pick took one, so a world on its own terrain rolls other
-        // dials than its even scene: an unedited world re-derives on every
-        // load; what a saved world grows again reads the even scene.)
-        let prosperity = unit_f32(&mut rng);
-        let escalation = unit_f32(&mut rng);
-        Self {
-            base_hue_deg,
-            temperature,
-            time_of_day_bias,
-            landform,
-            biome,
-            theme,
-            prosperity,
-            escalation,
-        }
     }
 
     /// Discrete socio-economic reading of [`Self::prosperity`], thresholded
@@ -605,11 +595,6 @@ pub fn range_f32(rng: &mut impl RngCore, lo: f32, hi: f32) -> f32 {
     lo + unit_f32(rng) * (hi - lo)
 }
 
-/// The share of worlds on their own terrain whose theme does not suit their
-/// land (#1772, owner 2026-10-24): about one in four stays surreal - a
-/// sports park on a volcano - the rest suit it.
-pub const SURREAL_SHARE: f32 = 0.25;
-
 /// The biomes a theme's settlement belongs in: where its kind of place is
 /// built, or could plausibly have been.
 pub fn theme_biomes(theme: ThemeArchetype) -> &'static [BiomeArchetype] {
@@ -699,58 +684,6 @@ pub fn theme_biomes(theme: ThemeArchetype) -> &'static [BiomeArchetype] {
     }
 }
 
-/// How well `theme` suits a world of `landform` and `biome`, as a weight:
-/// 0 where its settlement does not belong in the biome; otherwise 4, more
-/// on the landform its kind of place seeks - a harbour or a resort an
-/// archipelago's water, a farm, a suburb, a campus or a playing field
-/// gentle ground, a mountain town or a castle's crag rough ground, a
-/// frontier or an outpost the mesas.
-pub fn theme_affinity(
-    theme: ThemeArchetype,
-    landform: LandformArchetype,
-    biome: BiomeArchetype,
-) -> u32 {
-    use LandformArchetype as L;
-    use ThemeArchetype as T;
-    if !theme_biomes(theme).contains(&biome) {
-        return 0;
-    }
-    let seeks = match theme {
-        T::CoastalResort | T::Pirate => (landform == L::Archipelago).then_some(4),
-        T::RuralFarmland | T::Suburban | T::CivicCampus | T::SportsRec => {
-            matches!(landform, L::Rolling | L::Valleys).then_some(2)
-        }
-        T::Nordic | T::Medieval | T::Steampunk | T::GothicHorror | T::FeudalJapan => {
-            (landform == L::Craggy).then_some(2)
-        }
-        T::WildWest | T::Roadside | T::SpaceOutpost | T::AlienMonolithic | T::PostApoc => {
-            (landform == L::Mesa).then_some(2)
-        }
-        _ => None,
-    };
-    4 + seeks.unwrap_or(0)
-}
-
-/// The theme of a world on its own terrain of `landform` and `biome`
-/// (#1772): most often one that suits its land, drawn by
-/// [`theme_affinity`]; [`SURREAL_SHARE`] of the time one that does not,
-/// drawn evenly among those. A land every theme suits, or none, draws among
-/// them all.
-pub fn theme_for_land(
-    landform: LandformArchetype,
-    biome: BiomeArchetype,
-    rng: &mut impl RngCore,
-) -> ThemeArchetype {
-    let surreal = unit_f32(rng) < SURREAL_SHARE;
-    let suits = |theme: ThemeArchetype| theme_affinity(theme, landform, biome);
-    let drawn = if surreal {
-        pick_weighted(&ThemeArchetype::ALL, |t| u32::from(suits(t) == 0), rng)
-    } else {
-        pick_weighted(&ThemeArchetype::ALL, suits, rng)
-    };
-    drawn.unwrap_or_else(|| pick(&ThemeArchetype::ALL, rng))
-}
-
 /// Uniform pick from a non-empty slice.
 pub fn pick<T: Copy>(items: &[T], rng: &mut impl RngCore) -> T {
     let i = (unit_f32(rng) * items.len() as f32) as usize;
@@ -816,32 +749,10 @@ mod tests {
         }
     }
 
-    /// #1772: a land a theme's kind of place seeks weighs it more - a
-    /// harbour the archipelago's water, a farm gentle ground - and a biome
-    /// it does not belong in weighs it nothing, whatever the landform.
+    /// Every theme comes up on worlds of their own ground; a Berlin square draws its theme, and every dial after
+    /// it, exactly as the even pick always drew them.
     #[test]
-    fn a_theme_weighs_more_on_the_land_it_seeks() {
-        use BiomeArchetype as B;
-        use LandformArchetype as L;
-        use ThemeArchetype as T;
-        let pirate = |l| theme_affinity(T::Pirate, l, B::Coastal);
-        assert!(pirate(L::Archipelago) > pirate(L::Rolling));
-        let farm = |l| theme_affinity(T::RuralFarmland, l, B::Meadow);
-        assert!(farm(L::Rolling) > farm(L::Craggy));
-        assert!(farm(L::Craggy) > 0, "a farm still suits a craggy meadow");
-        for landform in LandformArchetype::ALL {
-            assert_eq!(theme_affinity(T::Pirate, landform, B::Glacial), 0);
-        }
-    }
-
-    /// #1772: about one world on its own terrain in four has a theme its
-    /// land does not suit, and every theme still comes up; a Berlin square
-    /// draws its theme, and every dial after it, exactly as the even pick
-    /// drew them before.
-    #[test]
-    fn a_world_mostly_suits_its_land_and_berlin_draws_as_before() {
-        let mut own = 0usize;
-        let mut surreal = 0usize;
+    fn every_theme_comes_up_and_berlin_draws_as_before() {
         let mut seen = std::collections::HashSet::new();
         for seed in 0..4_000u64 {
             let scene = SceneCharacter::for_seed(seed);
@@ -861,15 +772,8 @@ mod tests {
                 assert_eq!(scene.escalation, unit_f32(&mut rng), "seed {seed}");
                 continue;
             }
-            own += 1;
             seen.insert(scene.theme.label());
-            surreal += usize::from(theme_affinity(scene.theme, scene.landform, scene.biome) == 0);
         }
-        let share = surreal as f32 / own as f32;
-        assert!(
-            (SURREAL_SHARE - 0.04..=SURREAL_SHARE + 0.04).contains(&share),
-            "{surreal} of {own} surreal ({share})"
-        );
         assert_eq!(
             seen.len(),
             ThemeArchetype::ALL.len(),

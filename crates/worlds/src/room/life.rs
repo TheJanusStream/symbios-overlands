@@ -169,7 +169,7 @@ mod tests {
                 .map(|i| height((i % GRID) as f32 * CELL - half))
                 .collect(),
         };
-        TerrainProbe::new(&map, 0.0, crate::BUILD_SLOPE_LIMIT)
+        TerrainProbe::new(&map, 0.0)
     }
 
     /// Gulls wheel past the shore of the water nearest the arrival, over

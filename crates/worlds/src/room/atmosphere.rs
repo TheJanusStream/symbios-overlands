@@ -25,8 +25,10 @@ const ATMOSPHERE_STREAM_SALT: u64 = 0xA1A2_A3A4_A5A6_A7A8;
 
 /// How far one sees in a seeded world, against its biome's band (#2089): the
 /// haze is drawn as bright as the sky it lies under, and at the bands' own
-/// distances that light covered the middle of the first view.
-const SIGHT: f32 = 2.0;
+/// distances that light covered the middle of the first view. At twice the
+/// bands a town seen from a hill, or the castle over it, was more haze than
+/// town: three hundred metres off, four fifths of the picture.
+const SIGHT: f32 = 4.0;
 
 /// Per-volume water dynamics - apply to a [`crate::pds::WaterSurface`].
 #[derive(Clone, Copy, Debug)]

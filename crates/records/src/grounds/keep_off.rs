@@ -234,6 +234,10 @@ pub fn kept_ground(record: &RoomRecord, stood: &impl Stood) -> Vec<(f32, f32, f3
     for (middle, along, half) in orchard_grounds(record) {
         keep_off_rectangle(&mut keep, middle, along, half);
     }
+    // A seeded town's quay (#2117): the stones along its water.
+    for (middle, along, half) in super::hamlet::quay_grounds(record) {
+        keep_off_rectangle(&mut keep, middle, along, half);
+    }
     // A seeded hamlet's houses (#1797), each its reach round its lot.
     for (x, z, reach) in super::hamlet::hamlet_grounds(record) {
         keep.push((x, z, reach * reach));

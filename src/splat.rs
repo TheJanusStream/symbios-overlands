@@ -123,6 +123,9 @@ pub struct SplatUniforms {
     /// into the far land's own in `x`; how much of its green is woods in
     /// `y`.
     pub far_look: Vec4,
+    /// How many times as often as `tile_scale` says each layer repeats
+    /// (`SovereignMaterialConfig::layer_repeats`).
+    pub layer_repeats: Vec4,
 }
 
 /// GPU uniform block for the avatar-interaction stains overlay
@@ -340,6 +343,7 @@ mod uniform_layout_tests {
             field("far_sky", "vec4<f32>"),
             field("far_air", "vec4<f32>"),
             field("far_look", "vec4<f32>"),
+            field("layer_repeats", "vec4<f32>"),
         ];
         let stains = [
             field("world_period", "f32"),
@@ -424,6 +428,7 @@ mod uniform_layout_tests {
             far_sky: v(149.0),
             far_air: v(153.0),
             far_look: v(157.0),
+            layer_repeats: v(161.0),
         };
         let mut buffer = UniformBuffer::new(Vec::<u8>::new());
         buffer.write(&block).expect("the block writes");

@@ -409,6 +409,7 @@ mod tests {
     fn world() -> RoomRecord {
         let mut record = crate::worlds::build_room_for_did("did:plc:recolour");
         let cfg = terrain(&mut record);
+        cfg.shapes.clear();
         cfg.grid_size = 33;
         cfg.erosion_drops = 100;
         cfg.material.texture_size = 16;

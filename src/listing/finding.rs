@@ -109,8 +109,8 @@ impl Thing {
             Self::World(e) => {
                 let mut labels = vec![super::worlds::CATEGORY, e.theme.label(), e.group()];
                 match e.ground {
-                    Ground::Procedural { landform, biome } => {
-                        labels.extend([landform.label(), biome.label()]);
+                    Ground::Procedural { land, place, biome } => {
+                        labels.extend([land.label(), place.label(), biome.label()]);
                     }
                     Ground::Berlin(borough) => labels.push(borough.name()),
                 }

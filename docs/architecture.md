@@ -633,11 +633,12 @@ its solver could not reach, and orphaned worn props swept. See
 ## Data flow
 
 **Cold start (a fresh account):** DID → `fnv1a_64(did)` seeds a
-`SceneCharacter` (landform × biome × theme + prosperity/escalation axes) →
-per-domain derivers in `crates/worlds/src/`, choosing with the words and dice of
-`crates/records/src/seeded/`, fill in terrain and its grass,
-palette, textures, atmosphere, scatters, a themed mini-settlement drawn from the
-catalogue, and a layered ambient soundtrack → the result *is* a `RoomRecord`,
+`Recipe` (a land, a place on it, a climate, a theme and a few sliders, each with
+dice of its own; a quarter of seeds are a square of real Berlin instead) →
+the derivers in `crates/worlds/src/`, choosing with the words and dice of
+`crates/records/src/seeded/`, choose a landmark, compose a land for it, lay a
+town out on that land, and then fill in grass, palette, textures, light and
+weather, woods, fields and a layered ambient soundtrack → the result *is* a `RoomRecord`,
 identical on every peer that derives it. Authored values always win; the
 derivers only fill what's unset.
 
@@ -733,15 +734,16 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   `Placement` / `LocomotionConfig` / `AvatarBody` open unions, fixed-point
   wrappers, per-variant sanitisers, the publish-time record-size measurement
   and its budget, the socio-political passes that age a built catalogue
-  tree (a material finish driven by the room's prosperity/escalation dials, and
-  the escalation-driven ruin modifier that leans, settles and partly collapses
-  a fought-over structure), the DAG-CBOR-safe audio/texture/contact-effect
+  tree (a material finish driven by how well off a world is and how worn, and
+  the ruin modifier that leans, settles and partly collapses an old structure), the DAG-CBOR-safe audio/texture/contact-effect
   mirrors, and the shared XRPC plumbing. A record is signed and sent through
   [`SignedPost`](../crates/records/src/pds/signed_post.rs), which the sign-in's session
   implements, so the schemas do not know the sign-in.
 - [`crates/records/src/seeded/`](../crates/records/src/seeded/) - the words and dice every seeded thing is
-  chosen with: the hash and its stream of numbers, a world's character (landform,
-  biome, theme and the two dials), an avatar's, the colour arithmetic, the names
+  chosen with: the hash and its stream of numbers, a world's
+  [`Recipe`](../crates/records/src/seeded/recipe.rs) (its land, place, climate, theme and
+  sliders, any of which a re-roll can hold) and the character the derivers read
+  off it, an avatar's, the colour arithmetic, the names
   of the pieces a seeded world is known by, and which part of the record a world
   was built from.
 - [`crates/records/src/mesher/`](../crates/records/src/mesher/) - the shapes of the primitives as meshes, with
@@ -902,7 +904,7 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   ([`lots.rs`](../src/terrain/lots.rs)). Roads are **editor-opt-in**: seeded
   rooms grow no network - too heavy a default on wasm - so the layer only
   serves rooms whose author added a `RoadNetwork` generator. A seeded urban
-  theme gets a mini-settlement and a social gateway instead.
+  theme gets a town with painted streets and a social gateway instead.
 - [`src/player/`](../src/player/) - the five locomotion presets (HoverBoat,
   Humanoid, Airplane, Helicopter, Car) and both halves of the body that rides
   them. The *generator* half: the avatar-side tree spawner that routes avatar
@@ -1094,18 +1096,20 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   a long instance set's copy parts, a world item's parts (#1839) - is refused
   up front with a sign-in-again sentence rather than after a partial write.
 - [`crates/worlds/src/`](../crates/worlds/src/) - DID-seeded deterministic
-  defaults, derived along two orthogonal axes: a natural *biome* and an
-  artificial *theme*, plus continuous prosperity/escalation dials. Room side:
-  terrain, a realistic-first palette (with a bounded exotic lean reserved for
+  defaults, composed from a recipe: a natural *biome* and an artificial *theme*,
+  one of ten lands and one of ten kinds of place. Room side:
+  the land ([`land/`](../crates/worlds/src/room/land/), a file a kind: a quiet noise with
+  20 to 80 shapes laid over it, made for what will stand on it - #2116), the
+  place ([`town/`](../crates/worlds/src/room/town/), a file a kind: streets, squares, lots
+  and the arrival, which know no theme; `style.rs` answers with the theme's
+  houses, landmark and paving, and `dress.rs` turns the plan into buildings and
+  instance sets of houses - #2117), a realistic-first palette (with a bounded exotic lean reserved for
   the fantastical themes), biome textures, the biome's grass (#1703, its
   ground-cover cards tinted to match), atmosphere, tree / rock /
-  ground-cover / particle scatters, a themed mini-settlement near spawn (a
-  landmark plus secondary buildings and scatter props, drawn from the catalogue
-  by theme and sited inside buildable regions segmented from a derive-time
-  proxy heightmap, each where its plinth reaches the ground under its whole
-  footprint - #1773), exactly one social gateway on the origin→landmark approach
-  - which also fixes the room's default landing pose - with the owner-identity
-  monument standing beside it, a light
+  ground-cover / particle scatters, a signature feature, fields and woods on the
+  ground that is left (read off a derive-time proxy heightmap with the shapes on
+  it), exactly one social gateway and the owner-identity
+  monument where the visitor arrives, a light
   theme accent nudged back onto the natural derivers (fog tint, particle mood),
   and the layered ambient soundtrack. Avatar side: one of eight chassis
   families (boat / airship / humanoid / beast / winged / skiff / helicopter /

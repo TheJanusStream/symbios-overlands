@@ -73,7 +73,7 @@ use super::material::spawn_procedural_material;
 
 mod merge;
 #[cfg(test)]
-pub(crate) use merge::MERGE_ROOM_MAX_TERMINALS;
+pub(crate) use merge::MERGE_ROOM_MAX_BOXES;
 use merge::MergedPart;
 
 /// Persistent cross-compile cache for shape generator material handles.
@@ -114,28 +114,24 @@ pub struct ShapeBuild {
     pub instances: Vec<ShapeInstance>,
     pub solid: Option<Collider>,
     pub merged: Vec<MergedPart>,
-    /// How many of its terminals would merge had the room's bound left room
-    /// for them, where it did not (#1578): none merged then. Zero where
-    /// they merged, or where none would.
+    /// How many boxes would merge had the room's bound left room for them,
+    /// where it did not (#1578): its turned terminals did not merge then, or
+    /// none of them. Zero where the room was not short.
     pub starved: usize,
     /// What it cost and how it was made to fit its budget (#2069).
     pub(crate) paid: Paid,
 }
 
 impl ShapeBuild {
-    /// How many terminals its merged meshes draw.
-    pub fn merged_terminals(&self) -> usize {
-        self.merged.iter().map(|part| part.terminals).sum()
+    /// What its merged meshes draw, in boxes.
+    pub fn merged_boxes(&self) -> usize {
+        self.merged.iter().map(|part| part.boxes).sum()
     }
 
-    /// Whether it is what building it with `room` would make (#1578): merged
-    /// where that room holds what it merges, unmerged where it is short.
+    /// Whether it is what building it with `room` would make (#1578): that
+    /// room holds what it merges, and is still short of what it does not.
     fn merges_with(&self, room: usize) -> bool {
-        if self.starved > 0 {
-            self.starved > room
-        } else {
-            self.merged_terminals() <= room
-        }
+        self.merged_boxes() <= room && (self.starved == 0 || self.starved > room)
     }
 }
 
@@ -202,7 +198,7 @@ pub struct ShapeMeshCache {
     /// ([`Self::placements_changed`]).
     failing: HashMap<String, Failing>,
     /// The variants the room's own compile has drawn since its last full
-    /// plan, each with the terminals its merged meshes draw, and those
+    /// plan, each with the boxes its merged meshes draw, and those
     /// counts summed (#1578): what the room's bound on merged meshes reads
     /// ([`Self::merge_room`]). No avatar, preview or instance set's template
     /// is among them.
@@ -364,15 +360,15 @@ impl ShapeMeshCache {
         seeds
     }
 
-    /// How many terminals the variant keyed `key` may merge where the room's
+    /// How many boxes the variant keyed `key` may merge where the room's
     /// own compile draws it (#1578): what the variants it has drawn since
     /// its last full plan, besides `key`'s own, leave of
-    /// [`merge::MERGE_ROOM_MAX_TERMINALS`]. Counted from what the room
+    /// [`merge::MERGE_ROOM_MAX_BOXES`]. Counted from what the room
     /// draws, not from what the cache holds, so that neither what a world
     /// left before a travel, nor a preview or an avatar, takes any of it.
     pub(super) fn merge_room(&self, key: &(String, u64)) -> usize {
         let own = self.room_drawn.get(key).copied().unwrap_or(0);
-        merge::MERGE_ROOM_MAX_TERMINALS.saturating_sub(self.room_merged - own)
+        merge::MERGE_ROOM_MAX_BOXES.saturating_sub(self.room_merged - own)
     }
 
     /// The room's compile plans every placement anew (#1578): each variant
@@ -392,34 +388,34 @@ impl ShapeMeshCache {
     }
 
     /// The room's compile draws the variant `key`, whose merged meshes draw
-    /// `terminals` (#1578).
-    fn note_room_drawn(&mut self, key: &(String, u64), terminals: usize) {
+    /// `boxes` (#1578).
+    fn note_room_drawn(&mut self, key: &(String, u64), boxes: usize) {
         if let Some(noted) = self.room_drawn.get_mut(key) {
-            self.room_merged = self.room_merged - *noted + terminals;
-            *noted = terminals;
+            self.room_merged = self.room_merged - *noted + boxes;
+            *noted = boxes;
         } else {
-            self.room_drawn.insert(key.clone(), terminals);
-            self.room_merged += terminals;
+            self.room_drawn.insert(key.clone(), boxes);
+            self.room_merged += boxes;
         }
     }
 
     /// Forget that the room drew each variant `gone` names (#1578).
     fn unnote_room_drawn(&mut self, gone: impl Fn(&(String, u64)) -> bool) {
         let merged = &mut self.room_merged;
-        self.room_drawn.retain(|key, terminals| {
+        self.room_drawn.retain(|key, boxes| {
             let kept = !gone(key);
             if !kept {
-                *merged -= *terminals;
+                *merged -= *boxes;
             }
             kept
         });
     }
 
     /// Note the room's compile drawing a variant keyed `key` whose merged
-    /// meshes draw `terminals`: the room's other buildings, for a test.
+    /// meshes draw `boxes`: the room's other buildings, for a test.
     #[cfg(test)]
-    pub(crate) fn hold_merged(&mut self, key: (String, u64), terminals: usize) {
-        self.note_room_drawn(&key, terminals);
+    pub(crate) fn hold_merged(&mut self, key: (String, u64), boxes: usize) {
+        self.note_room_drawn(&key, boxes);
     }
 
     /// Whether a variant of `node` is held with a seed other than `seed`.
@@ -739,8 +735,7 @@ fn shape_geometry_fingerprint(def: &ShapeDef<'_>) -> u64 {
 /// [`ShapeDef::bake`], with the collider of those listed solid and the
 /// meshes the terminals that tile their material are merged into, if no
 /// more than `room` of them would merge ([`merge`], #1578): `None` for a
-/// build that is not the room's own, which no such bound holds and whose
-/// turned terminals merge as well ([`merge::merging`]). `Err` (the
+/// build that is not the room's own, which no such bound holds. `Err` (the
 /// grammar error, line-numbered where the parser knows one) on parse /
 /// derive failure or empty output so the caller can skip the spawn and
 /// surface the message in the editor (#829); a fault in the grammar's text
@@ -813,11 +808,7 @@ fn build_shape_geometry(
     for (terminal, bake) in model.terminals.iter().zip(&bakes) {
         let bake = bake.with_sides(sides);
         let mesh = upstream_cache.get_or_insert_with(bake.cache_key(), || meshes.add(bake.mesh()));
-        merging.push(merge::merging(
-            bake.stretch_uvs,
-            bake.round_segments,
-            room.is_some(),
-        ));
+        merging.push(merge::merging(bake.stretch_uvs, bake.round_segments));
         instances.push(ShapeInstance {
             transform: bake.transform,
             mesh,
@@ -1024,7 +1015,7 @@ pub(super) fn spawn_shape_entity(
     // it has now is built again, so that a variant once refused merges when
     // there is room again and one that no longer fits is drawn unmerged. An
     // avatar, a preview and an instance set's template merge as far as
-    // their nodes' own cap lets them, their turned terminals too.
+    // their nodes' own cap lets them.
     let room_compile = !ctx.avatar_mode;
     let room = room_compile.then(|| ctx.shape_mesh_cache.merge_room(&key));
     let judged = !room_compile || ctx.shape_mesh_cache.room_drew(&key);
@@ -1089,8 +1080,8 @@ pub(super) fn spawn_shape_entity(
         .grammars
         .charge(&account, paid.as_ref().map_or(0, |paid| paid.cost));
     if room_compile {
-        let terminals = drawn.as_ref().map_or(0, |build| build.merged_terminals());
-        ctx.shape_mesh_cache.note_room_drawn(&key, terminals);
+        let boxes = drawn.as_ref().map_or(0, |build| build.merged_boxes());
+        ctx.shape_mesh_cache.note_room_drawn(&key, boxes);
     }
     // What the end-of-job GC keeps: every variant the cache holds that this
     // job drew, and no other, so the set is bounded as the cache is.
@@ -2133,7 +2124,7 @@ mod merge_probe {
         } = build_shape_geometry(
             &def,
             "probe",
-            Some(MERGE_ROOM_MAX_TERMINALS),
+            Some(MERGE_ROOM_MAX_BOXES),
             Cost::MAX,
             &mut meshes,
             &mut cache,
@@ -2200,22 +2191,22 @@ mod merge_probe {
         cache.hold_merged(asking.clone(), 100);
         cache.hold_merged(("n".to_string(), 2), 30);
         cache.hold_merged(("m".to_string(), 1), 7);
-        assert_eq!(cache.merge_room(&asking), MERGE_ROOM_MAX_TERMINALS - 37);
+        assert_eq!(cache.merge_room(&asking), MERGE_ROOM_MAX_BOXES - 37);
         assert_eq!(
             cache.merge_room(&("o".to_string(), 1)),
-            MERGE_ROOM_MAX_TERMINALS - 137,
+            MERGE_ROOM_MAX_BOXES - 137,
             "a variant not held"
         );
-        cache.hold_merged(("m".to_string(), 2), MERGE_ROOM_MAX_TERMINALS);
+        cache.hold_merged(("m".to_string(), 2), MERGE_ROOM_MAX_BOXES);
         assert_eq!(cache.merge_room(&asking), 0, "none past the bound");
         cache.hold_merged(("m".to_string(), 2), 0);
         assert_eq!(
             cache.merge_room(&asking),
-            MERGE_ROOM_MAX_TERMINALS - 37,
+            MERGE_ROOM_MAX_BOXES - 37,
             "drawn again unmerged"
         );
         cache.room_replanned();
-        assert_eq!(cache.merge_room(&asking), MERGE_ROOM_MAX_TERMINALS);
+        assert_eq!(cache.merge_room(&asking), MERGE_ROOM_MAX_BOXES);
     }
 
     /// **A build is judged by the room it has now** (#1578): one merged is
@@ -2227,7 +2218,7 @@ mod merge_probe {
             merged: vec![MergedPart {
                 mesh: Handle::default(),
                 material_id: None,
-                terminals: 5,
+                boxes: 5,
             }],
             ..ShapeBuild::default()
         };
@@ -2267,7 +2258,7 @@ mod merge_probe {
             let mut instances = build_shape_geometry(
                 &def,
                 "probe",
-                Some(MERGE_ROOM_MAX_TERMINALS),
+                Some(MERGE_ROOM_MAX_BOXES),
                 Cost::MAX,
                 &mut meshes,
                 &mut cache,
@@ -2289,12 +2280,8 @@ mod merge_probe {
                 instance.merged = false;
             }
             let start = std::time::Instant::now();
-            let (parts, _) = merge::merge(
-                &mut instances,
-                &merging,
-                MERGE_ROOM_MAX_TERMINALS,
-                &mut meshes,
-            );
+            let (parts, _) =
+                merge::merge(&mut instances, &merging, MERGE_ROOM_MAX_BOXES, &mut meshes);
             println!(
                 "CASTLE round {round}: build {:.1} ms, of which its collider {:.1} ms and its merge {:.1} ms (into {} meshes)",
                 built.as_secs_f64() * 1e3,
@@ -2366,7 +2353,7 @@ mod merge_probe {
                 }) = build_shape_geometry(
                     &def,
                     "probe",
-                    Some(MERGE_ROOM_MAX_TERMINALS),
+                    Some(MERGE_ROOM_MAX_BOXES),
                     Cost::MAX,
                     &mut meshes,
                     &mut cache,

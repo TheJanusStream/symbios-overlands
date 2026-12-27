@@ -13,6 +13,7 @@ use crate::pace::Pace;
 use crate::pds::RoomRecord;
 use crate::pds::identity::WorldIdentity;
 use crate::seeded::SceneCharacter;
+use crate::seeded::recipe::Recipe;
 
 /// A world being built, a step at a time.
 #[cfg(not(target_arch = "wasm32"))]
@@ -26,6 +27,7 @@ pub struct SeededWorlds {
     pub build_room: fn(u64, &str) -> RoomRecord,
     pub build_room_for_did: fn(&str) -> RoomRecord,
     pub build_room_with_source: fn(u64, &str, Option<GeoSquare>) -> RoomRecord,
+    pub build_room_of: fn(Recipe, &str) -> RoomRecord,
     pub build_room_for_did_in_steps: for<'a> fn(&'a str, &'a mut Pace) -> Building<'a>,
     pub renew_sounds: fn(&mut RoomRecord, u64, &str),
     pub identity: fn(&SceneCharacter, u64, Option<Borough>) -> WorldIdentity,
@@ -73,6 +75,11 @@ pub fn build_room_for_did(did: &str) -> RoomRecord {
 /// `None`.
 pub fn build_room_with_source(seed: u64, did: &str, berlin: Option<GeoSquare>) -> RoomRecord {
     (table().build_room_with_source)(seed, did, berlin)
+}
+
+/// The world `recipe` says, on its own ground.
+pub fn build_room_of(recipe: Recipe, did: &str) -> RoomRecord {
+    (table().build_room_of)(recipe, did)
 }
 
 /// [`build_room_for_did`] at a `pace`, for a world made ahead beside somebody walking.

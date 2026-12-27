@@ -782,6 +782,32 @@ pub struct RoomRecord {
 }
 
 impl RoomRecord {
+    /// Whether its land was composed of shapes by its seed (#2116), as every
+    /// world is that a seed makes on its own ground since 2026-12-27.
+    pub fn is_composed(&self) -> bool {
+        find_terrain_config(self).is_some_and(|terrain| {
+            let mut shapes = terrain.shapes.iter().filter_map(|shape| shape.piece());
+            shapes.any(|piece| piece.seeded)
+        })
+    }
+
+    /// The scene `seed` drew for it, in the way of its own days: what is
+    /// offered to it later - a new air, new names - is of its own kind.
+    pub fn scene_of(&self, seed: u64) -> crate::seeded::SceneCharacter {
+        use crate::seeded::SceneCharacter;
+        let berlin = self.geo_source.as_ref();
+        if berlin
+            .and_then(crate::pds::GeoSource::berlin_square)
+            .is_some()
+        {
+            SceneCharacter::even(seed)
+        } else if self.is_composed() {
+            SceneCharacter::own_ground(seed)
+        } else {
+            SceneCharacter::suited_ground(seed)
+        }
+    }
+
     /// `self` as every peer holds it (#1707): written, read back and
     /// sanitised, as `network::inbound` takes in an owner's broadcast and a
     /// fetch takes in a save. Twice: a value the sanitiser clamps to a

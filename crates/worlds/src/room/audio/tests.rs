@@ -88,13 +88,13 @@ pub(super) fn loudest_db(samples: &[f32], rate: u32) -> f32 {
 #[test]
 fn a_seeded_ambient_track_is_the_same_on_every_platform() {
     const PINNED: [u64; 8] = [
-        0xee6d_1686_f8ba_828b,
-        0xb7f5_b6a7_dca3_fccb,
+        0x0ffe_6be1_ad50_776f,
+        0x8056_36b7_7895_76ec,
         0x2bdf_0497_542a_86b2,
         0xd83b_334d_0644_f7a2,
-        0x0d99_94b8_f901_69ce,
-        0x2b70_7735_a8d4_a633,
-        0x7c8a_3c5f_0f62_04ba,
+        0x48c3_494e_5669_a7bb,
+        0x90e6_03dc_d90b_d3c9,
+        0x9b11_23c2_fc98_a496,
         0xd5ea_7a25_e493_cb82,
     ];
     let got: Vec<u64> = (1..=8u64)

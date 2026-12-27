@@ -616,7 +616,8 @@ const LAYOUT_REVISION_HOVER: &str = "Revision 1 tidies the traced streets - junc
      every computer, so a visitor in a browser grows the very district a desktop client does. \
      Revision 3 grows the district in the world's own character - its theme, how rich and how \
      fought-over it is - as its settlement has it, where an older plan keeps the character \
-     every world had before themes followed the land. Upgrading re-traces the district and \
+     every world had before themes followed the land. Revision 4 does so with the character \
+     of the worlds as they are made today. Upgrading re-traces the district and \
      regrows its buildings.";
 
 /// What the road panel calls a network's street plan revision (#1558,
@@ -626,6 +627,7 @@ fn layout_revision_name(revision: u32) -> &'static str {
         0 => "the original",
         1 => "tidied",
         2 => "portable",
+        3 => "in its world's style",
         _ => "the latest",
     }
 }
@@ -2772,8 +2774,14 @@ mod lots_section_tests {
         );
         assert!(!drawn.dirty);
         assert_eq!(
-            [0, 1, 2, 3].map(super::layout_revision_name),
-            ["the original", "tidied", "portable", "the latest"]
+            [0, 1, 2, 3, 4].map(super::layout_revision_name),
+            [
+                "the original",
+                "tidied",
+                "portable",
+                "in its world's style",
+                "the latest"
+            ]
         );
     }
 

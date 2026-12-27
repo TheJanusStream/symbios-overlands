@@ -148,7 +148,7 @@ impl SourceRow {
     /// re-roll, in a world that has any. Off until somebody ticks it: a new
     /// world is a new world, and a hill made for another one is a surprise.
     pub(crate) fn shapes_tick(&mut self, ui: &mut egui::Ui, record: &RoomRecord) {
-        let count = shapes::shapes(record).len();
+        let count = shapes::by_hand(record).count();
         if count == 0 {
             return;
         }
@@ -157,15 +157,25 @@ impl SourceRow {
                 "What you shaped into the ground by hand - {count} so far - is laid on the new \
                  world's land too, in the same places."
             ));
+        if count > MOST_CARRIED {
+            ui.weak(format!(
+                "Only the first {MOST_CARRIED} of your {count} shapes fit on a new land."
+            ));
+        }
     }
 
-    /// Lay the shapes of the world being replaced on the one `rolled` for
-    /// it, where the owner keeps them.
+    /// Lay what a hand shaped into the world being replaced on the one
+    /// `rolled` for it, over that land's own shapes, where the owner keeps
+    /// it.
     pub(crate) fn carry_shapes(&self, from: &RoomRecord, rolled: &mut RoomRecord) {
         if self.keep_shapes
             && let Some(terrain) = crate::editor_gizmo::lay::rows::terrain_mut(rolled)
         {
-            terrain.shapes = shapes::shapes(from).to_vec();
+            // Past the most a land may hold the last ones would go without a
+            // word: the tick says how many come along.
+            terrain
+                .shapes
+                .extend(shapes::by_hand(from).take(MOST_CARRIED).cloned());
         }
     }
 
@@ -190,6 +200,10 @@ impl SourceRow {
         }
     }
 }
+
+/// How many shapes a hand laid come along to a new land, whose own are under
+/// ninety: its lands' eighty at the most, a brow's and a lake's.
+const MOST_CARRIED: usize = crate::pds::sanitize::limits::MAX_LAND_SHAPES - 90;
 
 /// Why an option of a source axis is refused: every one while the square is
 /// `locked`, and a Berlin axis's where the ground is pinned `procedural`.
@@ -308,10 +322,14 @@ mod tests {
         let mut row = SourceRow::default();
         let mut next = crate::worlds::build_room(1, "did:plc:row");
         row.carry_shapes(&old, &mut next);
-        assert!(shapes::shapes(&next).is_empty(), "off by default");
+        let own = shapes::shapes(&next).to_vec();
+        assert_eq!(shapes::by_hand(&next).count(), 0, "off by default");
         row.keep_shapes = true;
         row.carry_shapes(&old, &mut next);
-        assert_eq!(shapes::shapes(&next), shapes::shapes(&old));
+        let (kept, laid) = shapes::shapes(&next).split_at(own.len());
+        assert_eq!(kept, own, "the new land's own");
+        assert_eq!(laid.first(), shapes::shapes(&old).last(), "and the hill");
+        assert_eq!(laid.len(), 1, "of the old land nothing else");
     }
 
     #[test]

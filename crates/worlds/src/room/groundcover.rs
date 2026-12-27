@@ -498,7 +498,9 @@ fn derive(scene: &SceneCharacter, rng: &mut ChaCha8Rng, room_seed: u64) -> Groun
         // rather than as discrete clumps.
         let radius = range_f32(rng, 260.0, 460.0);
         let count = sample_inclusive(rng, dlo, dhi);
-        let local_seed = room_seed
+        // Salted as a whole: the first of the ground cover grew where the first
+        // of the trees stood.
+        let local_seed = (room_seed ^ GROUNDCOVER_STREAM_SALT)
             .wrapping_mul(0x9E37_79B9_7F4A_7C15)
             .wrapping_add((i as u64).wrapping_mul(GROUNDCOVER_LOCAL_SEED_SALT));
         scatters.push(GroundCoverScatter {

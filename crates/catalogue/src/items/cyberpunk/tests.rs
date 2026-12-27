@@ -140,19 +140,15 @@ fn downtown_of(
         .map(|&(slug, _, reach, top)| (slug, reach, top))
 }
 
-/// The first `n` Cyberpunk rooms the seeds give at escalation `tier`,
-/// built as the game builds a seeded room on its own terrain: a seed
-/// drawing Berlin has no settlement to measure (#1589).
-fn cyberpunk_rooms(
-    tier: crate::seeded::EscalationTier,
-    n: usize,
-) -> Vec<(u64, crate::pds::RoomRecord)> {
-    use crate::seeded::{EscalationTier, SceneCharacter, ThemeArchetype};
-    (0..4000_u64)
+/// The first `n` Cyberpunk worlds the seeds give whose walls the years have
+/// bent (`worn`), or have not, built as the game builds a seeded world on its
+/// own terrain: a seed drawing Berlin has no settlement to measure (#1589).
+fn cyberpunk_worlds(worn: bool, n: usize) -> Vec<(u64, crate::pds::RoomRecord)> {
+    use crate::seeded::{Recipe, ThemeArchetype};
+    (0..8000_u64)
         .filter(|&seed| {
-            let scene = SceneCharacter::for_seed(seed);
-            scene.theme == ThemeArchetype::Cyberpunk
-                && EscalationTier::from_unit(scene.escalation) == tier
+            let recipe = Recipe::for_seed(seed);
+            recipe.theme == ThemeArchetype::Cyberpunk && (recipe.wear() > 0.3) == worn
         })
         .take(n)
         .map(|seed| {
@@ -397,19 +393,18 @@ fn each_downtown_ruin_sways_its_top_a_metre_at_most() {
     }
 }
 
-/// A fought-over seeded room leans each downtown building by its own
-/// bound (#1559), through the settlement: the room build hands the
-/// member's `ruin_max_lean` to the ruin pass. Handed nothing, the tier's
-/// 0.22 rad swung the megatower's crown up to 35 m. In the first twelve
-/// Conflict-tier Cyberpunk rooms - a third of them stand none, and the
-/// first six stood only eleven after #1796 - every downtown building's
-/// whole lean swings the top of its tree a metre at most (at scale 1).
+/// An ancient seeded world leans each downtown building by its own bound
+/// (#1559), through the settlement: the world's build hands the member's
+/// `ruin_max_lean` to the ruin pass. Handed nothing, the tier's 0.22 rad
+/// swung the megatower's crown up to 35 m. In the first sixteen Cyberpunk
+/// worlds whose walls are old every downtown building's whole lean swings
+/// the top of its tree a metre at most (at scale 1).
 #[test]
-fn a_fought_over_room_leans_each_downtown_building_a_metre_at_most() {
+fn an_ancient_world_leans_each_downtown_building_a_metre_at_most() {
     let measures = downtown_measures();
     let mut leaned = 0;
-    let rooms = cyberpunk_rooms(crate::seeded::EscalationTier::Conflict, 12);
-    for (seed, record) in &rooms {
+    let worlds = cyberpunk_worlds(true, 16);
+    for (seed, record) in &worlds {
         for (name, g) in &record.generators {
             let Some((slug, _, top)) = downtown_of(&measures, g) else {
                 continue;
@@ -425,9 +420,9 @@ fn a_fought_over_room_leans_each_downtown_building_a_metre_at_most() {
         }
     }
     assert!(
-        rooms.len() == 12 && leaned >= 12,
-        "too few to say anything: {} rooms, {leaned} buildings",
-        rooms.len()
+        worlds.len() == 16 && leaned >= 12,
+        "too few to say anything: {} worlds, {leaned} buildings",
+        worlds.len()
     );
 }
 
@@ -436,8 +431,8 @@ fn a_fought_over_room_leans_each_downtown_building_a_metre_at_most() {
 /// the entry's ground radius, at the member's scale, into the placement
 /// the compile snaps by. Written from the clearance, the pad was the
 /// highest ground within a 23 m circle round the megatower. In the
-/// first eight Calm-tier Cyberpunk rooms - where no ruin shrinks the
-/// root, so its scale is the member's - every downtown building's
+/// first eight Cyberpunk worlds that are not old - where no ruin shrinks
+/// the root, so its scale is the member's - every downtown building's
 /// placement carries a ground that covers its footing's corners and
 /// stops within 20 cm of them.
 #[test]
@@ -445,8 +440,8 @@ fn a_seeded_room_floors_each_downtown_building_on_the_ground_under_it() {
     use crate::pds::Placement;
     let measures = downtown_measures();
     let mut floored = 0;
-    let rooms = cyberpunk_rooms(crate::seeded::EscalationTier::Calm, 8);
-    for (seed, record) in &rooms {
+    let worlds = cyberpunk_worlds(false, 8);
+    for (seed, record) in &worlds {
         for placement in &record.placements {
             let Placement::Absolute {
                 generator_ref,
@@ -474,8 +469,8 @@ fn a_seeded_room_floors_each_downtown_building_on_the_ground_under_it() {
         }
     }
     assert!(
-        rooms.len() == 8 && floored >= 12,
-        "too few to say anything: {} rooms, {floored} buildings",
-        rooms.len()
+        worlds.len() == 8 && floored >= 12,
+        "too few to say anything: {} worlds, {floored} buildings",
+        worlds.len()
     );
 }

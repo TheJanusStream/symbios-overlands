@@ -8,14 +8,26 @@
 //! ```text
 //!   DID string
 //!     → fnv1a_64         (one u64 seed per DID)
-//!     → SceneCharacter   (archetype + hue + temperature anchor)
+//!     → Recipe           (land, place, climate, theme and sliders, each on
+//!                         dice of its own; or a square of real Berlin)
+//!     → SceneCharacter   (what the derivers below read of it: archetypes, hue)
+//!     → what is composed, in this order
+//!         · town::style      (the landmark first: the land is made for it)
+//!         · room::land       (shapes over a quiet noise, with level ground
+//!                             for the place and a height for the landmark)
+//!         · room::siting     (a probe: the ground with its shapes, read at a
+//!                             low resolution by all that follows)
+//!         · room::town       (streets, squares, lots, and where one arrives;
+//!                             dressed in the theme's houses and paving)
+//!         · room::feature, fields, crafts, woods
+//!                            (what stands round the place, on ground left)
 //!     → per-domain derivers
 //!         · room::accent     (theme identity accent: tint / haze /
 //!                             particle-mood overrides)
 //!         · room::palette    (OkLCH-coordinated colours)
-//!         · room::terrain    (heightmap shape + erosion)
-//!         · room::siting     (flat-region probe over a proxy heightmap, so
-//!                             structures are sited on ground that fits)
+//!         · room::terrain    (the ground's bands of paint; Berlin's shape)
+//!         · room::hour, climate
+//!                            (the hour it stands at, its weather)
 //!         · room::textures   (per-biome procedural generator knobs)
 //!         · room::atmosphere (water, clouds, sun, fog)
 //!         · room::scatters   (biome-biased tree-scatter specs)
@@ -23,7 +35,6 @@
 //!         · room::groundcover (grass / flowers / ferns / moss - the tier
 //!                             below the trees)
 //!         · room::particles  (biome-mood ambient emitter)
-//!         · room::settlement (themed catalogue cluster near spawn)
 //!         · seeded::source   (procedural or a square of real Berlin, and
 //!                             which square - its own salted stream)
 //!         · room::gateway    (the room's one social gateway spot and its
@@ -58,6 +69,7 @@ pub static WORLDS: overlands_records::worlds::SeededWorlds =
         build_room,
         build_room_for_did,
         build_room_with_source: room::build::build_room_with_source,
+        build_room_of: |recipe, did| room::build::build_room_of(recipe, did).0,
         build_room_for_did_in_steps: |did, pace| {
             Box::pin(room::build::build_room_for_did_in_steps(did, pace))
         },
@@ -76,9 +88,9 @@ pub mod room;
 
 pub use room::build::{build_room, build_room_for_did};
 pub use room::{
-    AmbientParticles, AmbientRecipe, Atmosphere, BUILD_SLOPE_LIMIT, BiomeTextures, BuildableRegion,
-    GatewaySpot, GroundTextureParams, MonumentSpot, ParticleMood, RockScatters, RockTextureParams,
-    RoomPalette, Settlement, SettlementCluster, SettlementMember, SettlementPlan, SignatureHour,
-    SplatRule, TerrainProbe, TerrainShape, ThemeAccent, ThemeGrade, TreeScatter, TreeScatters,
-    TreeSpecies, WaterDynamics, theme_grading, theme_luminosity,
+    AmbientParticles, AmbientRecipe, Atmosphere, BiomeTextures, GatewaySpot, GroundTextureParams,
+    MonumentSpot, ParticleMood, RockScatters, RockTextureParams, RoomPalette, SettlementCluster,
+    SettlementMember, SettlementPlan, SignatureHour, SplatRule, TerrainProbe, TerrainShape,
+    ThemeAccent, ThemeGrade, TreeScatter, TreeScatters, TreeSpecies, WaterDynamics, theme_grading,
+    theme_luminosity,
 };

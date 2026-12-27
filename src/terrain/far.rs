@@ -118,7 +118,7 @@ impl FarPlan {
             .unwrap_or_default();
         // As the wire holds them: a world and its saved self stand in the
         // same land.
-        let height = terrain.height_scale.on_wire().0.max(1.0);
+        let height = terrain.bands_over().on_wire().0.max(1.0);
         let talus = terrain.thermal_talus_angle.on_wire().0;
         let grass_top = terrain.material.rules[0].height_max.on_wire().0;
         let snow_from = terrain.material.rules[3].height_min.on_wire().0;

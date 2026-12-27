@@ -2045,9 +2045,11 @@ pub fn room_admin_ui(
                                     // world's own land (#1783): its seed as
                                     // the row last rolled it, a Berlin
                                     // square's borough.
+                                    let seed =
+                                        reroll.start_seed(crate::seeded::fnv1a_64(&room_did.0));
                                     let suggestions = identity::Suggestions {
-                                        seed: reroll
-                                            .start_seed(crate::seeded::fnv1a_64(&room_did.0)),
+                                        seed,
+                                        scene: record_mut.scene_of(seed),
                                         berlin: record_mut
                                             .geo_source
                                             .as_ref()
@@ -2057,7 +2059,6 @@ pub fn room_admin_ui(
                                                 geodata::berlin::Coverage::berlin().borough_at(e, n)
                                             }),
                                     };
-                                    let seed = suggestions.seed;
                                     let mut new_sound = false;
                                     environment::draw_environment_tab(
                                         ui,

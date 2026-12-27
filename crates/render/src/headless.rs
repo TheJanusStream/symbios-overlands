@@ -71,6 +71,7 @@ use crate::player::headgear::hat_worn;
 use crate::player::visuals::{AvatarSpawnDeps, spawn_visual_tree};
 use crate::state::LiveRoomRecord;
 use crate::terrain::FinishedHeightMap;
+use crate::world_builder::PlacementUnit;
 use crate::world_builder::light::LightOwner;
 use crate::world_builder::particles::fire::Flame;
 use crate::world_builder::particles::{Particle, ParticleEmitter, ParticleEmitterMarker};
@@ -2442,8 +2443,44 @@ pub(super) fn drawn_parts(
     )
 }
 
+/// Whose the drawn parts of a `--world` shot are (#2117): the dearest things
+/// of its record by the parts they put into any view, dearest first.
+pub(super) fn dearest_parts(
+    parts: &Query<(Entity, &ViewVisibility), With<Mesh3d>>,
+    units: &Query<&PlacementUnit>,
+    parents: &Query<&ChildOf>,
+    record: Option<&LiveRoomRecord>,
+) -> String {
+    /// How many of them the line names.
+    const NAMED: usize = 10;
+    let Some(record) = record else {
+        return String::new();
+    };
+    let mut of: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for (entity, seen) in parts {
+        if !seen.get() {
+            continue;
+        }
+        let name = std::iter::once(entity)
+            .chain(parents.iter_ancestors(entity))
+            .find_map(|up| units.get(up).ok())
+            .and_then(|unit| record.0.placements.get(unit.0))
+            .and_then(|placement| placement.generator_ref())
+            .unwrap_or("the ground and what is on it");
+        *of.entry(name).or_default() += 1;
+    }
+    let mut dear: Vec<_> = of.into_iter().collect();
+    dear.sort_by_key(|&(name, count)| (std::cmp::Reverse(count), name));
+    let named: Vec<_> = dear
+        .iter()
+        .take(NAMED)
+        .map(|(name, count)| format!("{count} {name}"))
+        .collect();
+    format!("dearest: {}", named.join(", "))
+}
+
 /// A readback landed: a sheet tile, or the clip frame in flight.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn on_capture(
     trigger: On<ReadbackComplete>,
     mut commands: Commands,
@@ -2452,6 +2489,12 @@ pub(super) fn on_capture(
     mut exit: MessageWriter<AppExit>,
     cameras: Query<&VisibleEntities, With<TileCam>>,
     parts: Query<&ViewVisibility, With<Mesh3d>>,
+    (named, units, parents): (
+        Query<(Entity, &ViewVisibility), With<Mesh3d>>,
+        Query<&PlacementUnit>,
+        Query<&ChildOf>,
+    ),
+    record: Option<Res<LiveRoomRecord>>,
     clear: Res<ClearColor>,
 ) {
     let event = trigger.event();
@@ -2490,6 +2533,10 @@ pub(super) fn on_capture(
             }
             if world {
                 println!("{}", drawn_parts(&cameras, &parts));
+                println!(
+                    "{}",
+                    dearest_parts(&named, &units, &parents, record.as_deref())
+                );
             }
             let fill = clear.0.to_srgba().to_u8_array();
             let saved = shrink_still(&capture.results, &job)

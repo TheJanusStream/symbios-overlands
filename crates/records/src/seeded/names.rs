@@ -50,6 +50,25 @@ pub const ORCHARD_CROWN: f32 = 4.0;
 /// keep off (`hamlet::hamlet_grounds`).
 pub const HAMLET: &str = "seeded_hamlet";
 
+/// What the sets of a seeded town's houses are named from (#2117): one set
+/// for each kind of house it stands, the kind's own word after this.
+pub const HOUSES: &str = "seeded_houses_";
+
+/// What the sets of a seeded town's waterside are named from (#2117): its
+/// quay's wall, its piers, its boats, the piece's own word after this.
+pub const WATERSIDE: &str = "seeded_waterside_";
+
+/// The set of its quay's wall, whose stones the scatters keep off
+/// (`hamlet::quay_grounds`).
+pub const QUAY: &str = "seeded_waterside_quay";
+
+/// Whether `generator_ref` is a seeded world's set of houses: a hamlet's or
+/// one of a town's. Each copy of one stands on the ground under its whole
+/// lot, and the scatters keep off it.
+pub fn is_house_set(generator_ref: &str) -> bool {
+    generator_ref == HAMLET || generator_ref.starts_with(HOUSES)
+}
+
 /// Every generator whose ground the scatters keep off by its name, snapped
 /// or not: the feature and the crafts' places above.
 pub const KEPT_BY_NAME: [&str; 4] = [FEATURE, JETTY, WINDSOCK, TYRES];

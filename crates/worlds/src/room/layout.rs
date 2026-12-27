@@ -13,18 +13,15 @@
 //!   gate, the banner and the monument stand in a row down the other.
 //! - [`Layout::Grove`]: under trees, whose trunks frame the landmark.
 //!
-//! A world's seed gives it a [`Taste`] for each, and
-//! [`Viewpoint::choose`](super::Viewpoint::choose) takes the layout whose
-//! best site scores most with it: a layout is offered only where the ground
-//! bears it, and a fine site can outdo a stronger taste. Nothing new stands
-//! at an arrival for any of them: a layout only says where things go.
+//! The plan of a place asks for the one that suits it ([`super::town`]).
+//! Nothing new stands at an arrival for any of them: a layout only says
+//! where things go.
 //!
 //! **The gate is always found**: in the first frame, or - at the landmark's
 //! foot and on a height - within [`GATE_BEHIND`] of the visitor's back, facing them, a path
 //! of its own leading to it from where they stand.
 
 use super::viewpoint::CORRIDOR_HALF;
-pub use crate::grounds::keep_off::LOOK_ASIDE_DEG;
 
 /// A way to arrive (see the module docs).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,9 +71,6 @@ struct Plan {
     banner: Stand,
     /// The most the arrival camera looks down (rad): the lower, the more sky.
     pitch: f32,
-    /// Whether the visitor looks [`LOOK_ASIDE_DEG`] past the landmark, to
-    /// the side the gate is not on.
-    turned: bool,
 }
 
 /// The gate stands ahead of the monument, and the banner past both, so they
@@ -86,7 +80,6 @@ const FORECOURT: Plan = Plan {
     monument: across(3.0, 0.0),
     banner: across(10.0, 0.5),
     pitch: 0.24,
-    turned: false,
 };
 
 /// The gate is behind, out of the camera's way as well as the visitor's; the
@@ -96,7 +89,6 @@ const FOOT: Plan = Plan {
     monument: across(7.0, 1.0),
     banner: across(-4.0, 3.0),
     pitch: 0.13,
-    turned: true,
 };
 
 /// The gate and the monument are behind; the banner stands alone on the
@@ -106,7 +98,6 @@ const RISE: Plan = Plan {
     monument: across(-8.0, 1.0),
     banner: across(9.0, 3.0),
     pitch: 0.17,
-    turned: false,
 };
 
 /// Everything built in one row down the land's side of the way.
@@ -115,7 +106,6 @@ const SHORE: Plan = Plan {
     monument: beside(27.0, 1.0),
     banner: beside(20.0, 0.5),
     pitch: 0.17,
-    turned: true,
 };
 
 /// The gate among the trees, the monument out in the light past them.
@@ -124,7 +114,6 @@ const GROVE: Plan = Plan {
     monument: across(24.0, 0.5),
     banner: across(-5.0, 2.0),
     pitch: 0.13,
-    turned: false,
 };
 
 /// The trees a grove's arrival stands under, each this far along the way to
@@ -183,19 +172,6 @@ impl Layout {
     /// The most its arrival camera looks down (rad).
     pub(super) fn most_pitch(self) -> f32 {
         self.plan().pitch
-    }
-
-    /// The way the visitor looks, whose way to the landmark is `way` and
-    /// whose gate stands on `right` of it: at the landmark, or
-    /// [`LOOK_ASIDE_DEG`] past it.
-    pub(super) fn look(self, way: [f32; 2], right: bool) -> [f32; 2] {
-        if !self.plan().turned {
-            return way;
-        }
-        let turn = LOOK_ASIDE_DEG.to_radians();
-        let (sin, cos) = (libm::sinf(turn), libm::cosf(turn));
-        let [rx, rz] = right_of(way, !right);
-        [way[0] * cos + rx * sin, way[1] * cos + rz * sin]
     }
 
     /// Where its gate, its monument and its banner stand, each with its
@@ -269,6 +245,21 @@ pub struct Court {
     pub banner: f32,
 }
 
+impl Court {
+    /// What stands at the arrival of the world of `seed` in `theme`: the
+    /// entries the build places there.
+    pub fn of(theme: crate::seeded::ThemeArchetype, seed: u64) -> Self {
+        let clear = |entry: Option<&'static dyn crate::catalogue::CatalogueEntry>| {
+            entry.map_or(0.0, |entry| entry.footprint().clearance)
+        };
+        Self {
+            gate: clear(super::gateway::gateway_entry(theme, Some(seed))),
+            monument: clear(super::monument::monument_entry(theme, Some(seed))),
+            banner: clear(crate::catalogue::by_slug("world_banner")),
+        }
+    }
+}
+
 /// Where the things of an arrival stand, each with its clearance (m).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stands {
@@ -281,57 +272,4 @@ impl Stands {
     pub fn all(&self) -> [([f32; 2], f32); 3] {
         [self.gate, self.monument, self.banner]
     }
-}
-
-/// How much a world wants each of [`Layout::ALL`]: what its best site's
-/// score is raised by.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Taste([f32; Layout::ALL.len()]);
-
-/// What each of [`Layout::ALL`] is wanted by at the least: more for one few
-/// grounds bear, so that over many worlds each has its share - by the survey
-/// (`render --first-view 0..400`) none under 8 worlds in 100 and none over
-/// 40.
-const LEANING: [f32; Layout::ALL.len()] = [0.0, 0.0, 5.0, 5.5, 0.5];
-
-/// How much further the seed raises each: more than one fine site differs
-/// from a plain one, so the seed has the first word and the ground the last.
-const WHIM: f32 = 4.0;
-
-impl Taste {
-    /// The taste of the world of `room_seed`.
-    pub fn of(room_seed: u64) -> Self {
-        let mut taste = LEANING;
-        for (k, want) in taste.iter_mut().enumerate() {
-            *want += WHIM * roll(room_seed, k as u64);
-        }
-        Self(taste)
-    }
-
-    /// For `layout` and no other: a Berlin square's plan, whose arrival is
-    /// not read.
-    pub fn only(layout: Layout) -> Self {
-        Self(Layout::ALL.map(|other| {
-            if other == layout {
-                0.0
-            } else {
-                f32::NEG_INFINITY
-            }
-        }))
-    }
-
-    /// How much it wants `layout`; `None` for one it never takes.
-    pub(super) fn wants(&self, layout: Layout) -> Option<f32> {
-        let want = self.0[layout as usize];
-        want.is_finite().then_some(want)
-    }
-}
-
-/// A number of 0 to 1 for the `k`th draw of `seed`: whole numbers mixed, the
-/// same on every peer.
-fn roll(seed: u64, k: u64) -> f32 {
-    let mut h = seed ^ 0x2092_A881_2092_A881 ^ k.wrapping_mul(0x9E37_79B9_7F4A_7C15);
-    h = (h ^ (h >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    h = (h ^ (h >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    ((h ^ (h >> 31)) >> 40) as f32 / (1u64 << 24) as f32
 }

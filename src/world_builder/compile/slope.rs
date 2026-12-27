@@ -18,7 +18,7 @@
 use bevy::prelude::*;
 
 /// Slope limit (rise/run) beyond which an anchor is relocated. Sits
-/// well above the derive-time `BUILD_SLOPE_LIMIT` (0.28): this net only
+/// well above the steepest ground a seeded place builds on (0.24): this net only
 /// fires when the proxy was genuinely wrong about the ground, not to
 /// re-litigate borderline hillsides.
 const STEEP_LIMIT: f32 = 0.45;

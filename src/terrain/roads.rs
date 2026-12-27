@@ -329,7 +329,7 @@ pub(super) fn maybe_rebuild_roads(
         let appearances: Vec<_> = crate::pds::find_road_configs(&record.0)
             .into_iter()
             .filter(|c| c.enabled)
-            .map(|c| (c.appearance, road_theme(did.as_deref(), c.suits_land())))
+            .map(|c| (c.appearance, road_theme(did.as_deref(), Some(c))))
             .collect();
         let (mut streets, mut junctions, mut vertices) = (0, 0, 0);
         for (i, parts) in all_parts.iter().enumerate() {
@@ -337,7 +337,7 @@ pub(super) fn maybe_rebuild_roads(
             let (appearance, theme) = appearances
                 .get(i)
                 .copied()
-                .unwrap_or_else(|| (Default::default(), road_theme(did.as_deref(), false)));
+                .unwrap_or_else(|| (Default::default(), road_theme(did.as_deref(), None)));
             spawn_road_meshes(
                 &mut commands,
                 &mut meshes,
@@ -443,7 +443,7 @@ pub(super) fn sync_road_appearance(
     let appearances: Vec<_> = crate::pds::find_road_configs(&record.0)
         .into_iter()
         .filter(|c| c.enabled)
-        .map(|c| (c.appearance, road_theme(did.as_deref(), c.suits_land())))
+        .map(|c| (c.appearance, road_theme(did.as_deref(), Some(c))))
         .collect();
     let key = format!("{appearances:?}");
     if last.as_deref() == Some(key.as_str()) {
@@ -470,17 +470,18 @@ pub(super) fn sync_road_appearance(
 
 /// The room's theme, which the road look follows: Cyberpunk's when the room
 /// is not known. The scene a network's district grows from
-/// ([`district_scene`](super::lots::district_scene), #1772): the world's own
-/// for a network that `suits_land` (layout revision 3), else the even scene
-/// every world drew before ([`SceneCharacter::even`]) - the look is grown
-/// again on every load, and a city saved before keeps its streets' look.
-pub(super) fn road_theme(did: Option<&CurrentRoomDid>, suits_land: bool) -> ThemeArchetype {
-    did.map_or(ThemeArchetype::Cyberpunk, |d| {
-        if suits_land {
-            SceneCharacter::for_did(&d.0).theme
-        } else {
-            SceneCharacter::even_for_did(&d.0).theme
-        }
+/// ([`district_scene`](super::lots::district_scene), #1772), by the layout
+/// revision of `network` - the look is grown again on every load, and a city
+/// saved before keeps its streets' look - and for the streets of a Berlin
+/// square, which no network lays, the even scene
+/// ([`SceneCharacter::even`]).
+pub(super) fn road_theme(
+    did: Option<&CurrentRoomDid>,
+    network: Option<&crate::pds::generator::RoadConfig>,
+) -> ThemeArchetype {
+    did.map_or(ThemeArchetype::Cyberpunk, |d| match network {
+        Some(config) => super::lots::district_scene(&d.0, config).theme,
+        None => SceneCharacter::even_for_did(&d.0).theme,
     })
 }
 

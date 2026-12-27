@@ -1244,13 +1244,14 @@ pub(super) fn describe_rooms(what: &str) {
             .parse()
             .unwrap_or_else(|e| panic!("--describe {what:?}: {e}"));
         println!(
-            "{:>5}  {:<10} {:<10} {:<14} {:>5} {:>5}  {:>6} {:>5} {:>6} {:>5}  {:>5} {:>5}  ground",
+            "{:>5}  {:<10} {:<13} {:<10} {:<14} {:>5} {:>6}  {:>6} {:>5} {:>6} {:>5}  {:>5} {:>5}  ground",
             "seed",
-            "landform",
+            "land",
+            "place",
             "biome",
             "theme",
-            "prosp",
-            "escal",
+            "settl",
+            "houses",
             "fog_m",
             "sun_y",
             "sun_lx",
@@ -1261,13 +1262,16 @@ pub(super) fn describe_rooms(what: &str) {
         for seed in a..b {
             let d = RoomDescription::for_seed(seed);
             println!(
-                "{:>5}  {:<10} {:<10} {:<14} {:>5.2} {:>5.2}  {:>6.0} {:>5.2} {:>6.0} {:>5.2}  {:>5} {:>5}  {}",
+                "{:>5}  {:<10} {:<13} {:<10} {:<14} {:>5.2} {:>6}  {:>6.0} {:>5.2} {:>6.0} {:>5.2}  {:>5} {:>5}  {}",
                 seed,
-                d.landform,
+                d.recipe
+                    .map_or("-".to_string(), |r| format!("{:?}", r.land)),
+                d.recipe
+                    .map_or("-".to_string(), |r| format!("{:?}", r.place)),
                 d.biome,
                 d.theme,
-                d.prosperity,
-                d.escalation,
+                d.recipe.map_or(d.prosperity, |r| r.sliders.settled),
+                d.houses,
                 d.fog_visibility,
                 d.sun_height,
                 d.sun_lux,
@@ -1285,6 +1289,20 @@ pub(super) fn describe_rooms(what: &str) {
     };
     println!("{what}:");
     println!("  scene      {} / {} / {}", d.landform, d.biome, d.theme);
+    if let Some(recipe) = &d.recipe {
+        let dials = recipe.sliders;
+        println!(
+            "  recipe     {:?}, {:?}; settled {:.2}  dramatic {:.2}  ancient {:.2}  strange {:.2}  lively {:.2}; {} houses",
+            recipe.land,
+            recipe.place,
+            dials.settled,
+            dials.dramatic,
+            dials.ancient,
+            dials.strange,
+            dials.lively,
+            d.houses
+        );
+    }
     println!(
         "  dials      prosperity {:.2}  escalation {:.2}  hue {:.0}°  temperature {:+.2}  daylight bias {:+.2}",
         d.prosperity, d.escalation, d.hue_deg, d.temperature, d.time_of_day_bias
@@ -1321,6 +1339,10 @@ pub(super) fn describe_rooms(what: &str) {
 /// The facts `--describe` prints, gathered once so the table and the block
 /// cannot disagree.
 struct RoomDescription {
+    /// What it is made of (#2116), for a world on its own ground.
+    recipe: Option<crate::seeded::Recipe>,
+    /// Its seeded houses (#2117).
+    houses: usize,
     landform: &'static str,
     biome: &'static str,
     theme: &'static str,
@@ -1365,20 +1387,34 @@ struct RoomDescription {
 impl RoomDescription {
     fn for_seed(seed: u64) -> Self {
         let did = format!("did:render:{seed}");
-        Self::new(
-            crate::seeded::scene::SceneCharacter::for_seed(seed),
-            &crate::worlds::build_room(seed, &did),
-        )
+        Self::new(seed, &crate::worlds::build_room(seed, &did))
     }
 
     fn for_did(did: &str) -> Self {
         Self::new(
-            crate::seeded::scene::SceneCharacter::for_did(did),
+            crate::seeded::fnv1a_64(did),
             &crate::worlds::build_room_for_did(did),
         )
     }
 
-    fn new(scene: crate::seeded::scene::SceneCharacter, record: &RoomRecord) -> Self {
+    fn new(seed: u64, record: &RoomRecord) -> Self {
+        let scene = crate::seeded::scene::SceneCharacter::for_seed(seed);
+        let recipe = crate::seeded::RegionSource::for_seed(seed)
+            .berlin_square()
+            .is_none()
+            .then(|| crate::seeded::Recipe::for_seed(seed));
+        let houses = record
+            .placements
+            .iter()
+            .map(|placement| match placement {
+                Placement::Instances {
+                    generator_ref,
+                    copies,
+                    ..
+                } if crate::seeded::names::is_house_set(generator_ref) => copies.len(),
+                _ => 0,
+            })
+            .sum();
         // The light as it is drawn: a world with a time of day stands at its
         // hour, its fields its noon (#1677) - read at this machine's clock
         // for a day that turns.
@@ -1480,6 +1516,8 @@ impl RoomDescription {
             },
         );
         Self {
+            recipe,
+            houses,
             landform: scene.landform.label(),
             biome: scene.biome.label(),
             theme: scene.theme.label(),

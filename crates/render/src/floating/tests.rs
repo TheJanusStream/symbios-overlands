@@ -596,7 +596,8 @@ fn seeded(name: &str, yaw: f32, ground: f32) -> Value {
 /// falling away beside it.
 #[test]
 fn the_cyberpunk_downtown_floats_nothing_on_a_slope() {
-    let slope = overlands_worlds::BUILD_SLOPE_LIMIT;
+    // The steepest ground a building of a seeded world was ever sited on.
+    let slope = 0.28;
     let mut map = HeightMap::new(49, 49, 2.0);
     for z in 0..49 {
         for x in 0..49 {

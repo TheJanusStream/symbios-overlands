@@ -2052,9 +2052,10 @@ pub(crate) fn world_detail(
             row(ui, "Kind", entry.kind_label());
             row(ui, "Theme", entry.theme.label());
             match entry.ground {
-                Ground::Procedural { landform, biome } => {
-                    row(ui, "Landform", landform.label());
-                    row(ui, "Biome", biome.label());
+                Ground::Procedural { land, place, biome } => {
+                    row(ui, "Land", land.label());
+                    row(ui, "Place", place.label());
+                    row(ui, "Climate", biome.label());
                 }
                 Ground::Berlin(borough) => row(ui, "Borough", borough.name()),
             }
@@ -3143,7 +3144,7 @@ mod tests {
     /// The Hierarchy closes with Worlds, then Procedural and Berlin, every
     /// world once under its own group; the other modes list them in one
     /// flat group; the add-from-Catalogue menus list none of them; and
-    /// search finds them by name, theme, landform, biome and borough.
+    /// search finds them by name, theme, land, climate and borough.
     #[test]
     fn the_browse_tree_and_search_list_the_worlds() {
         use crate::listing::worlds::{BERLIN_GROUP, CATEGORY, PROCEDURAL_GROUP};
@@ -3228,7 +3229,7 @@ mod tests {
             assert_eq!(hits(query), want, "{query}");
         }
         for (query, slug) in [
-            ("mesa", "worlds_wild_west"),
+            ("gorge", "worlds_wild_west"),
             ("glacial", "worlds_alien_monolithic"),
         ] {
             assert!(hits(query).contains(slug), "{query} misses {slug}");
@@ -3413,7 +3414,7 @@ mod tests {
         for text in [
             crate::ui::inventory::browser::WORLD_NO_PICTURE,
             "Medieval",
-            "Craggy",
+            "Castle and its town",
             "Temperate Forest",
         ] {
             assert!(

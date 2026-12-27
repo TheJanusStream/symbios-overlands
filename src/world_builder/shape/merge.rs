@@ -16,22 +16,20 @@
 //! carries its texture with it, as before; and a face's mapping keeps its
 //! direction, so its tangents hold as the mesher made them.
 //!
-//! What stays a terminal of its own ([`merging`]): an alpha card, whose
-//! texture spans its face once; in a room, a turned terminal, whose side
-//! wraps its texture round it; a material only one terminal wears, which
-//! merging would only copy; and every terminal of a node with more than
-//! [`MERGE_MAX_TERMINALS`] that would merge, or with more than the room's
-//! buildings leave room for ([`MERGE_ROOM_MAX_TERMINALS`]), so that the
-//! merged meshes stay a bounded size. Those draw as before, sharing one mesh
-//! per profile and size across every building.
+//! A turned terminal - a column, a roof's round tile, a rope - merges as
+//! well, its UVs as the mesher wrapped them round it, so it looks as it did
+//! on its own. In a room these stayed apart at first: its columns are alike
+//! and share one mesh. But each is still a part to extract, to cull and, in a
+//! browser, to draw, and the buildings of the later theme sets have them by
+//! the hundred (#2117): one bath house alone was 3,256 drawn parts.
 //!
-//! Outside a room's own compile - on an avatar, in a preview - a turned
-//! terminal merges as well, its UVs as the mesher wrapped them. A craft's
-//! rigging is one grammar of a hundred turned ropes and spars, each of a
-//! length of its own, so none of them shares a mesh and each would be a draw
-//! of its own; and nobody else in the world wears that grammar, so nothing
-//! is lost by merging it. A room keeps them apart: its columns are alike and
-//! share one mesh, and its bound on merged meshes was measured without them.
+//! What stays a terminal of its own ([`merging`]): an alpha card, whose
+//! texture spans its face once; a material only one terminal wears, which
+//! merging would only copy; and what a node has past [`MERGE_MAX_BOXES`], or
+//! past what the room's buildings leave of [`MERGE_ROOM_MAX_BOXES`], so that
+//! the merged meshes stay a bounded size - its turned terminals first, which
+//! are the heavier and may share a mesh, then all of them. Those draw as
+//! before, sharing one mesh per profile and size across every building.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::math::{Affine3A, Mat3, Vec3};
@@ -40,15 +38,20 @@ use bevy::prelude::{Assets, Handle};
 
 use super::ShapeInstance;
 
-/// The most terminals a node merges (#1578): a node with more that would
+/// The vertices of a box as the mesher makes it: what a merged mesh is
+/// counted in ([`boxes`]).
+const BOX_VERTICES: usize = 24;
+
+/// The most a node merges, in boxes (#1578): a node with more that would
 /// merge draws each as its own mesh, as before. A merged terminal costs its
 /// vertices once more on the GPU and once on the CPU, where the scene's
-/// picking reads them - a box about 1.3 KiB each way - so this holds one
-/// building's merged meshes under 8 MiB each way. The castle, the
-/// largest single building of the catalogue, merges fewer than 2,000.
-pub(super) const MERGE_MAX_TERMINALS: usize = 6144;
+/// picking reads them - a box about 1.3 KiB each way, a turned terminal as
+/// many boxes as it has their vertices - so this holds one building's merged
+/// meshes under 8 MiB each way. The castle, the largest single building of
+/// the catalogue, merges fewer than 2,000 boxes beside its towers.
+pub(super) const MERGE_MAX_BOXES: usize = 6144;
 
-/// The most terminals the meshes merged for a room's buildings draw, every
+/// The most the meshes merged for a room's buildings draw, in boxes, every
 /// variant the room's own compile draws together (#1578): a variant that
 /// would take them past it draws each terminal as its own mesh, as before.
 /// A building's merged meshes are its variant's own, so a seed of its own on
@@ -57,20 +60,21 @@ pub(super) const MERGE_MAX_TERMINALS: usize = 6144;
 /// charges the room's entity budget a mesh a material, not a terminal, so
 /// that budget does not stop them. About 40 MiB each way, eight castles. An
 /// avatar, a preview and an instance set's template are not counted: each is
-/// one tree, merged only as far as [`MERGE_MAX_TERMINALS`] lets it.
-pub(crate) const MERGE_ROOM_MAX_TERMINALS: usize = 32_768;
+/// one tree, merged only as far as [`MERGE_MAX_BOXES`] lets it.
+pub(crate) const MERGE_ROOM_MAX_BOXES: usize = 32_768;
 
 /// How far apart two anchored UVs at one vertex may be and still be one
 /// (m): a vertex two faces share keeps one copy where they agree.
 const SAME_UV: f32 = 1.0e-4;
 
 /// One merged mesh of a node: its terminals of one material, in the node's
-/// frame, the material slot they wear, and how many they are.
+/// frame, the material slot they wear, and what they are counted as
+/// ([`boxes`]).
 #[derive(Clone, Debug)]
 pub struct MergedPart {
     pub mesh: Handle<Mesh>,
     pub material_id: Option<String>,
-    pub terminals: usize,
+    pub boxes: usize,
 }
 
 /// How a terminal goes into its material's merged mesh.
@@ -87,38 +91,41 @@ pub(super) enum Merging {
 
 /// How a terminal the mesher draws with `stretch_uvs` and `round_segments`
 /// merges: never an alpha card, whose texture spans its face once, and a
-/// turned one, whose side wraps its texture round it, only outside a room's
-/// own compile (see the module docs).
-pub(super) fn merging(stretch_uvs: bool, round_segments: u32, room_compile: bool) -> Merging {
+/// turned one with the texture its side wraps round it (see the module docs).
+pub(super) fn merging(stretch_uvs: bool, round_segments: u32) -> Merging {
     match (stretch_uvs, round_segments) {
         (true, _) => Merging::Apart,
         (false, 0) => Merging::Anchored,
-        (false, _) if room_compile => Merging::Apart,
         (false, _) => Merging::Wrapped,
     }
 }
 
-/// Merge the terminals of `instances` that `merging` lets into one mesh per
-/// material slot, each in the node's frame with its UVs as `merging` says
-/// (see the module docs), and mark each one merged. A slot only one of them
-/// wears stays its own mesh, and so does every one of them where more than
-/// [`MERGE_MAX_TERMINALS`], or more than `room`, would merge; so does a slot
-/// whose meshes are not the mesher's (a triangle list of positions, normals,
-/// UVs and tangents).
-///
-/// Its merged meshes, and how many terminals would merge with room for them
-/// where `room` alone was short of them: zero where they merged, or where
-/// none would.
-pub(super) fn merge(
-    instances: &mut [ShapeInstance],
+/// What a terminal drawn as `mesh` is counted as where merged meshes are
+/// bounded: how many boxes have its vertices, one at the least.
+fn boxes(mesh: Option<&Mesh>) -> usize {
+    mesh.map_or(1, |mesh| {
+        mesh.count_vertices().div_ceil(BOX_VERTICES).max(1)
+    })
+}
+
+/// A material slot and the terminals that wear it.
+type Slot = (Option<String>, Vec<usize>);
+
+/// The terminals that merge, by the material slot they wear, each slot of two
+/// or more, and what they are counted as together ([`boxes`]); its turned
+/// ones only where `turned`.
+fn slots_of(
+    instances: &[ShapeInstance],
     merging: &[Merging],
-    room: usize,
-    meshes: &mut Assets<Mesh>,
-) -> (Vec<MergedPart>, usize) {
-    let mut slots: Vec<(Option<String>, Vec<usize>)> = Vec::new();
+    turned: bool,
+    meshes: &Assets<Mesh>,
+) -> (Vec<Slot>, usize) {
+    let mut slots: Vec<Slot> = Vec::new();
     for (i, instance) in instances.iter().enumerate() {
-        if merging[i] == Merging::Apart {
-            continue;
+        match merging[i] {
+            Merging::Apart => continue,
+            Merging::Wrapped if !turned => continue,
+            _ => {}
         }
         match slots
             .iter_mut()
@@ -129,16 +136,54 @@ pub(super) fn merge(
         }
     }
     slots.retain(|(_, members)| members.len() > 1);
-    let wanted: usize = slots.iter().map(|(_, members)| members.len()).sum();
-    if wanted > MERGE_MAX_TERMINALS {
-        return (Vec::new(), 0);
+    let all = slots
+        .iter()
+        .flat_map(|(_, members)| members)
+        .map(|&i| boxes(meshes.get(&instances[i].mesh)))
+        .sum();
+    (slots, all)
+}
+
+/// Merge the terminals of `instances` that `merging` lets into one mesh per
+/// material slot, each in the node's frame with its UVs as `merging` says
+/// (see the module docs), and mark each one merged. A slot only one of them
+/// wears stays its own mesh; where more boxes than [`MERGE_MAX_BOXES`], or
+/// than `room`, would merge, the turned ones stay their own, and where that
+/// is not enough every one; so does a slot whose meshes are not the mesher's
+/// (a triangle list of positions, normals, UVs and tangents).
+///
+/// Its merged meshes, and how many boxes would merge with room for them
+/// where `room` alone was short of them: zero where it was not.
+pub(super) fn merge(
+    instances: &mut [ShapeInstance],
+    merging: &[Merging],
+    room: usize,
+    meshes: &mut Assets<Mesh>,
+) -> (Vec<MergedPart>, usize) {
+    let mut starved = 0;
+    let mut chosen = Vec::new();
+    for turned in [true, false] {
+        let (slots, wanted) = slots_of(instances, merging, turned, meshes);
+        if wanted > MERGE_MAX_BOXES {
+            continue;
+        }
+        if wanted > room {
+            // The least that would help: the boxes alone, where the turned
+            // ones are too many as well.
+            starved = wanted;
+            continue;
+        }
+        chosen = slots;
+        break;
     }
-    if wanted > room {
-        return (Vec::new(), wanted);
-    }
+    let slots = chosen;
     let mut parts = Vec::with_capacity(slots.len());
     for (material_id, members) in slots {
         let mut merged = Merged::default();
+        let boxes = members
+            .iter()
+            .map(|&i| boxes(meshes.get(&instances[i].mesh)))
+            .sum();
         let whole = members.iter().all(|&i| {
             meshes
                 .get(&instances[i].mesh)
@@ -157,10 +202,10 @@ pub(super) fn merge(
         parts.push(MergedPart {
             mesh: meshes.add(merged.into_mesh()),
             material_id,
-            terminals: members.len(),
+            boxes,
         });
     }
-    (parts, 0)
+    (parts, starved)
 }
 
 /// A merged mesh being built: the attributes the mesher gives a terminal,
@@ -526,11 +571,11 @@ mod tests {
     }
 
     /// **What stays a terminal of its own** (#1578): a material only one
-    /// terminal wears, one that `merging` leaves out (a card, or a room's
-    /// turned terminal, [`merging`]), and every terminal of a node with more than
-    /// [`MERGE_MAX_TERMINALS`] that would merge, or more than the room's
-    /// buildings leave room for - which says how many would merge with room
-    /// for them. The rest merge, one mesh a material.
+    /// terminal wears, one that `merging` leaves out (a card, [`merging`]), and every
+    /// terminal of a node with more than [`MERGE_MAX_BOXES`] that would
+    /// merge, or more than the room's buildings leave room for - which says
+    /// how many would merge with room for them. The rest merge, one mesh a
+    /// material.
     #[test]
     fn lone_left_out_and_oversized_terminals_stay_their_own() {
         let mut meshes = Assets::<Mesh>::default();
@@ -555,7 +600,7 @@ mod tests {
         assert_eq!(starved, 0, "with room for all five");
         let slots: Vec<(Option<&str>, usize)> = parts
             .iter()
-            .map(|p| (p.material_id.as_deref(), p.terminals))
+            .map(|p| (p.material_id.as_deref(), p.boxes))
             .collect();
         assert_eq!(
             slots,
@@ -568,17 +613,10 @@ mod tests {
             [true, true, true, false, false, false, true, true],
             "the cards and the lone trim stay their own"
         );
-        for room_compile in [true, false] {
-            assert_eq!(merging(false, 0, room_compile), Merging::Anchored);
-            assert_eq!(merging(true, 0, room_compile), Merging::Apart, "a card");
-            assert_eq!(merging(true, 24, room_compile), Merging::Apart);
-        }
-        assert_eq!(merging(false, 24, true), Merging::Apart, "a room's column");
-        assert_eq!(
-            merging(false, 24, false),
-            Merging::Wrapped,
-            "a craft's rope"
-        );
+        assert_eq!(merging(false, 0), Merging::Anchored);
+        assert_eq!(merging(true, 0), Merging::Apart, "a card");
+        assert_eq!(merging(true, 24), Merging::Apart);
+        assert_eq!(merging(false, 24), Merging::Wrapped, "a column, a rope");
 
         let mut instances = layout();
         let (parts, starved) = merge(&mut instances, &layout_merges, 4, &mut meshes);
@@ -589,7 +627,7 @@ mod tests {
         assert_eq!(starved, 5, "and five would, with room for them");
         assert!(instances.iter().all(|i| !i.merged));
 
-        let mut many: Vec<ShapeInstance> = (0..=MERGE_MAX_TERMINALS)
+        let mut many: Vec<ShapeInstance> = (0..=MERGE_MAX_BOXES)
             .map(|k| instance(unit.clone(), k as f32, Some("Stone")))
             .collect();
         let all = vec![Merging::Anchored; many.len()];
@@ -597,5 +635,46 @@ mod tests {
         assert!(parts.is_empty(), "a node past the cap merges nothing");
         assert_eq!(starved, 0, "however much room it is given");
         assert!(many.iter().all(|i| !i.merged));
+    }
+
+    /// **The turned ones give way first** (#2117): a turned terminal counts
+    /// as the boxes its vertices would make, and where the room is short of
+    /// them all, the boxes still merge and the turned ones stay their own.
+    #[test]
+    fn short_of_room_the_turned_ones_stay_their_own() {
+        let mut meshes = Assets::<Mesh>::default();
+        let unit = meshes.add(box_mesh(Vec3::ONE));
+        let round = meshes.add(build_profiled_mesh_with(
+            &FaceProfile::Rectangle,
+            Vec3::ONE,
+            false,
+            24,
+        ));
+        let each = boxes(meshes.get(&round));
+        assert!(each > 1, "a column has more vertices than a box");
+        let layout = || {
+            vec![
+                instance(unit.clone(), 0.0, Some("Stone")),
+                instance(unit.clone(), 1.0, Some("Stone")),
+                instance(round.clone(), 2.0, Some("Stone")),
+                instance(round.clone(), 3.0, Some("Tile")),
+                instance(round.clone(), 4.0, Some("Tile")),
+            ]
+        };
+        let [a, w] = [Merging::Anchored, Merging::Wrapped];
+        let how = [a, a, w, w, w];
+        let all = 2 + 3 * each;
+        let mut instances = layout();
+        let (parts, starved) = merge(&mut instances, &how, all, &mut meshes);
+        assert_eq!((parts.len(), starved), (2, 0), "a mesh a material");
+        assert_eq!(parts.iter().map(|part| part.boxes).sum::<usize>(), all);
+        assert!(instances.iter().all(|i| i.merged));
+
+        let mut instances = layout();
+        let (parts, starved) = merge(&mut instances, &how, all - 1, &mut meshes);
+        assert_eq!(starved, all, "what it lacks the room for");
+        assert_eq!(parts.iter().map(|part| part.boxes).collect::<Vec<_>>(), [2]);
+        let merged: Vec<bool> = instances.iter().map(|i| i.merged).collect();
+        assert_eq!(merged, [true, true, false, false, false]);
     }
 }

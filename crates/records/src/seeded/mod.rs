@@ -19,9 +19,11 @@ pub mod band;
 pub mod hash;
 pub mod names;
 pub mod oklch;
+pub mod recipe;
 pub mod scene;
 pub mod sink;
 pub mod source;
+mod suited;
 
 /// A set of per-axis re-roll locks that can hunt for a seed satisfying them
 /// (#1005).
@@ -77,6 +79,7 @@ pub use avatar::{
 // this module.
 pub use avatar::mood;
 pub use hash::{fnv1a_64, fnv1a_64_continue};
+pub use recipe::{Aspect, LandKind, PlaceKind, Recipe, Sliders};
 pub use scene::{
     BiomeArchetype, EscalationBand, EscalationTier, LandformArchetype, ProsperityBand,
     ProsperityTier, SceneCharacter, ScenePins, ThemeArchetype, pick, pick_weighted, range_f32,

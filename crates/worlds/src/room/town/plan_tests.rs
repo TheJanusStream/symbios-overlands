@@ -1,0 +1,144 @@
+//! Every plan on every land it is met on: what holds of a place whoever laid
+//! it out.
+
+use super::*;
+use crate::room::build::{Outline, outline};
+use crate::seeded::LandKind;
+
+/// Each kind of place on each land a seed can stand it on, with the recipe of
+/// some seed that does, and its outline.
+fn each(mut look: impl FnMut(&str, &Recipe, &Outline)) {
+    let mut met = std::collections::HashMap::new();
+    for seed in 0..4000u64 {
+        let recipe = Recipe::for_seed(seed);
+        met.entry((recipe.place, recipe.land)).or_insert(recipe);
+    }
+    assert!(met.len() > PlaceKind::ALL.len() * LandKind::ALL.len() / 2);
+    let mut met: Vec<Recipe> = met.into_values().collect();
+    met.sort_by_key(|recipe| recipe.seed);
+    for recipe in met {
+        let name = format!(
+            "seed {}, {:?} on {:?}, {:?}",
+            recipe.seed, recipe.place, recipe.land, recipe.theme
+        );
+        look(&name, &recipe, &outline(recipe));
+    }
+}
+
+/// What a street takes, piece by piece.
+fn paving(street: &Street) -> impl Iterator<Item = Lot> {
+    street.line.windows(2).map(|pair| {
+        let (a, b) = (pair[0], pair[1]);
+        Lot {
+            frame: Frame::new(
+                [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5],
+                [b[0] - a[0], b[1] - a[1]],
+            ),
+            half: [street.width * 0.5, apart(a, b) * 0.5],
+        }
+    })
+}
+
+/// No two houses stand in one another, none on a street or a square, none in
+/// a building; and there is something there to arrive at.
+#[test]
+fn nothing_stands_in_anything_else() {
+    each(|name, _, Outline { town, .. }| {
+        let lots: Vec<&Lot> = town.plots.iter().map(|plot| &plot.lot).collect();
+        for (i, lot) in lots.iter().enumerate() {
+            for other in &lots[i + 1..] {
+                assert!(!lot.meets(other, 0.0), "{name}: two houses, {lot:?}");
+            }
+            for street in &town.streets {
+                assert!(
+                    paving(street).all(|piece| !lot.meets(&piece, 0.0)),
+                    "{name}: a house on a street, {lot:?}"
+                );
+            }
+            for square in &town.squares {
+                assert!(!lot.meets(square, 0.0), "{name}: on a square, {lot:?}");
+            }
+            for stand in town.stands.iter().chain([&town.landmark]) {
+                let ground = Lot {
+                    frame: stand.frame,
+                    half: [stand.room * 0.8; 2],
+                };
+                assert!(!lot.meets(&ground, 0.0), "{name}: in a building, {lot:?}");
+            }
+            for (tree, _) in &town.trees {
+                assert!(lot.off(*tree) > 1.0, "{name}: a tree in a house");
+            }
+        }
+        for (i, stand) in town.stands.iter().enumerate() {
+            for other in town.stands[i + 1..].iter().chain([&town.landmark]) {
+                let off = apart(stand.frame.at, other.frame.at);
+                assert!(
+                    off > (stand.room + other.room) * 0.8,
+                    "{name}: two buildings {off} m apart, {stand:?} {other:?}"
+                );
+            }
+        }
+    });
+}
+
+/// Houses, buildings and the visitor stand on dry ground, and nearly level.
+#[test]
+fn a_place_stands_dry() {
+    each(|name, _, outline| {
+        let Outline {
+            town,
+            probe,
+            recipe,
+            ..
+        } = outline;
+        for plot in &town.plots {
+            let up = probe.height_between(plot.lot.frame.at) - probe.water_y();
+            assert!(up > 1.0, "{name}: a house {up} m over the water");
+        }
+        let up = |at| probe.height_between(at) - probe.water_y();
+        let landmark = up(town.landmark.frame.at);
+        assert!(landmark > 0.8, "{name}: the landmark {landmark} m up");
+        let landing = probe.footprint(town.arrival.at, 3.0);
+        let level = landing.above_water > 0.4 && landing.steepest < 0.35;
+        // A mole is narrower than what is read here, the sea on both sides.
+        let on_a_mole = recipe.place == PlaceKind::HarbourFront && up(town.arrival.at) > 0.8;
+        assert!(level || on_a_mole, "{name}: the landing {landing:?}");
+    });
+}
+
+/// A visitor lands in the open, near enough to see what the world is known
+/// for, and there is a place to walk through.
+#[test]
+fn a_visitor_arrives_in_front_of_something() {
+    each(|name, _, Outline { town, style, .. }| {
+        let at = town.arrival.at;
+        for plot in &town.plots {
+            assert!(plot.lot.off(at) > 1.5, "{name}: lands in a house");
+        }
+        for stand in town.stands.iter().chain([&town.landmark]) {
+            let off = apart(stand.frame.at, at);
+            assert!(off > stand.room + 2.0, "{name}: lands in a building");
+        }
+        let far = apart(town.landmark.frame.at, at);
+        println!(
+            "{name}: the landmark {far:.0} m off, {:.0} tall",
+            style.landmark.top
+        );
+        assert!(
+            (18.0..460.0).contains(&far),
+            "{name}: the landmark {far} m off"
+        );
+        let huts = town.things.iter().filter(|thing| thing.used == Use::Hut);
+        let built = town.plots.len() + town.stands.len() + huts.count();
+        assert!(built >= 3, "{name}: only {built} buildings");
+        assert!(!town.things.is_empty(), "{name}: nothing beside the ways");
+    });
+}
+
+/// The same recipe lays out the same place.
+#[test]
+fn a_plan_is_drawn_alike_every_time() {
+    let recipe = Recipe::for_seed(151);
+    let (a, b) = (outline(recipe), outline(recipe));
+    assert_eq!(format!("{:?}", a.town), format!("{:?}", b.town));
+}

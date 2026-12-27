@@ -143,6 +143,14 @@ pub struct SovereignTrack {
     pub line: Vec<Fp2>,
     /// How wide it is (m).
     pub width: Fp,
+    /// The ground layer that paints it (0 to 3) at the paths' share, where
+    /// it is not theirs (#2117): a paved street between lanes of dirt.
+    #[serde(
+        default,
+        deserialize_with = "wide_layer",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub layer: Option<u8>,
 }
 
 impl Default for SovereignTrack {
@@ -150,8 +158,14 @@ impl Default for SovereignTrack {
         Self {
             line: Vec::new(),
             width: Fp(6.0),
+            layer: None,
         }
     }
+}
+
+/// [`wide_u8`] for a layer that may be left out.
+fn wide_layer<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u8>, D::Error> {
+    Ok(Option::<i64>::deserialize(d)?.map(|n| n.clamp(0, i64::from(u8::MAX)) as u8))
 }
 
 /// A byte read wide, then saturating (#1119).
@@ -163,6 +177,12 @@ impl SovereignPathsConfig {
     /// Whether the world paints no path, no track and no field.
     pub fn is_empty(&self) -> bool {
         self.ways().all(|(line, _)| line.len() < 2) && self.fields.is_empty()
+    }
+
+    /// The ground layer that paints each of [`Self::ways`], in their order.
+    pub fn way_layers(&self) -> impl Iterator<Item = u8> + '_ {
+        let tracks = self.tracks.iter().map(|t| t.layer.unwrap_or(self.layer));
+        self.lines.iter().map(|_| self.layer).chain(tracks)
     }
 
     /// Every way the ground paints and the scatters keep off: each path at
@@ -247,6 +267,7 @@ mod tests {
             tracks: vec![SovereignTrack {
                 line: vec![Fp2([30.0, 0.0]), Fp2([110.0, 0.0])],
                 width: Fp(12.0),
+                layer: None,
             }],
             ..paths.clone()
         };

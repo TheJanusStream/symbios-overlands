@@ -57,6 +57,7 @@ impl SovereignPathsConfig {
                 SovereignTrack::default().width.0,
             ))
             .on_wire();
+            track.layer = track.layer.map(|layer| layer.min(3));
             keep_line(&mut track.line, reach, &mut budget);
         }
         self.tracks.retain(|track| track.line.len() >= 2);
@@ -247,6 +248,7 @@ mod tests {
         let track = |line: Vec<Fp2>, width: f32| SovereignTrack {
             line,
             width: Fp(width),
+            layer: None,
         };
         let mut paths = SovereignPathsConfig {
             tracks: vec![

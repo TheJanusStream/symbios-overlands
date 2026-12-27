@@ -555,6 +555,7 @@ pub(super) fn spawn_terrain_mesh(
                 far_sky: Vec4::ZERO,
                 far_air: Vec4::ZERO,
                 far_look: Vec4::ZERO,
+                layer_repeats: Vec4::ONE,
             },
             ..default()
         },
@@ -571,7 +572,7 @@ pub(super) fn spawn_terrain_mesh(
         .map(|parts| {
             super::roads::road_surfaces(
                 &parts,
-                super::roads::road_theme(did.as_deref(), false),
+                super::roads::road_theme(did.as_deref(), None),
                 &Default::default(),
                 &mut meshes,
                 &mut road_materials,

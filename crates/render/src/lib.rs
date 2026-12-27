@@ -2606,10 +2606,7 @@ fn report_record(args: &Args) -> RoomRecord {
     let world = args.look.world.as_deref().expect("clap requires --world");
     let record = match &args.look.world_record {
         Some(path) => read_room_record(path),
-        None => match world.parse::<u64>() {
-            Ok(seed) => crate::worlds::build_room(seed, &world_did(world)),
-            Err(_) => crate::worlds::build_room_for_did(world),
-        },
+        None => seeded_world(world),
     };
     with_geo_square(record, args.look.geo_square.as_deref())
 }
@@ -2619,9 +2616,35 @@ fn report_record(args: &Args) -> RoomRecord {
 /// a road network's lots under it (the room's scene picks the buildings), so
 /// it must be the one the world mode grows them under (#1554).
 fn world_did(world: &str) -> String {
-    match world.parse::<u64>() {
-        Ok(seed) => format!("did:render:{seed}"),
-        Err(_) => world.to_string(),
+    match seed_and_recipe(world) {
+        Some((seed, _)) => format!("did:render:{seed}"),
+        None => world.to_string(),
+    }
+}
+
+/// The seed a world is named by, and the lines of its recipe that are said
+/// with it: `151`, `151:land=tables,place=camp`.
+fn seed_and_recipe(world: &str) -> Option<(u64, Option<&str>)> {
+    let (seed, lines) = match world.split_once(':') {
+        Some((seed, lines)) => (seed, Some(lines)),
+        None => (world, None),
+    };
+    Some((seed.parse().ok()?, lines))
+}
+
+/// The unsaved world `--world`, `--room` or `--terrain` names: a seed's, a
+/// recipe's ([`seed_and_recipe`]), or an account's.
+fn seeded_world(world: &str) -> RoomRecord {
+    let did = world_did(world);
+    match seed_and_recipe(world) {
+        Some((seed, None)) => crate::worlds::build_room(seed, &did),
+        Some((seed, Some(lines))) => {
+            let recipe = crate::seeded::Recipe::for_seed(seed)
+                .with(lines)
+                .unwrap_or_else(|error| panic!("--world {world}: {error}"));
+            overlands_worlds::room::build::build_room_of(recipe, &did).0
+        }
+        None => crate::worlds::build_room_for_did(world),
     }
 }
 
@@ -2706,16 +2729,10 @@ fn resolve_subject(args: &Args) -> Resolved {
         );
     }
     if let Some(world) = &args.look.world {
-        let (seeded, did) = match world.parse::<u64>() {
-            Ok(seed) => {
-                let did = format!("did:render:{seed}");
-                (crate::worlds::build_room(seed, &did), did)
-            }
-            Err(_) => (crate::worlds::build_room_for_did(world), world.clone()),
-        };
+        let did = world_did(world);
         let record = match &args.look.world_record {
             Some(path) => read_room_record(path),
-            None => seeded,
+            None => seeded_world(world),
         };
         let record = with_geo_square(record, args.look.geo_square.as_deref());
         let label = format!("world-{}", world.replace([':', '/'], "_"));
@@ -2739,10 +2756,7 @@ fn resolve_subject(args: &Args) -> Resolved {
         );
     }
     if let Some(terrain) = &args.terrain {
-        let record = match terrain.parse::<u64>() {
-            Ok(seed) => crate::worlds::build_room(seed, &format!("did:render:{seed}")),
-            Err(_) => crate::worlds::build_room_for_did(terrain),
-        };
+        let record = seeded_world(terrain);
         let label = format!(
             "terrain-{}-{:.0}m",
             terrain.replace([':', '/'], "_"),
@@ -2757,10 +2771,7 @@ fn resolve_subject(args: &Args) -> Resolved {
         );
     }
     if let Some(room) = &args.room {
-        let record = match room.parse::<u64>() {
-            Ok(seed) => crate::worlds::build_room(seed, &format!("did:render:{seed}")),
-            Err(_) => crate::worlds::build_room_for_did(room),
-        };
+        let record = seeded_world(room);
         let label = format!("room-{}", room.replace([':', '/'], "_"));
         return Resolved::plain(Subject::Room(Box::new(record)), label);
     }

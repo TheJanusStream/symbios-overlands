@@ -186,13 +186,15 @@ mod tests {
         app.update();
         let before = written(&app);
         let hill = add(&mut app, "hill", vec![[40.0, -10.0], [60.0, -10.0]]).expect("a ridge");
-        assert_eq!(hill["shape"]["index"], 0);
+        // After the seeded land's own.
+        let index = shapes::shapes(&live(app.world()).0).len() - 1;
+        assert_eq!(hill["shape"]["index"], index);
         assert_eq!(hill["shape"]["height_m"], 12.0);
         app.update();
         answer(
             app.world_mut(),
             ShapeRequest::Move {
-                index: 0,
+                index,
                 to: Some([0.0, 0.0]),
                 points: None,
                 numbers: ShapeNumbers {
@@ -206,10 +208,10 @@ mod tests {
         app.update();
         let rows = answer(app.world_mut(), ShapeRequest::List).expect("listed");
         assert_eq!(
-            rows["shapes"][0]["points"],
+            rows["shapes"][index]["points"],
             json!([[-10.0, 0.0], [10.0, 0.0]])
         );
-        assert_eq!(rows["shapes"][0]["weathered"], 0.25);
+        assert_eq!(rows["shapes"][index]["weathered"], 0.25);
         let undone = super::super::answer(
             app.world_mut(),
             crate::control::protocol::EditRequest::Undo(crate::control::protocol::EditRecord::Room),
@@ -217,11 +219,11 @@ mod tests {
         assert!(undone.is_ok(), "{undone:?}");
         app.update();
         let rows = answer(app.world_mut(), ShapeRequest::List).expect("listed");
-        assert_eq!(rows["shapes"][0]["middle"], json!([50.0, -10.0]));
+        assert_eq!(rows["shapes"][index]["middle"], json!([50.0, -10.0]));
         answer(
             app.world_mut(),
             ShapeRequest::Remove {
-                index: 0,
+                index,
                 leave: false,
             },
         )

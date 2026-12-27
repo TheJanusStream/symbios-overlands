@@ -155,10 +155,10 @@ runs natively or in any modern browser via WASM.
 **Your DID is your domain.** Authenticate via ATProto OAuth - the app never
 sees a password. Your world is deterministically seeded from your DID, so a
 brand-new user already has a unique homeworld before they touch the editor:
-its own landform, biome and settlement theme, its own colour palette, even its
-own soundtrack - plus two socio-political dials, prosperity and escalation,
-that decide whether that theme reads as a marble forum or a scrap shanty, a
-market day or a barricade. Nothing about that roll is final: the editor shows
+a land of its own - a valley, terraces over the sea, table mountains, a crater
+lake, a gorge, islands - with a town, a harbour, a castle or a camp built on it
+in one of 24 styles, its own colours, weather and light, even its
+own soundtrack. Nothing about that roll is final: the editor shows
 you what each axis landed on, and you can re-roll the lot, or padlock the axes
 you like and let it hunt for a seed that keeps them.
 
@@ -246,8 +246,8 @@ a peer's row in the People panel to gift it. A built-in Catalogue ships a
 starter library alongside whatever you've authored: hundreds of architectural
 blueprints spanning 24 themes - from ancient villas and medieval keeps to
 cyberpunk megatowers, steampunk foundries, buccaneer careening slips and alien
-hives. Those same theme tags drive the mini-settlement every fresh homeworld
-grows around its spawn.
+hives. The same pieces build the town every fresh homeworld
+starts with.
 
 ## Learn more
 

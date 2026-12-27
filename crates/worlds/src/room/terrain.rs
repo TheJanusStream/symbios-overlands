@@ -87,7 +87,15 @@ pub struct TerrainShape {
 impl TerrainShape {
     pub fn from_scene(scene: &SceneCharacter, room_seed: u64) -> Self {
         let mut rng = ChaCha8Rng::seed_from_u64(room_seed ^ TERRAIN_SHAPE_STREAM_SALT);
-        derive(scene, &mut rng)
+        derive(scene, &mut rng, None)
+    }
+
+    /// The bands of `scene`'s climate for a composed land (#2116) whose
+    /// highest ground stands `relief` metres up and whose sea `sea`: every
+    /// band a fraction of that relief, the green above that sea.
+    pub fn on_land(scene: &SceneCharacter, room_seed: u64, relief: f32, sea: f32) -> Self {
+        let mut rng = ChaCha8Rng::seed_from_u64(room_seed ^ TERRAIN_SHAPE_STREAM_SALT);
+        derive(scene, &mut rng, Some((relief, sea)))
     }
 }
 
@@ -417,7 +425,7 @@ fn biome_splat_profile(b: BiomeArchetype) -> BiomeSplatProfile {
 // Master deriver
 // ---------------------------------------------------------------------------
 
-fn derive(scene: &SceneCharacter, rng: &mut ChaCha8Rng) -> TerrainShape {
+fn derive(scene: &SceneCharacter, rng: &mut ChaCha8Rng, land: Option<(f32, f32)>) -> TerrainShape {
     let lp = landform_profile(scene.landform);
     let bp = biome_splat_profile(scene.biome);
 
@@ -454,6 +462,10 @@ fn derive(scene: &SceneCharacter, rng: &mut ChaCha8Rng) -> TerrainShape {
         square_splat_rules: splat.as_drawn(),
         water_level_fraction: derive_water_level_fraction(scene, rng, &lp),
     };
+    if let Some((relief, sea)) = land {
+        shape.height_scale = relief;
+        shape.water_level_fraction = (sea / relief).max(0.0);
+    }
     // Written once the water is drawn, last: the grass band reaches above it.
     shape.splat_rules = splat.plateau(&bp, shape.water_level_fraction);
     shape

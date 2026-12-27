@@ -132,6 +132,12 @@ pub struct SovereignTerrainConfig {
     // Material (splat) config
     pub material: SovereignMaterialConfig,
 
+    /// The height the material's bands are read over (m), where it is not the
+    /// generated land's own: a land whose mountains are laid on it as shapes
+    /// stands far over its [`Self::height_scale`], and its rock and its snow
+    /// belong on the mountains (#2116). Unset, the height scale it is.
+    pub band_height: Option<Fp>,
+
     /// The grass the ground grows, as the world's owner sets it (#1700):
     /// each setting left unset follows the world's ground cover, as the
     /// grass did before the group existed.
@@ -171,6 +177,7 @@ crate::pds::serde_util::impl_default_eliding_serialize!(SovereignTerrainConfig {
     thermal_iterations,
     thermal_talus_angle,
     material,
+    band_height,
     grass,
     paths,
     shapes,
@@ -210,9 +217,16 @@ impl SovereignTerrainConfig {
     pub fn ground(&self) -> SovereignTerrainConfig {
         SovereignTerrainConfig {
             material: SovereignMaterialConfig::default(),
+            band_height: None,
             paths: crate::pds::SovereignPathsConfig::default(),
             ..self.land()
         }
+    }
+
+    /// The height its material's bands are fractions of (m):
+    /// [`Self::band_height`], or its height scale.
+    pub fn bands_over(&self) -> Fp {
+        self.band_height.unwrap_or(self.height_scale)
     }
 
     /// This terrain as it was before anybody shaped it: the land its own
@@ -277,6 +291,7 @@ impl Default for SovereignTerrainConfig {
             thermal_talus_angle: Fp(0.05),
 
             material: SovereignMaterialConfig::default(),
+            band_height: None,
 
             grass: SovereignGrassConfig::default(),
 
@@ -288,7 +303,7 @@ impl Default for SovereignTerrainConfig {
 }
 
 /// Splat rule for a single texture layer. Height is a `[0, 1]` fraction of
-/// `height_scale`; slope is `1 - normal.y` in `[0, 1]`, as symbios-ground's
+/// [`SovereignTerrainConfig::bands_over`]; slope is `1 - normal.y` in `[0, 1]`, as symbios-ground's
 /// splat computes it: 0 on the flat, about 0.29 at 45 degrees, 1 on a sheer
 /// wall.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -317,6 +332,10 @@ pub struct SovereignSplatRule {
 pub struct SovereignMaterialConfig {
     pub texture_size: u32,
     pub tile_scale: Fp,
+    /// How many times as often as `tile_scale` says each layer repeats: a
+    /// street's stones are small beside a meadow's drifts, and sharper for
+    /// a smaller tile.
+    pub layer_repeats: [Fp; 4],
     /// Splat rules for channels R, G, B, A - one per layer.
     pub rules: [SovereignSplatRule; 4],
     /// Procedural texture configs for channels R, G, B, A.
@@ -326,6 +345,7 @@ pub struct SovereignMaterialConfig {
 crate::pds::serde_util::impl_default_eliding_serialize!(SovereignMaterialConfig {
     texture_size,
     tile_scale,
+    layer_repeats,
     rules,
     layers,
 });
@@ -335,6 +355,7 @@ impl Default for SovereignMaterialConfig {
         Self {
             texture_size: crate::basis::ground::SPLAT,
             tile_scale: Fp(90.0),
+            layer_repeats: [Fp::ONE; 4],
             // Retuned for symbios-ground 0.4's plateau semantics (#1168). A
             // range now carries full weight across itself, endpoints included,
             // and fades over a skirt of `half / (1 + sharpness)` *outside* it.

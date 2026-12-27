@@ -290,7 +290,10 @@ pub struct RoadConfig {
     /// the same district. 3 grows the district from the world's own scene
     /// (#1772) - the theme, prosperity and escalation its settlement has,
     /// a theme suited to its land - where 0 to 2 keep the scene every world
-    /// drew before, so a district grown then grows again as it was.
+    /// drew before, so a district grown then grows again as it was. 4 grows
+    /// it from the scene of the composed worlds (#2116), and 3 keeps the one
+    /// drawn from #1772 until then
+    /// ([`SceneCharacter::suited`](crate::seeded::SceneCharacter::suited)).
     /// Changing it re-traces the district and regrows its buildings, so a
     /// later fix to any of these derivations bumps the revision rather than
     /// adding a switch. The editor's new networks take
@@ -303,7 +306,7 @@ pub struct RoadConfig {
 impl RoadConfig {
     /// The newest layout revision this build derives (#1558, #1563, #1772)
     /// - see [`Self::layout_revision`].
-    pub const LATEST_LAYOUT: u32 = 3;
+    pub const LATEST_LAYOUT: u32 = 4;
 
     /// Whether the network's streets and lots are derived with the tidied
     /// graph and street-clear lots of layout revision 1 or later (#1558).
@@ -317,10 +320,16 @@ impl RoadConfig {
         self.layout_revision >= 2
     }
 
-    /// Whether the district grows from the world's own scene, its theme
-    /// suited to its land: layout revision 3 or later (#1772).
-    pub fn suits_land(&self) -> bool {
-        self.layout_revision >= 3
+    /// The scene the district of the world `did` owns grows from, by its
+    /// layout revision (#1772, #2116): one of its own days, so a district
+    /// grown then grows again byte for byte.
+    pub fn scene(&self, did: &str) -> crate::seeded::SceneCharacter {
+        use crate::seeded::SceneCharacter;
+        match self.layout_revision {
+            0..=2 => SceneCharacter::even_for_did(did),
+            3 => SceneCharacter::suited_for_did(did),
+            _ => SceneCharacter::for_did(did),
+        }
     }
 
     /// The [`symbios_tensor::MathMode`] the network's layout is derived
@@ -4553,7 +4562,7 @@ mod layout_revision_tests {
             ..RoadConfig::default()
         };
         let wire = serde_json::to_string(&upgraded).expect("writes");
-        assert_eq!(wire, r#"{"layout_revision":3}"#);
+        assert_eq!(wire, r#"{"layout_revision":4}"#);
         let back: RoadConfig = serde_json::from_str(&wire).expect("reads");
         assert_eq!(back, upgraded);
         let old: RoadConfig = serde_json::from_str(r#"{"seed":"7"}"#).expect("reads");

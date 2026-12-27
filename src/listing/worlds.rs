@@ -3,52 +3,45 @@
 //! Inventory as a world item.
 //!
 //! An entry is a **recipe**, not a stored record, as an avatar entry is
-//! ([`crate::listing::avatars`]). The World Editor's pinned re-roll
-//! already builds every kind of world from a seed: it hunts the first seed
-//! at or after a start whose scene and source draw hold the pinned
-//! landform, biome, theme, ground and borough ([`ScenePins`], through
-//! [`SeedPins`]), and builds the world from it
-//! ([`build_room_with_source`], on the square
-//! [`RegionSource::for_seed`] draws). So an entry is a slug, a name, a
-//! one-line description, its pins and a fixed start seed, and building it
-//! is that hunt and then that builder, for the signed-in owner's DID - the
-//! world's name, banner and monument follow the owner, as a re-roll's do.
-//! Nothing here draws a world of its own.
+//! ([`crate::listing::avatars`]). A world on its own ground is a line of
+//! [`Recipe`]: a land, a place on it, a style and a climate, with a seed for
+//! everything those leave open. A world of Berlin is the first seed at or
+//! after a start whose scene and source draw hold the pinned borough and
+//! style ([`ScenePins`], through [`SeedPins`]), on the square
+//! [`RegionSource::for_seed`] draws. Either is built for the signed-in
+//! owner's DID - the world's name, banner and monument follow the owner, as
+//! a re-roll's do. Nothing here draws a world of its own.
 //!
 //! **Never built on selection, and never cached.** A build is the whole
-//! procedural pipeline - the re-roll's frame stall, some 15 to 30 ms
-//! natively under the test profile and more in a browser - and a built
-//! world is up to a few hundred kilobytes of record, so the detail panel's
-//! text card reads the entry's pins alone, and [`WorldEntry::build`] runs
-//! only on a Load or a Copy click, once per click. Each start is the seed
+//! procedural pipeline, a frame's stall and more, and a built world is up to
+//! a few hundred kilobytes of record, so the detail panel's text card reads
+//! the entry's own lines alone, and [`WorldEntry::build`] runs only on a
+//! Load or a Copy click, once per click. A Berlin entry's start is the seed
 //! its own hunt finds, so the hunt a click runs is one trial.
 //!
-//! **Coverage.** One procedural entry per [`ThemeArchetype`], each on a
-//! landform and a biome its theme suits ([`theme_affinity`]): together they
-//! show every [`LandformArchetype`] and every [`BiomeArchetype`]. And one
-//! Berlin entry per [`Borough`], on a square of real Berlin in that borough,
-//! dressed in a theme a city suits.
+//! **Coverage.** One entry per [`ThemeArchetype`] on ground of its own:
+//! together they show every [`LandKind`], every [`PlaceKind`] and every
+//! [`BiomeArchetype`], and each is a world some seed could draw
+//! ([`Recipe::fits`]). And one Berlin entry per [`Borough`], on a square of
+//! real Berlin in that borough, dressed in a theme a city suits.
 //!
 //! **Seeds may draw differently in a later version** - cross-version
 //! determinism is not a constraint on the seeded builders. The test
-//! `every_entry_draws_the_world_it_is_named_for` is what catches an entry
-//! that drifted: each must find its seed inside [`HUNT_BUDGET`] and draw
-//! the theme, landform and biome - or for Berlin the square and borough -
-//! it is named for.
+//! `every_entry_draws_the_world_it_is_named_for` is what catches a Berlin
+//! entry that drifted: each must find its seed inside [`HUNT_BUDGET`].
 
 use geodata::berlin::Borough;
 
 use crate::pds::RoomRecord;
-use crate::seeded::scene::theme_affinity;
+use crate::seeded::recipe::{LandKind, PlaceKind, Recipe};
 use crate::seeded::{
-    BiomeArchetype, LandformArchetype, RegionSource, ScenePins, SeedPins, SourceKind,
-    ThemeArchetype,
+    BiomeArchetype, RegionSource, ScenePins, SeedPins, SourceKind, ThemeArchetype,
 };
-use crate::worlds::build_room_with_source;
+use crate::worlds::{build_room_of, build_room_with_source};
 
-/// How many trials past its start an entry's hunt may take. The pinned
-/// re-roll's own cap is two million trials, a safety net; an entry's hunt
-/// runs on the UI thread on a click, so its start is chosen to land at
+/// How many trials past its start a Berlin entry's hunt may take. The
+/// pinned re-roll's own cap is two million trials, a safety net; an entry's
+/// hunt runs on the UI thread on a click, so its start is chosen to land at
 /// once, and this is the bound the drift test holds it to.
 pub const HUNT_BUDGET: u64 = 4_096;
 
@@ -67,9 +60,10 @@ pub const GROUP_ORDER: [&str; 2] = [PROCEDURAL_GROUP, BERLIN_GROUP];
 /// The ground a world entry stands on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ground {
-    /// Its own terrain, of this landform and biome.
+    /// Its own terrain: this land with this place on it, in this climate.
     Procedural {
-        landform: LandformArchetype,
+        land: LandKind,
+        place: PlaceKind,
         biome: BiomeArchetype,
     },
     /// A square of real Berlin whose middle lies in this borough.
@@ -90,7 +84,8 @@ pub struct WorldEntry {
     pub theme: ThemeArchetype,
     /// The ground it stands on.
     pub ground: Ground,
-    /// Where the hunt starts.
+    /// The seed of what its other lines leave open; for Berlin, where the
+    /// hunt starts.
     pub start: u64,
 }
 
@@ -100,7 +95,7 @@ impl WorldEntry {
         name: &'static str,
         description: &'static str,
         theme: ThemeArchetype,
-        (landform, biome): (LandformArchetype, BiomeArchetype),
+        (land, place, biome): (LandKind, PlaceKind, BiomeArchetype),
         start: u64,
     ) -> Self {
         Self {
@@ -108,7 +103,7 @@ impl WorldEntry {
             name,
             description,
             theme,
-            ground: Ground::Procedural { landform, biome },
+            ground: Ground::Procedural { land, place, biome },
             start,
         }
     }
@@ -131,41 +126,40 @@ impl WorldEntry {
         }
     }
 
-    /// What the hunt pins: the theme always; the ground procedural with its
-    /// landform and biome, or Berlin with its borough.
-    pub fn pins(&self) -> ScenePins {
-        match self.ground {
-            Ground::Procedural { landform, biome } => ScenePins {
-                landform: Some(landform),
-                biome: Some(biome),
-                theme: Some(self.theme),
-                source: Some(SourceKind::Procedural),
-                ..ScenePins::default()
-            },
-            Ground::Berlin(borough) => ScenePins {
-                theme: Some(self.theme),
-                source: Some(SourceKind::Berlin),
-                borough: Some(borough),
-                ..ScenePins::default()
-            },
-        }
+    /// The recipe of a world on its own ground; `None` for Berlin.
+    pub fn recipe(&self) -> Option<Recipe> {
+        let Ground::Procedural { land, place, biome } = self.ground else {
+            return None;
+        };
+        let mut recipe = Recipe::for_seed(self.start);
+        recipe.theme = self.theme;
+        (recipe.land, recipe.place, recipe.biome) = (land, place, biome);
+        Some(recipe)
     }
 
-    /// The seed the entry builds from: the first at or after its start
-    /// that draws its pins.
-    pub fn seed(&self) -> Option<u64> {
-        SeedPins::find_seed(&self.pins(), self.start)
+    /// The seed a Berlin entry builds from: the first at or after its start
+    /// that draws its borough and its style. `None` for a world on its own
+    /// ground, and when the hunt fails, which the drift test forbids.
+    pub fn berlin_seed(&self) -> Option<u64> {
+        let pins = ScenePins {
+            theme: Some(self.theme),
+            source: Some(SourceKind::Berlin),
+            borough: Some(self.borough()?),
+            ..ScenePins::default()
+        };
+        SeedPins::find_seed(&pins, self.start)
     }
 
     /// The world this entry builds for the owner `did`, with the seed it
-    /// was built from: what the World Editor's re-roll builds from that
-    /// seed, on the ground the seed draws. The whole procedural pipeline,
-    /// so only ever on a click. `None` only when the hunt fails, which the
-    /// drift test forbids.
+    /// was built from. The whole procedural pipeline, so only ever on a
+    /// click. `None` only when a Berlin entry's hunt fails.
     pub fn build(&self, did: &str) -> Option<(u64, RoomRecord)> {
         #[cfg(test)]
         BUILDS.with(|n| n.set(n.get() + 1));
-        let seed = self.seed()?;
+        if let Some(recipe) = self.recipe() {
+            return Some((recipe.seed, build_room_of(recipe, did)));
+        }
+        let seed = self.berlin_seed()?;
         let berlin = RegionSource::for_seed(seed).berlin_square();
         Some((seed, build_room_with_source(seed, did, berlin)))
     }
@@ -196,7 +190,7 @@ impl WorldEntry {
     }
 
     /// Whether a search query finds this entry ([`super::finding`]): by its
-    /// name, its theme, its landform, its biome, its borough, its group, or
+    /// name, its theme, its land, its place, its climate, its borough, its group, or
     /// the word "world". A borough is found with or without its umlaut -
     /// "neukolln" finds Neuk\u{f6}lln.
     pub fn matches(&'static self, query: &str) -> bool {
@@ -219,204 +213,205 @@ pub(crate) fn take_build_count() -> usize {
 }
 
 use BiomeArchetype as B;
-use LandformArchetype as L;
+use LandKind as L;
+use PlaceKind as P;
 use ThemeArchetype as T;
 
 /// Every world the Catalogue offers, in browse order: the procedural
 /// worlds in theme order, then Berlin's boroughs in code order.
 pub static WORLDS: [WorldEntry; 36] = [
-    // ---- Procedural: one per theme, on land it suits ----
+    // ---- On ground of their own: one per theme ----
     WorldEntry::procedural(
         "worlds_ancient_classical",
         "Ancient Classical world",
-        "Temples, villas and an observatory on rolling hills above the sea.",
+        "A market town on a headland, its temple on the hill over the sea.",
         T::AncientClassical,
-        (L::Rolling, B::Coastal),
-        1_841_425,
+        (L::Headland, P::Crossroads, B::Coastal),
+        1_017,
     ),
     WorldEntry::procedural(
         "worlds_medieval",
         "Medieval world",
-        "Castles, keeps and chapels on crags among broadleaf woods.",
+        "A castle on its crag and a town of red roofs at its foot.",
         T::Medieval,
-        (L::Craggy, B::TemperateForest),
-        1_841_057,
+        (L::Hill, P::Castle, B::TemperateForest),
+        1_140,
     ),
     WorldEntry::procedural(
         "worlds_nordic",
         "Nordic world",
-        "Mead halls and rune stones on crags in the dark northern pines.",
+        "Tall wooden houses along the quay of a still bay between cliffs.",
         T::Nordic,
-        (L::Craggy, B::Boreal),
-        1_841_299,
+        (L::Harbour, P::HarbourFront, B::Boreal),
+        1_257,
     ),
     WorldEntry::procedural(
         "worlds_feudal_japan",
         "Feudal Japan world",
-        "Pagodas, tea houses and torii gates down green river valleys.",
+        "Tiled roofs on green terraces above a lake, lanes climbing between them.",
         T::FeudalJapan,
-        (L::Valleys, B::Lush),
-        1_842_146,
+        (L::Terraces, P::Steps, B::Lush),
+        1_354,
     ),
     WorldEntry::procedural(
         "worlds_mesoamerican",
         "Mesoamerican world",
-        "Step pyramids, ball courts and stelae in rolling jungle.",
+        "What the jungle left of a stone city in the bend of a river.",
         T::Mesoamerican,
-        (L::Rolling, B::Jungle),
-        1_842_795,
+        (L::Valley, P::Ruins, B::Jungle),
+        1_455,
     ),
     WorldEntry::procedural(
         "worlds_modern_city",
         "Modern City world",
-        "Glass towers and transit stops along a river valley by the sea.",
+        "Tall town houses in a bow round a harbour, steep hills behind.",
         T::ModernCity,
-        (L::Valleys, B::Coastal),
-        1_841_990,
+        (L::Harbour, P::HarbourFront, B::Coastal),
+        1_539,
     ),
     WorldEntry::procedural(
         "worlds_suburban",
         "Suburban world",
-        "Houses, garages and corner stores on gentle meadow hills.",
+        "Houses, gardens and big old trees along one street in the meadows.",
         T::Suburban,
-        (L::Rolling, B::Meadow),
-        1_841_941,
+        (L::Hill, P::MainStreet, B::Meadow),
+        1_617,
     ),
     WorldEntry::procedural(
         "worlds_rural_farmland",
         "Rural Farmland world",
-        "Barns, silos and windmills down wide meadow valleys.",
+        "A lone farm among its orchards and fields, by the river of a wide valley.",
         T::RuralFarmland,
-        (L::Valleys, B::Meadow),
-        1_841_033,
+        (L::Valley, P::Farm, B::Meadow),
+        1_717,
     ),
     WorldEntry::procedural(
         "worlds_industrial_park",
         "Industrial Park world",
-        "Warehouses, cooling towers and tank farms by the marshes of a river valley.",
+        "Brick works round their yards, by a marshy bay.",
         T::IndustrialPark,
-        (L::Valleys, B::Wetland),
-        1_841_813,
+        (L::Harbour, P::Compound, B::Wetland),
+        1_811,
     ),
     WorldEntry::procedural(
         "worlds_coastal_resort",
         "Coastal Resort world",
-        "Hotels, piers and boardwalk shops on a chain of sandy islands.",
+        "Hotels round the harbour of a sandy island, a lighthouse on the rock above.",
         T::CoastalResort,
-        (L::Archipelago, B::Coastal),
-        1_841_600,
+        (L::Islands, P::HarbourFront, B::Coastal),
+        1_938,
     ),
     WorldEntry::procedural(
         "worlds_roadside",
         "Roadside world",
-        "Gas stations, diners and motels across rolling golden grassland.",
+        "Everything a road needs, down one long street between table mountains.",
         T::Roadside,
-        (L::Rolling, B::Savanna),
-        1_843_915,
+        (L::Tables, P::MainStreet, B::Savanna),
+        2_054,
     ),
     WorldEntry::procedural(
         "worlds_civic_campus",
         "Civic Campus world",
-        "Town halls, libraries and clock towers among wooded hills.",
+        "Brick halls and a clock tower round their greens, at the foot of a hill.",
         T::CivicCampus,
-        (L::Rolling, B::TemperateForest),
-        1_841_207,
+        (L::Hill, P::Compound, B::TemperateForest),
+        2_125,
     ),
     WorldEntry::procedural(
         "worlds_sports_rec",
         "Sports & Rec world",
-        "Stadiums, bleachers and playing fields in a snowy mountain valley.",
+        "Halls, stands and playing fields in a snowy mountain valley.",
         T::SportsRec,
-        (L::Valleys, B::Alpine),
-        1_841_621,
+        (L::Valley, P::Compound, B::Alpine),
+        2_201,
     ),
     WorldEntry::procedural(
         "worlds_cyberpunk",
         "Cyberpunk world",
-        "Neon megatowers and data spires rising from foggy, drowned islands.",
+        "Lit towers and neon along one street, by a dark bay.",
         T::Cyberpunk,
-        (L::Archipelago, B::Wetland),
-        1_841_633,
+        (L::Harbour, P::MainStreet, B::Wetland),
+        2_319,
     ),
     WorldEntry::procedural(
         "worlds_steampunk",
         "Steampunk world",
-        "Cog towers, foundries and airship docks on high alpine crags.",
+        "Brass and brick round a market, deep between two walls of rock.",
         T::Steampunk,
-        (L::Craggy, B::Alpine),
-        1_843_016,
+        (L::Gorge, P::Crossroads, B::Alpine),
+        2_406,
     ),
     WorldEntry::procedural(
         "worlds_solarpunk",
         "Solarpunk world",
-        "Biodomes, wind turbines and vertical farms on green rolling hills.",
+        "Solar roofs and gardens round a square, on green terraces.",
         T::Solarpunk,
-        (L::Rolling, B::Lush),
-        1_846_635,
+        (L::Terraces, P::Village, B::Lush),
+        2_532,
     ),
     WorldEntry::procedural(
         "worlds_space_outpost",
         "Space Outpost world",
-        "Habitat domes, comms dishes and landing pads on red mesas.",
+        "Huts and antennas round a beacon among red table mountains.",
         T::SpaceOutpost,
-        (L::Mesa, B::Badlands),
-        1_843_155,
+        (L::Tables, P::Camp, B::Badlands),
+        2_658,
     ),
     WorldEntry::procedural(
         "worlds_fantasy",
         "Fantasy world",
-        "Wizard towers, fae rings and crystal shrines on green islands.",
+        "A village of gables and towers on a green island, a castle on the hill.",
         T::Fantasy,
-        (L::Archipelago, B::Lush),
-        1_844_271,
+        (L::Islands, P::Village, B::Lush),
+        2_752,
     ),
     WorldEntry::procedural(
         "worlds_gothic_horror",
         "Gothic Horror world",
-        "Cathedrals, mausoleums and bell towers on crags above a foggy marsh.",
+        "A cathedral on the slopes of a lone mountain, its town in the marsh below.",
         T::GothicHorror,
-        (L::Craggy, B::Wetland),
-        1_841_201,
+        (L::Peak, P::Castle, B::Wetland),
+        2_820,
     ),
     WorldEntry::procedural(
         "worlds_alien_organic",
         "Alien Organic world",
-        "Chitinous hives, pods and fleshy spires in volcanic valleys.",
+        "Grown houses round a square, inside the rim of a volcano.",
         T::AlienOrganic,
-        (L::Valleys, B::Volcanic),
-        1_841_785,
+        (L::Crater, P::Village, B::Volcanic),
+        2_955,
     ),
     WorldEntry::procedural(
         "worlds_alien_monolithic",
         "Alien Monolithic world",
-        "Black monoliths, levitating platforms and glyph arches on mesas of blue ice.",
+        "Black stone in a yard of its own, one mountain of ice over it.",
         T::AlienMonolithic,
-        (L::Mesa, B::Glacial),
-        1_841_658,
+        (L::Peak, P::Compound, B::Glacial),
+        3_034,
     ),
     WorldEntry::procedural(
         "worlds_post_apoc",
         "Post-Apocalyptic world",
-        "Fortified ruins, scrap shanties and radio masts on cold, bare mesas.",
+        "Scrap and canvas round a fire, under cold and bare table mountains.",
         T::PostApoc,
-        (L::Mesa, B::Tundra),
-        1_841_039,
+        (L::Tables, P::Camp, B::Tundra),
+        3_133,
     ),
     WorldEntry::procedural(
         "worlds_wild_west",
         "Wild West world",
-        "Saloons, water towers and general stores among desert mesas.",
+        "Dusty streets of false fronts at the bottom of a desert gorge.",
         T::WildWest,
-        (L::Mesa, B::Arid),
-        1_842_683,
+        (L::Gorge, P::MainStreet, B::Arid),
+        3_230,
     ),
     WorldEntry::procedural(
         "worlds_pirate",
         "Pirate world",
-        "A buccaneer port of harbour batteries and rum warehouses on jungle islands.",
+        "Taverns and storehouses along a quay, under green cliffs.",
         T::Pirate,
-        (L::Archipelago, B::Jungle),
-        1_842_960,
+        (L::Headland, P::HarbourFront, B::Jungle),
+        3_355,
     ),
     // ---- Berlin: one per borough, dressed as a city ----
     WorldEntry::berlin(
@@ -522,17 +517,13 @@ pub fn world_by_slug(slug: &str) -> Option<&'static WorldEntry> {
     WORLDS.iter().find(|entry| entry.slug == slug)
 }
 
-/// Whether `theme` suits a world of `ground` - for a procedural entry, the
-/// seeded draw's own [`theme_affinity`]; a city suits every Berlin theme
-/// the Catalogue dresses one in.
-pub fn theme_suits(theme: ThemeArchetype, ground: Ground) -> bool {
-    match ground {
-        Ground::Procedural { landform, biome } => theme_affinity(theme, landform, biome) > 0,
-        Ground::Berlin(_) => matches!(
-            theme,
-            T::ModernCity | T::Suburban | T::IndustrialPark | T::CivicCampus
-        ),
-    }
+/// Whether a Berlin entry may be dressed in `theme`: what suits a city.
+#[cfg(test)]
+fn suits_a_city(theme: ThemeArchetype) -> bool {
+    matches!(
+        theme,
+        T::ModernCity | T::Suburban | T::IndustrialPark | T::CivicCampus
+    )
 }
 
 #[cfg(test)]
@@ -543,21 +534,26 @@ mod tests {
 
     const DID: &str = "did:plc:catalogue-worlds";
 
-    /// The drift test (#1841): every entry finds its seed inside its
-    /// budget; the seed's scene is the theme it is named for, on the
-    /// landform and biome its theme suits, or for Berlin the seed draws a
-    /// Berlin square in its borough; and the world built from it stands on
-    /// that ground. Seeds may draw differently in a later version; this is
-    /// what says which entry moved. Every entry is built: a build costs
-    /// about 15 to 30 ms under the test profile, so the whole set is about
-    /// a second.
+    /// The drift test (#1841): an entry on its own ground is a world some
+    /// seed could draw, with the land, the place, the style and the climate
+    /// it is named for; a Berlin entry finds its seed inside its budget, the
+    /// seed's square stands in its borough, and the world built from it is
+    /// the seed's own. Seeds may draw differently in a later version; this is
+    /// what says which entry moved.
     #[test]
     fn every_entry_draws_the_world_it_is_named_for() {
         for entry in &WORLDS {
             let slug = entry.slug;
-            let seed = entry
-                .seed()
-                .unwrap_or_else(|| panic!("{slug}: the hunt found no seed"));
+            let (seed, world) = entry.build(DID).expect("builds");
+            let Ground::Berlin(borough) = entry.ground else {
+                let recipe = entry.recipe().expect("a recipe");
+                assert!(recipe.fits(), "{slug}: no seed draws {}", recipe.line());
+                assert_eq!(Recipe::read(&recipe.line()), Ok(recipe), "{slug}");
+                assert_eq!(world.geo_source, None, "{slug}: its own terrain");
+                assert_eq!(entry.name, format!("{} world", entry.theme.label()));
+                assert_eq!(entry.berlin_seed(), None, "{slug}");
+                continue;
+            };
             assert!(
                 seed.wrapping_sub(entry.start) < HUNT_BUDGET,
                 "{slug}: found {seed}, {} trials past its start",
@@ -570,11 +566,8 @@ mod tests {
                 seed, entry.start,
                 "{slug}: its start no longer draws it - set the start to {seed}"
             );
-            let scene = SceneCharacter::for_seed(seed);
-            assert_eq!(scene.theme, entry.theme, "{slug}");
-            assert!(theme_suits(entry.theme, entry.ground), "{slug}");
-            let source = RegionSource::for_seed(seed);
-            let (_, world) = entry.build(DID).expect("builds");
+            assert_eq!(SceneCharacter::for_seed(seed).theme, entry.theme, "{slug}");
+            assert!(suits_a_city(entry.theme), "{slug}");
             assert_eq!(
                 serde_json::to_value(&world).expect("serializes"),
                 serde_json::to_value(crate::worlds::build_room(seed, DID)).expect("serializes"),
@@ -582,38 +575,28 @@ mod tests {
                  re-roll with the square unlocked builds; a locked square is the re-roll's \
                  own choice and no Catalogue entry's)"
             );
-            match entry.ground {
-                Ground::Procedural { landform, biome } => {
-                    assert_eq!(source.kind, SourceKind::Procedural, "{slug}");
-                    assert_eq!(scene.landform, landform, "{slug}");
-                    assert_eq!(scene.biome, biome, "{slug}");
-                    assert_eq!(world.geo_source, None, "{slug}: its own terrain");
-                    assert_eq!(entry.name, format!("{} world", entry.theme.label()));
-                }
-                Ground::Berlin(borough) => {
-                    assert_eq!(source.kind, SourceKind::Berlin, "{slug}");
-                    assert_eq!(source.borough(), Some(borough), "{slug}");
-                    let square = world
-                        .geo_source
-                        .as_ref()
-                        .and_then(crate::pds::GeoSource::berlin_square)
-                        .unwrap_or_else(|| panic!("{slug}: a Berlin square"));
-                    let (e, n) = square.centre();
-                    assert_eq!(
-                        geodata::berlin::Coverage::berlin().borough_at(e, n),
-                        Some(borough),
-                        "{slug}: the square stands in its borough"
-                    );
-                    assert_eq!(entry.name, format!("Berlin: {}", borough.name()));
-                }
-            }
+            let source = RegionSource::for_seed(seed);
+            assert_eq!(source.kind, SourceKind::Berlin, "{slug}");
+            assert_eq!(source.borough(), Some(borough), "{slug}");
+            let square = world
+                .geo_source
+                .as_ref()
+                .and_then(crate::pds::GeoSource::berlin_square)
+                .unwrap_or_else(|| panic!("{slug}: a Berlin square"));
+            let (e, n) = square.centre();
+            assert_eq!(
+                geodata::berlin::Coverage::berlin().borough_at(e, n),
+                Some(borough),
+                "{slug}: the square stands in its borough"
+            );
+            assert_eq!(entry.name, format!("Berlin: {}", borough.name()));
         }
     }
 
-    /// Every theme is one procedural entry, every borough one Berlin entry;
-    /// the procedural entries stand on every landform and every biome;
-    /// every entry is its own seed - thirty-six different worlds, not one
-    /// world thirty-six times.
+    /// Every theme is one entry on its own ground, every borough one Berlin
+    /// entry; the first show every land, every place and every climate; no
+    /// two entries start from one seed - thirty-six different worlds, not
+    /// one world thirty-six times.
     #[test]
     fn every_kind_is_covered_and_no_two_entries_are_one_world() {
         for theme in ThemeArchetype::ALL {
@@ -630,28 +613,26 @@ mod tests {
                 .count();
             assert_eq!(n, 1, "{} has {n} entries", borough.name());
         }
-        let grounds = || {
-            WORLDS.iter().filter_map(|e| match e.ground {
-                Ground::Procedural { landform, biome } => Some((landform, biome)),
-                Ground::Berlin(_) => None,
-            })
-        };
-        for landform in LandformArchetype::ALL {
+        let recipes: Vec<Recipe> = WORLDS.iter().filter_map(WorldEntry::recipe).collect();
+        for land in LandKind::ALL {
+            assert!(recipes.iter().any(|r| r.land == land), "{}", land.label());
+        }
+        for place in PlaceKind::ALL {
             assert!(
-                grounds().any(|(l, _)| l == landform),
-                "no entry on {}",
-                landform.label()
+                recipes.iter().any(|r| r.place == place),
+                "{}",
+                place.label()
             );
         }
         for biome in BiomeArchetype::ALL {
             assert!(
-                grounds().any(|(_, b)| b == biome),
-                "no entry in {}",
+                recipes.iter().any(|r| r.biome == biome),
+                "{}",
                 biome.label()
             );
         }
         assert_eq!(WORLDS.len(), ThemeArchetype::ALL.len() + Borough::ALL.len());
-        let seeds: HashSet<u64> = WORLDS.iter().filter_map(WorldEntry::seed).collect();
+        let seeds: HashSet<u64> = WORLDS.iter().map(|entry| entry.start).collect();
         assert_eq!(seeds.len(), WORLDS.len(), "two entries share a seed");
         for entry in &WORLDS {
             assert!(
@@ -737,29 +718,23 @@ mod tests {
         );
     }
 
-    /// Each pin's own control: the drift test's checks fail for an entry
-    /// whose pins drew some other world.
+    /// The drift test's own control: its checks fail for a recipe no seed
+    /// draws and for a borough's seed in another borough.
     #[test]
-    fn a_seed_that_draws_another_world_is_refused() {
+    fn a_world_no_seed_draws_is_refused() {
         let medieval = world_by_slug("worlds_medieval").unwrap();
-        let nordic = world_by_slug("worlds_nordic").unwrap();
-        let scene = SceneCharacter::for_seed(nordic.seed().unwrap());
-        assert!(
-            !medieval.pins().matches(&scene),
-            "a Nordic seed is not Medieval"
-        );
+        let mut inland = medieval.recipe().unwrap();
+        assert!(inland.fits());
+        inland.place = PlaceKind::HarbourFront;
+        assert!(!inland.fits(), "a harbour front on a hill");
         let mitte = world_by_slug("worlds_berlin_mitte").unwrap();
         let neukoelln = world_by_slug("worlds_berlin_neukoelln").unwrap();
-        assert!(!mitte.pins().source_matches(neukoelln.seed().unwrap()));
-        assert!(
-            !medieval.pins().source_matches(mitte.seed().unwrap()),
-            "a Berlin seed is not procedural ground"
-        );
-        assert!(!theme_suits(ThemeArchetype::Pirate, medieval.ground));
-        assert!(!theme_suits(ThemeArchetype::Fantasy, mitte.ground));
+        let drawn = RegionSource::for_seed(neukoelln.berlin_seed().unwrap());
+        assert_ne!(drawn.borough(), mitte.borough());
+        assert!(!suits_a_city(ThemeArchetype::Fantasy));
     }
 
-    /// Search finds a world by its name, theme, landform, biome, borough -
+    /// Search finds a world by its name, theme, land, place, climate, borough -
     /// with or without the umlaut - and its section's words.
     #[test]
     fn search_finds_a_world_by_what_it_is() {
@@ -777,7 +752,8 @@ mod tests {
         let cyberpunk = world_by_slug("worlds_cyberpunk").unwrap();
         for query in [
             "cyberpunk",
-            "archipelago",
+            "harbour",
+            "main street",
             "wetland",
             "procedural",
             "worlds",
@@ -786,17 +762,17 @@ mod tests {
             assert!(cyberpunk.matches(query), "{query}");
         }
         assert!(!cyberpunk.matches("berlin"));
-        assert!(!neukoelln.matches("archipelago"), "Berlin has no landform");
+        assert!(!neukoelln.matches("harbour bay"), "Berlin has no land kind");
         assert!(!cyberpunk.matches("avatar"));
     }
 
     /// The build count counts a build, and only a build: asking for the
-    /// pins, the seed or a search builds nothing.
+    /// recipe, the seed or a search builds nothing.
     #[test]
     fn only_a_build_counts() {
         let entry = world_by_slug("worlds_pirate").unwrap();
         take_build_count();
-        let _ = (entry.pins(), entry.seed(), entry.matches("pirate"));
+        let _ = (entry.recipe(), entry.berlin_seed(), entry.matches("pirate"));
         assert_eq!(take_build_count(), 0);
         let _ = entry.build(DID);
         assert_eq!(take_build_count(), 1);

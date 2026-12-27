@@ -18,6 +18,11 @@
 //! under its moon. The hour follows from the mood's sun altitude and the
 //! day's noon altitude, morning or evening as drawn.
 //!
+//! **The land lets the light in** ([`SignatureHour::lit`]): a low sun behind
+//! the mountain a town stands under leaves all of it in the shade, so the
+//! light comes from the side of the view where the land is open, and where
+//! no side is, the sun stands as much higher as it takes.
+//!
 //! **The light falls across the arrival's view** ([`SignatureHour::compose`]):
 //! the noon sun's bearing is chosen so that at the hour the key light - the
 //! sun, or by night the moon - stands well to one side of the way the
@@ -48,6 +53,15 @@ const NOON_ALTITUDE_DEG: (f32, f32) = (42.0, 68.0);
 /// How far below its noon a day mood's sun keeps, degrees: a "day" that
 /// rose to noon would be noon itself, which the fields already are.
 const DAY_BELOW_NOON_DEG: f32 = 4.0;
+
+/// How much of a place the light is to reach before the hour stays as it was
+/// drawn (0 to 1).
+const WELL_LIT: f32 = 0.75;
+
+/// Where else across the view the light may fall, degrees, and how much
+/// higher the sun may stand, degrees, where the land shades the place.
+const ELSEWHERE_DEG: [f32; 5] = [80.0, 60.0, 105.0, 45.0, 125.0];
+const HIGHER_DEG: [f32; 5] = [14.0, 19.0, 25.0, 32.0, 42.0];
 
 /// The bearings tried for the noon sun, a degree apart.
 const BEARINGS: u32 = 360;
@@ -87,6 +101,25 @@ impl Mood {
             Mood::Blue => (-2.5, -0.5),
             Mood::Night => (-28.0, -16.0),
         }
+    }
+
+    /// The mood of a sun `altitude_deg` over the horizon, or under it.
+    pub fn at(altitude_deg: f32) -> Self {
+        match altitude_deg {
+            a if a >= 28.0 => Mood::Day,
+            a if a >= 13.0 => Mood::Low,
+            a if a >= 3.0 => Mood::Golden,
+            a if a >= -6.0 => Mood::Blue,
+            _ => Mood::Night,
+        }
+    }
+
+    /// The mood `env` stands in, where its day stands still.
+    pub fn of(env: &Environment) -> Option<Self> {
+        let time = env.time_of_day.as_ref()?;
+        let noon = Vec3::from_array(env.sun_position.0).try_normalize()?;
+        let noon_deg = libm::asinf(noon.y).to_degrees();
+        (time.day_minutes.0 == 0.0).then(|| Self::at(altitude_at(noon_deg, time.hour.0)))
     }
 
     /// How far off the view's bearing the key light falls, degrees: across
@@ -184,6 +217,61 @@ impl SignatureHour {
         }
     }
 
+    /// The hour with its light where the land lets it in (#2116), for an
+    /// arrival looking along `view`: `share` says how much of the place the
+    /// light reaches that falls from a unit way seen from above, a given
+    /// number of metres up for every metre. As drawn where that is
+    /// [`WELL_LIT`]; else from elsewhere across the view, on either side; else
+    /// with the sun higher, a later or an earlier hour the mood follows. The
+    /// moon keeps its height, and the blue hour throws no shade.
+    pub fn lit(self, view: Vec2, share: impl Fn([f32; 2], f32) -> f32) -> Self {
+        if self.mood == Mood::Blue {
+            return self;
+        }
+        let view = view.try_normalize().unwrap_or(Vec2::NEG_Y);
+        let drawn = altitude_at(self.noon_altitude_deg, self.hour);
+        let highest = self.noon_altitude_deg - DAY_BELOW_NOON_DEG;
+        let higher = HIGHER_DEG
+            .into_iter()
+            .filter(|&up| drawn > 0.0 && up > drawn + 1.0 && up <= highest);
+        let mut best = (self, f32::MIN);
+        for altitude in std::iter::once(drawn).chain(higher) {
+            let risen = if altitude == drawn {
+                self
+            } else {
+                let from_noon = hours_from_noon(self.noon_altitude_deg, altitude);
+                Self {
+                    mood: Mood::at(altitude),
+                    hour: 12.0 + from_noon * (self.hour - 12.0).signum(),
+                    ..self
+                }
+            };
+            let rise = libm::tanf(altitude.abs().to_radians());
+            let across = std::iter::once(self.across_deg).chain(ELSEWHERE_DEG);
+            for (across_deg, side) in
+                across.flat_map(|across| [(across, self.side), (across, -self.side)])
+            {
+                let off = (side * across_deg).to_radians();
+                let (sin, cos) = (libm::sinf(off), libm::cosf(off));
+                let toward = [view.x * cos + view.y * sin, view.y * cos - view.x * sin];
+                let lit = share(toward, rise);
+                let hour = Self {
+                    across_deg,
+                    side,
+                    ..risen
+                };
+                if lit >= WELL_LIT {
+                    return hour;
+                }
+                // A higher sun has to light a good deal more to be worth it.
+                if lit > best.1 + 0.05 {
+                    best = (hour, lit);
+                }
+            }
+        }
+        best.0
+    }
+
     /// Turn the hour to an arrival looking along `view` (horizontal): write
     /// into `env` - the world at noon - the noon sun whose key light at the
     /// hour stands [`Self::across_deg`] off `view` on [`Self::side`], and the
@@ -201,9 +289,9 @@ impl SignatureHour {
         let target = self.side * self.across_deg;
         let noon_at = |bearing: f32| {
             Vec3::new(
-                bearing.sin() * altitude.cos(),
-                altitude.sin(),
-                bearing.cos() * altitude.cos(),
+                libm::sinf(bearing) * libm::cosf(altitude),
+                libm::sinf(altitude),
+                libm::cosf(bearing) * libm::cosf(altitude),
             )
         };
         // The noon bearing and the hour whose key light lands nearest the
@@ -243,8 +331,16 @@ impl SignatureHour {
 /// cos(15 degrees an hour from noon)`. An altitude past either end of the
 /// day is taken as the end.
 pub fn hours_from_noon(noon_deg: f32, altitude_deg: f32) -> f32 {
-    let c = (altitude_deg.to_radians().sin() / noon_deg.to_radians().sin()).clamp(-1.0, 1.0);
-    c.acos() * 12.0 / PI
+    // libm's (#1132): what the land lets in is decided by it.
+    let [low, noon] = [altitude_deg, noon_deg].map(|deg| libm::sinf(deg.to_radians()));
+    libm::acosf((low / noon).clamp(-1.0, 1.0)) * 12.0 / PI
+}
+
+/// The altitude, degrees, of the sun at `hour` of a day whose noon sun stands
+/// `noon_deg` high: [`hours_from_noon`] the other way.
+fn altitude_at(noon_deg: f32, hour: f32) -> f32 {
+    let turned = libm::cosf((hour - 12.0) * PI / 12.0);
+    libm::asinf((libm::sinf(noon_deg.to_radians()) * turned).clamp(-1.0, 1.0)).to_degrees()
 }
 
 /// The angle from `from` to `to` seen from above, degrees, -180 to 180:
@@ -255,7 +351,7 @@ fn signed_angle_deg(from: Vec2, to: Vec2) -> f32 {
     // takes -Z (up the page) toward -X (left): the cross product's sign in
     // (x, z) is the other way round from the page's (x, y).
     let cross = from.x * to.y - from.y * to.x;
-    (-cross).atan2(from.dot(to)).to_degrees()
+    libm::atan2f(-cross, from.dot(to)).to_degrees()
 }
 
 /// The mood `u` (0 to 1) falls on with `weights` laid end to end.
@@ -298,6 +394,67 @@ mod tests {
                         "noon {noon}, altitude {altitude}, evening {evening}: drawn {drawn}"
                     );
                 }
+            }
+        }
+    }
+
+    /// Where the land shades a place, its light comes from where it does not:
+    /// the other side of the view first, then a higher sun - and the hour
+    /// that is composed throws it from there. Open land keeps the drawn hour.
+    #[test]
+    fn the_light_comes_from_where_the_land_is_open() {
+        let drawn = SignatureHour {
+            mood: Mood::Golden,
+            noon_altitude_deg: 55.0,
+            hour: 12.0 + hours_from_noon(55.0, 9.0),
+            across_deg: 80.0,
+            side: 1.0,
+        };
+        let view = Vec2::new(0.6, -0.8);
+        assert_eq!(drawn.lit(view, |_, _| 1.0), drawn, "open land");
+        // A wall all along the left of the view.
+        let left = Vec2::new(view.y, -view.x);
+        let lit = drawn.lit(view, |toward, _| {
+            f32::from(u8::from(Vec2::from_array(toward).dot(left) < 0.0))
+        });
+        assert_eq!(
+            (lit.side, lit.mood, lit.hour),
+            (-1.0, Mood::Golden, drawn.hour)
+        );
+        let mut env = Environment::default();
+        lit.compose(view, &mut env);
+        assert_eq!(Mood::of(&env), Some(Mood::Golden));
+        let hour = env.time_of_day.as_ref().expect("a time of day").hour.0;
+        let key = crate::time_of_day::environment_at(&env, hour)
+            .env
+            .sun_position
+            .0;
+        assert!(Vec2::new(key[0], key[2]).dot(left) < 0.0, "{key:?}");
+        // Walls all round, that a sun at twenty degrees looks over.
+        let over = 19.5f32.to_radians().tan();
+        let lit = drawn.lit(view, |_, rise| f32::from(u8::from(rise > over)));
+        assert_eq!(lit.mood, Mood::Low);
+        assert!(lit.hour > 12.0 && lit.hour < drawn.hour);
+        lit.compose(view, &mut env);
+        assert_eq!(Mood::of(&env), Some(Mood::Low));
+        // A pit no sun reaches keeps the hour it drew, and so does the blue
+        // hour, which throws no shade.
+        assert_eq!(drawn.lit(view, |_, _| 0.0), drawn);
+        let blue = SignatureHour {
+            mood: Mood::Blue,
+            hour: 12.0 + hours_from_noon(55.0, -1.5),
+            ..drawn
+        };
+        assert_eq!(blue.lit(view, |_, _| 0.0), blue);
+    }
+
+    /// Every hour drawn is in the mood its sun's height says.
+    #[test]
+    fn a_mood_is_known_by_its_suns_height() {
+        for mood in Mood::ALL {
+            let (low, high) = mood.sun_altitude_deg();
+            for altitude in [low, high.min(NOON_ALTITUDE_DEG.0 - DAY_BELOW_NOON_DEG)] {
+                assert_eq!(Mood::at(altitude), mood, "{altitude}");
             }
         }
     }

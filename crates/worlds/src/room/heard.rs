@@ -55,6 +55,7 @@ use super::hour::{Mood, SignatureHour};
 use super::settlement::{SettlementMember, SettlementPlan};
 use super::siting::TerrainProbe;
 use crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES;
+use crate::catalogue::{StructureRole, entries_for};
 use crate::pds::generator::GeneratorKind;
 use crate::pds::generator::PrimCommon;
 use crate::pds::record_size::{SOFT_RECORD_BUDGET_BYTES, serialized_record_bytes};
@@ -95,6 +96,10 @@ const STONE_SIZE: (f32, f32) = (0.45, 0.8);
 /// How far apart along the shore two places of one sound lie, at the least
 /// (m).
 const SHORE_APART: f32 = 45.0;
+/// How far out from a shore that is built on - a quay with its street - a
+/// sound's stone is moved (m), and in what steps.
+const WALL: f32 = 40.0;
+const WALL_STEP: f32 = 2.0;
 /// How far from the landing the shore is looked for (m), and on how many
 /// bearings.
 const SHORE_LOOK: f32 = 240.0;
@@ -231,19 +236,46 @@ impl<'a> Site<'a> {
     }
 
     /// The next place along the shore for `wild`: the nearest within its
-    /// distance that is not beside one it already has.
+    /// distance that is not beside one it already has. Where the shore is
+    /// built on - a quay, a street along it - its stone lies in the water
+    /// before it ([`Self::before_the_wall`]).
     fn at_the_water(&self, wild: &Wild, taken: &[Spot], rng: &mut ChaCha8Rng) -> Option<Spot> {
         let spot = turned(rng, [0.0; 2]);
         self.shores
             .iter()
             .filter(|&&(_, away)| (wild.away.0..=wild.away.1).contains(&away))
-            .find(|&&(at, _)| {
+            .filter(|&&(at, _)| {
                 taken.iter().all(|spot| {
                     let (dx, dz) = (at[0] - spot.at[0], at[1] - spot.at[1]);
                     dx * dx + dz * dz >= SHORE_APART * SHORE_APART
                 })
             })
-            .map(|&(at, _)| Spot { at, ..spot })
+            .find_map(|&(at, away)| self.before_the_wall(at, away))
+            .map(|at| Spot { at, ..spot })
+    }
+
+    /// The shore's point `at`, `away` metres from the landing, or where that
+    /// is ground something keeps, the first free one farther out on the same
+    /// bearing. `None` where all of [`WALL`] is kept.
+    fn before_the_wall(&self, at: [f32; 2], away: f32) -> Option<[f32; 2]> {
+        let out = [
+            (at[0] - self.landing[0]) / away,
+            (at[1] - self.landing[1]) / away,
+        ];
+        let steps = (WALL / WALL_STEP) as usize;
+        (0..=steps)
+            .map(|k| {
+                let far = k as f32 * WALL_STEP;
+                [at[0] + out[0] * far, at[1] + out[1] * far]
+            })
+            .find(|&p| {
+                self.inside(p)
+                    && self.kept.iter().all(|&(middle, round)| {
+                        let (dx, dz) = (p[0] - middle[0], p[1] - middle[1]);
+                        let least = round + STONE_GROUND;
+                        dx * dx + dz * dz >= least * least
+                    })
+            })
     }
 }
 
@@ -294,13 +326,24 @@ impl Weight {
 }
 
 /// Give the seeded world `record` all that is heard in it: its nature, and
-/// what the people of the settlement `plan` do and play. For one saved
-/// earlier, `seeded` is the same seed's world of today.
+/// what the people of the place `plan` do and play.
 pub(super) fn all_sounds(
     record: &mut RoomRecord,
     probe: &TerrainProbe,
     plan: &SettlementPlan,
-    seeded: Option<&RoomRecord>,
+    scene: &SceneCharacter,
+    seed: u64,
+    mood: Mood,
+) {
+    let houses = houses(record, plan);
+    sounds_of(record, probe, houses, scene, seed, mood);
+}
+
+/// The sounds of nature, and those of the people of `houses`.
+fn sounds_of(
+    record: &mut RoomRecord,
+    probe: &TerrainProbe,
+    houses: Vec<House>,
     scene: &SceneCharacter,
     seed: u64,
     mood: Mood,
@@ -308,25 +351,16 @@ pub(super) fn all_sounds(
     let mut site = Site::of(record, probe);
     let mut weight = Weight::of(record);
     wild_sounds(record, &mut site, &mut weight, scene, seed, mood);
-    let houses = houses(record, plan, seeded);
     people_sounds(record, &mut site, &mut weight, houses, scene, seed, mood);
 }
 
-/// How far a building may stand from where the plan has it and still be the
-/// plan's (m): the wire keeps a tenth of a millimetre.
-const SAME_PLACE: f32 = 1.0;
-
-/// One of the settlement's own buildings: the name of its generator, and
-/// what the plan says of it.
+/// One of the place's own buildings: the name of its generator, and what
+/// is known of it.
 type House = (String, SettlementMember);
 
-/// The buildings of `plan` that stand in `record`, each where it stands
-/// there. One is the plan's under the name the build gives it if it is where
-/// the plan has it, or, in a world saved earlier, if it is built like the
-/// one of that name in `seeded`, the same seed's world of today: its owner
-/// may have moved it, and today's hills may lie otherwise than the saved
-/// ones.
-fn houses(record: &RoomRecord, plan: &SettlementPlan, seeded: Option<&RoomRecord>) -> Vec<House> {
+/// The buildings of `plan` that stand in `record`, under the names the build
+/// gives them.
+fn houses(record: &RoomRecord, plan: &SettlementPlan) -> Vec<House> {
     let mut houses = Vec::new();
     for (ci, cluster) in plan.clusters.iter().enumerate() {
         let landmark = cluster.landmark.iter().map(|member| {
@@ -343,45 +377,109 @@ fn houses(record: &RoomRecord, plan: &SettlementPlan, seeded: Option<&RoomRecord
             };
             (name, *member)
         });
-        for (name, mut member) in landmark.chain(secondaries) {
-            let Some(tree) = record.generators.get(&name) else {
-                continue;
-            };
-            let stands = record.placements.iter().find_map(|placement| {
-                let Placement::Absolute {
-                    generator_ref,
-                    transform,
-                    ..
-                } = placement
-                else {
-                    return None;
-                };
-                (*generator_ref == name).then_some(transform)
-            });
-            let Some(stands) = stands else { continue };
-            let [x, _, z] = stands.translation.0;
-            let in_place = (x - member.offset[0]).abs() < SAME_PLACE
-                && (z - member.offset[1]).abs() < SAME_PLACE;
-            if !in_place {
-                let today = seeded.and_then(|seeded| seeded.generators.get(&name));
-                if !today.is_some_and(|today| built_alike(today, tree)) {
-                    continue;
-                }
-                let [_, y, _, w] = stands.rotation.0;
-                member.offset = [x, z];
-                member.yaw_rad = 2.0 * libm::atan2f(y, w);
-            }
-            houses.push((name, member));
-        }
+        houses.extend(
+            landmark
+                .chain(secondaries)
+                .filter(|(name, _)| record.generators.contains_key(name)),
+        );
     }
     houses
 }
 
+/// The seeded buildings that stand in a saved world, the landmark first, and
+/// the theme they are of.
+///
+/// Its owner may have moved them, and the seed may say another place today
+/// than when the world was saved, so neither is asked: each is known by how
+/// it is built, among the entries of the Catalogue - those of `theme` first,
+/// and the others where the landmark is none of them. One nobody knows, a
+/// ruin say, still stands there, and can carry a sound that asks for no
+/// house in particular.
+fn standing_houses(
+    record: &RoomRecord,
+    did: &str,
+    theme: ThemeArchetype,
+) -> (ThemeArchetype, Vec<House>) {
+    let mut found: Vec<(&String, &Generator, SettlementMember)> = record
+        .placements
+        .iter()
+        .filter_map(|placement| {
+            let Placement::Absolute {
+                generator_ref,
+                transform,
+                avoid_water_clearance,
+                ..
+            } = placement
+            else {
+                return None;
+            };
+            let named = generator_ref.starts_with("landmark")
+                || generator_ref.starts_with("settlement_") && generator_ref.contains("secondary_");
+            let (name, tree) = record.generators.get_key_value(generator_ref)?;
+            let [x, _, z] = transform.translation.0;
+            let [_, y, _, w] = transform.rotation.0;
+            named.then_some((
+                name,
+                tree,
+                SettlementMember {
+                    slug: "",
+                    offset: [x, z],
+                    yaw_rad: 2.0 * libm::atan2f(y, w),
+                    scale: 1.0,
+                    grammar_seed: 0,
+                    clearance: avoid_water_clearance.0,
+                },
+            ))
+        })
+        .collect();
+    found.sort_by_key(|(name, ..)| name.as_str());
+    let kit = |theme| -> Vec<(&'static str, Generator)> {
+        [StructureRole::Landmark, StructureRole::Secondary]
+            .into_iter()
+            .flat_map(|role| entries_for(theme, role))
+            .map(|entry| (entry.slug(), entry.build(did)))
+            .collect()
+    };
+    let known = |kit: &[(&'static str, Generator)], tree: &Generator| {
+        kit.iter()
+            .find(|(_, built)| built_alike(built, tree))
+            .map(|&(slug, _)| slug)
+    };
+    let landmark = found
+        .iter()
+        .find(|(name, ..)| name.as_str() == "landmark")
+        .map(|&(_, tree, _)| tree);
+    let others = ThemeArchetype::ALL.into_iter().filter(|&t| t != theme);
+    let (theme, kit) = std::iter::once(theme)
+        .chain(others)
+        .map(|theme| (theme, kit(theme)))
+        .find(|(_, kit)| landmark.is_none_or(|tree| known(kit, tree).is_some()))
+        .unwrap_or_else(|| (theme, kit(theme)));
+    let houses = found
+        .into_iter()
+        .map(|(name, tree, mut member)| {
+            member.slug = known(&kit, tree).unwrap_or_default();
+            (name.clone(), member)
+        })
+        .collect();
+    (theme, houses)
+}
+
 /// Whether two trees have the same parts in the same order, whatever their
-/// sizes and colours.
+/// sizes and colours - and what a grammar grows, the same grammar.
 fn built_alike(a: &Generator, b: &Generator) -> bool {
-    std::mem::discriminant(&a.kind) == std::mem::discriminant(&b.kind)
-        && a.children.len() == b.children.len()
+    let kind = match (&a.kind, &b.kind) {
+        (
+            GeneratorKind::Shape {
+                grammar_source: a, ..
+            },
+            GeneratorKind::Shape {
+                grammar_source: b, ..
+            },
+        ) => a == b,
+        (a, b) => std::mem::discriminant(a) == std::mem::discriminant(b),
+    };
+    kind && a.children.len() == b.children.len()
         && a.children
             .iter()
             .zip(&b.children)
@@ -400,6 +498,10 @@ fn homes(played: &Played, houses: &[House]) -> Vec<House> {
     played.homes.iter().flat_map(of).collect()
 }
 
+/// How far from the landing a building may stand to be given a sound (m): a
+/// tune carries some 200.
+const NEIGHBOURS: f32 = 190.0;
+
 /// Give the settlement, whose buildings are `free`, the sounds of `seed`.
 ///
 /// A sound of work is the building's own, and a building has one before any
@@ -415,15 +517,20 @@ fn people_sounds(
     seed: u64,
     mood: Mood,
 ) {
+    // Who lives past hearing is heard by nobody who arrives.
+    free.retain(|(_, house)| {
+        crate::room::paths::distance2(house.offset, site.landing) < NEIGHBOURS * NEIGHBOURS
+    });
     let mut taken: Vec<House> = Vec::new();
     let mut rng = ChaCha8Rng::seed_from_u64(seed ^ BENCH_STREAM_SALT);
     for played in people::of(scene, seed, mood) {
         if played.music {
-            // Before any other house rather than nowhere.
+            // Before any other house rather than nowhere, or by a street.
             let spot = homes(&played, &free)
                 .iter()
                 .chain(&free)
-                .find_map(|(_, member)| site.by_the_front(member, &mut rng));
+                .find_map(|(_, member)| site.by_the_front(member, &mut rng))
+                .or_else(|| site.by_a_street(record));
             let mut bench = a_bench(scene.theme);
             give(&mut bench, &played);
             if let Some(spot) = spot
@@ -523,6 +630,44 @@ impl Site<'_> {
     }
 }
 
+/// How near the landing a bench by a street stands at the least, and at the
+/// most (m).
+const STREET_BENCH: (f32, f32) = (22.0, 150.0);
+
+impl Site<'_> {
+    /// Where a bench beside one of the streets of `record` has room, facing
+    /// it: the nearest to the landing that is not at the visitor's elbow.
+    fn by_a_street(&mut self, record: &RoomRecord) -> Option<Spot> {
+        use crate::room::town::along;
+        let terrain = crate::pds::find_terrain_config(record)?;
+        let mut spots: Vec<(f32, Spot)> = Vec::new();
+        let paths = &terrain.paths;
+        let wide = paths.tracks.iter().map(|way| (&way.line, way.width.0));
+        let lanes = paths.lines.iter().map(|line| (line, paths.width.0));
+        for (line, width) in wide.chain(lanes) {
+            let line: Vec<[f32; 2]> = line.iter().map(|point| point.0).collect();
+            let off = width * 0.5 + BENCH_GROUND + 0.2;
+            let stops = (crate::room::town::length(&line) / 3.0) as usize;
+            for (stop, side) in (0..=stops).flat_map(|stop| [(stop, 1.0), (stop, -1.0)]) {
+                let (on, [dx, dz]) = along(&line, stop as f32 * 3.0);
+                let out = [-dz * side, dx * side];
+                let at = [on[0] + out[0] * off, on[1] + out[1] * off];
+                let away = crate::room::paths::distance2(at, self.landing).sqrt();
+                if (STREET_BENCH.0..STREET_BENCH.1).contains(&away) {
+                    let yaw = crate::room::settlement::facing([-out[0], -out[1]]);
+                    spots.push((away, Spot { at, yaw }));
+                }
+            }
+        }
+        spots.sort_by(|(a, _), (b, _)| a.total_cmp(b));
+        let (_, spot) = spots
+            .into_iter()
+            .find(|(_, spot)| self.takes(spot.at, BENCH_GROUND, BENCH_SLOPE))?;
+        self.kept.push((spot.at, BENCH_GROUND));
+        Some(spot)
+    }
+}
+
 /// How high a bench's seat is, how long, how deep and how thick (m).
 const SEAT: [f32; 4] = [0.45, 1.5, 0.36, 0.07];
 /// How long its legs are (m): well into the ground, for a slope.
@@ -601,13 +746,13 @@ pub fn renew(record: &mut RoomRecord, seed: u64, did: &str) {
         .geo_source
         .as_ref()
         .and_then(crate::pds::GeoSource::berlin_square);
-    let scene = match berlin {
-        Some(_) => SceneCharacter::even(seed),
-        None => SceneCharacter::for_seed(seed),
-    };
-    let mood = berlin
-        .is_none()
-        .then(|| SignatureHour::from_scene(&scene, seed).mood);
+    let scene = record.scene_of(seed);
+    // The mood it stands in, which its land may have moved from the one its
+    // seed drew; the seed's where its owner lets the day turn.
+    let mood = berlin.is_none().then(|| {
+        Mood::of(&record.environment)
+            .unwrap_or_else(|| SignatureHour::from_scene(&scene, seed).mood)
+    });
     let air = |turn| {
         let recipe = AmbientRecipe::from_scene_in(&scene, sound_seed(seed, turn), mood).recipe;
         // As the record reads back: the wire's grid.
@@ -652,19 +797,9 @@ pub fn renew(record: &mut RoomRecord, seed: u64, did: &str) {
     let water = crate::pds::room::water::room_water_level(record).unwrap_or(f32::MIN);
     let probe = super::build::settlement_probe(terrain, water);
     let sound_seed = sound_seed(seed, turn);
-    // Which entry each building was built from the record does not say, and
-    // the plan cannot be read off it (#1910): the seed's own world is built
-    // once more for it.
-    let (seeded, plan) = super::build::build_room_planned(seed, did, None);
-    all_sounds(
-        record,
-        &probe,
-        &plan,
-        Some(&seeded),
-        &scene,
-        sound_seed,
-        mood,
-    );
+    let (theme, houses) = standing_houses(record, did, scene.theme);
+    let scene = SceneCharacter { theme, ..scene };
+    sounds_of(record, &probe, houses, &scene, sound_seed, mood);
 }
 
 /// The most carriers one world is given.
@@ -935,7 +1070,7 @@ mod tests {
     #[test]
     fn a_settlement_sounds_from_its_buildings() {
         let (mut sounds, mut players) = (0, 0);
-        let of = |seed| people::of(&SceneCharacter::for_seed(seed), seed, Mood::Day);
+        let of = |seed| people::of(&SceneCharacter::own_ground(seed), seed, Mood::Day);
         let peopled = seeds().filter(|&seed| of(seed).iter().any(|played| played.music));
         for seed in peopled.take(16) {
             let record = crate::build_room(seed, "did:plc:heard");
@@ -947,8 +1082,9 @@ mod tests {
                 .collect();
             names.sort();
             println!(
-                "seed {seed}: {:?} {names:?}",
-                SceneCharacter::for_seed(seed).theme
+                "seed {seed}: {:?} {names:?}, {} KiB",
+                SceneCharacter::for_seed(seed).theme,
+                serialized_record_bytes(&record).unwrap_or_default() / 1024
             );
             assert!(names.len() <= 3, "seed {seed}: {names:?}");
             for name in &names {
@@ -1064,5 +1200,44 @@ mod tests {
         }
         assert!(heard[0] > 0, "none of these worlds has people to hear");
         assert_eq!(heard[0], heard[1], "of today's place, and moved");
+    }
+
+    /// A world saved before its land was composed hears new air of the climate
+    /// it has, which its seed drew in the way of its days (#2116).
+    #[test]
+    fn an_older_world_hears_the_climate_it_was_saved_with() {
+        let did = "did:plc:heard";
+        let seed = (0..200)
+            .find(|&seed| {
+                let [then, now] = [
+                    SceneCharacter::suited_ground(seed),
+                    SceneCharacter::own_ground(seed),
+                ];
+                then.biome != now.biome
+                    && crate::seeded::RegionSource::for_seed(seed)
+                        .berlin_square()
+                        .is_none()
+            })
+            .expect("a seed that draws another climate today");
+        let mut composed = crate::build_room(seed, did);
+        let mut older = composed.clone();
+        for tree in older.generators.values_mut() {
+            if let GeneratorKind::Terrain(terrain) = &mut tree.kind {
+                terrain.shapes.clear();
+            }
+        }
+        assert!(composed.is_composed() && !older.is_composed());
+        assert_eq!(
+            older.scene_of(seed).biome,
+            SceneCharacter::suited_ground(seed).biome
+        );
+        for world in [&mut composed, &mut older] {
+            world.environment.ambient_audio = SovereignAudioConfig::None;
+            renew(world, seed, did);
+        }
+        assert_ne!(
+            older.environment.ambient_audio,
+            composed.environment.ambient_audio
+        );
     }
 }

@@ -1049,6 +1049,12 @@ mod tests {
     #[test]
     fn the_net_is_the_hill_that_would_be() {
         let mut record = crate::worlds::build_room_for_did("did:plc:net");
+        // On a plain: a seeded world has hills of its own there.
+        for generator in record.generators.values_mut() {
+            if let crate::pds::GeneratorKind::Terrain(terrain) = &mut generator.kind {
+                terrain.shapes.clear();
+            }
+        }
         let mut land = bevy_symbios_ground::HeightMap::new(257, 257, 2.0);
         land.data_mut().fill(5.0);
         let hill = ShapedPiece::new(LandShapeKind::Hill, [[20.0, -30.0]]);

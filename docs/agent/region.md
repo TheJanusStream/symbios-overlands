@@ -13,8 +13,9 @@ Berlin ground" below). All of it is edited with `room set` and kept with
 
 ## Clearing a seeded world
 
-A new account's world is seeded: trees, ground cover, a settlement, a
-landmark, the gateway, the owner's monument. To start over, two edits:
+A new account's world is seeded: a land, a town or a camp on it, trees, ground
+cover, the gateway, the owner's monument ("What a seeded world is made of"
+below). To start over, two edits:
 `room set /placements` with only the terrain's placement, and `room set
 /generators` with only `base_terrain` - the water rides along as its child.
 Take a copy of `room get` first; `revert` undoes it all until a save. On a
@@ -27,7 +28,10 @@ A world seeded on its own terrain also stands at an hour and has a weather
 signature mood: most often a golden hour, else a low sun, a midday or a blue
 hour, and for the night themes mostly a moonlit night. Its light fields are
 its noon, the noon sun turned so that the hour's sun - or moon - falls across
-the landing's view rather than behind it. `/environment/weather` holds its
+the landing's view rather than behind it, from the side where the land is
+open: a low sun behind the mountain a town stands under would leave all of
+it in the shade, and where no side is open the sun stands higher (#2116).
+`/environment/weather` holds its
 biome's weather - rain, snow, fog or dust, now and then a storm, never under a
 blue hour or a night - coming and going in spells of the world's own length,
 there a sixth to a third of the time; its cloud cover is thinned to the fair
@@ -40,18 +44,20 @@ houses' lit rooms, unlike the sound, keep whatever hour is drawn (#1782):
 dark by day, coming on through the dusk and lit all night - a Berlin
 square's too.
 
-Such a world's visitors arrive at a viewpoint (#1777): on level, dry ground,
-looking at its landmark across a view the probe found clear, nothing of the
-settlement standing in it. Its seed picks one of five ways to arrive (#2092),
-of those its ground bears: a forecourt at the settlement's edge - farther
-from the landmark the taller it is, the gate on one side of the view, the
-owner's monument and the world's banner on the other; the landmark's foot,
-out of the gate and close under it; a height, open country below and the
-banner alone on the brow; a shore, water on one side of the frame and the
-gate, the banner and the monument in a row down the other; or a grove, whose
-trunks frame the landmark. The gate is in the first frame, or - at a
-landmark's foot and on a height - a few steps behind the visitor, with a path
-to it. `/default_landing` there
+Such a world's visitors arrive at a viewpoint (#1777), looking at its
+landmark. About every second world is first seen from outside, the whole
+place in its land: from its road, or from a height near it - and where the
+land has none, a low brow is raised for the visitor, one more of the
+terrain's `shapes`. In the others the visitor stands in the midst of it, on a
+street with houses on both sides, on a quay, at a gate. What receives them
+stands in one of five ways (#2092): a forecourt, the gate on one side of the
+view, the owner's monument and the world's banner on the other; the
+landmark's foot, out of the gate and close under it; a height, open country
+below and the banner alone on the brow; a shore, water on one side of the
+frame and the gate, the banner and the monument in a row down the other; or a
+grove, whose trunks frame the landmark. The gate is in the first frame, or -
+at a landmark's foot and on a height - a few steps behind the visitor, with a
+path to it. `/default_landing` there
 carries `pitch_deg`, how far below level the arrival camera looks (its rest
 is about 23; a tall landmark asks for less, so its top stands in the first
 frame), and `avoid_water: true`: where the finished ground puts the landing
@@ -59,41 +65,16 @@ in water or on a cliff the game walks it off, and where it walks the landing
 or the landmark it turns the landing to face the landmark where it stands.
 Turn such a landing yourself and it keeps your facing: it turns, and keeps
 its view clear of trees, only while it looks at its landmark, or exactly 11
-degrees past it as a foot's and a shore's do. The settlement
-is drawn four ways and the best kept (#1778): the one whose viewpoint scores
-best, whose landmark fills more of the first frame, and whose first frame
-shows more of its other buildings, on ground that fits them best.
+degrees past it as a foot's and a shore's do.
 
-Its landmark is its theme's own for its prosperity - a rich medieval
-world's castle, a poor one's hovel - or, above the poor, one of the
-theme's buildings that can lead a settlement (#1783): a chapel's village,
-a market hall's town, a watchtower on its crest, a stave church, a
-boathouse's harbour, a windmill, a clock tower - two to five a theme.
-Every theme has one for a crest, a shore or a valley floor its own
-landmark does not take (#1796): a hill fort and a lake castle, a ring fort,
-a lakeside shrine, a causeway temple, an aqueduct, a watermill, a river
-landing, a drowned abbey, a headland redoubt, a clifftop lighthouse, a
-water tower, a crane quay, an observatory, a tidal station and more; the
-white clapboard church leads a farm country's and a suburb's villages as
-well as a frontier town. The
-land is read before the draw: a building that belongs on a crest, a shore
-or a valley floor is drawn more often where the land near the arrival has
-one, a leader whose ground is not there is not drawn at all, and one the
-siting would not stand on such ground - a crest too far out to be worth
-the walk - gives way to the theme's own landmark: no watchtower without a
-crest, no boathouse without a shore. A building that leads stands once in
-a world: never again in a hamlet, as another island's landmark or among
-another settlement's buildings (#1796). One that belongs on the shore - a
-boathouse, a pier, a quay, a beached hulk - stands on it wherever a
-settlement stands it among its buildings, its front to the water, and a
-smaller one stands in its place where no shore is near; one that asks for
-a crest or a valley floor takes the best of that ground near its place
-and stands anywhere. A rich world
-draws its own landmark about two times in three, a modest one about one
-time in three, however many leaders its theme has (#1796); over a third of
-the worlds above the poor are led by another building than their theme's
-landmark, though one that asks for a crest or a shore stands only where its
-land holds one near, and seldom. Its gate and its monument are
+Its landmark is its theme's own or one of the theme's other buildings that
+can lead a place (#1783): a chapel's village, a market hall's town, a
+watchtower, a stave church, a windmill, a clock tower - two to five a theme.
+It is drawn first, before the land, so that the ground is made for it: those
+that suit the kind of place, and of these the ones of the world's means three
+times as often as the others. A castle's great house always stands on a
+height of its own over the town; so does what is built for a crest, and one
+in three of the rest. Its gate and its monument are
 drawn from small pools (#1783): the theme's own two times in three, else
 one of a kindred theme that reads right there - a castle gatehouse in a
 gothic or a fantasy world, a ranch gate by a roadside, the classical
@@ -107,6 +88,61 @@ feudal Japanese village, a holo pillar at an outpost or in a neon city, a
 works plaque, a trophy, a frame of living growth. Every theme's pools now
 hold more than its own. A Berlin square, which has no settlement, keeps
 its theme's own gate and monument.
+
+## What a seeded world is made of
+
+A world seeded on its own ground is composed (#2116, #2117): its landmark is
+chosen first, then a land is made that has level ground for the place and a
+height for the landmark, then the place is laid out on it. All of it is
+ordinary record: shapes, paths, placements, instance sets.
+
+**Ten lands**, each of two or three kinds of its own, turned and mirrored by
+the seed: a mountain valley with a river; a slope in broad terraces; table
+mountains; a harbour bay, a cove or a fjord; an island with a crater lake; a
+lone mountain, white, crooked or a volcano; a gorge; a hill with a town on or
+under it; islands; and a headland between two bays.
+
+**Ten places**: a village round its square; one long main street; streets on
+steps, one over the other; a harbour front with quay, piers, boats and a
+mole; a castle over its town; a crossroads with its market; a compound of
+halls round a court; a camp round a fire; a farm with its fields; and the
+ruins of a town. Every theme can build every place, with its own houses,
+paving and small things, but not every place suits every land - no harbour
+front on a mountain.
+
+**The ground.** `base_terrain` is a quiet noise, and its `shapes` are the
+land: 20 to 80 of them, each marked `seeded` ("Shaped by hand" below). Take
+one off and its mountain, its river or the level ground under a street is
+gone.
+
+**The houses** are instance sets, one for each kind of house the place has:
+`seeded_houses_house`, `_detached`, `_low`, `_hall` and `_block`, and in a
+ruined town the same with `_left`, the walls that still stand. A set's copies
+share up to nine different houses. Each copy stands sunk 0.35 m (a copy's `y`
+of -35) on the highest ground within its reach - its lot and the steps before
+it - which a copy of no other set does, and grass, trees and
+rocks keep off that ground. They are drawn merged and met as a building's
+voxel shell, so their chimneys do not smoke. List, move, remove or detach the
+copies as any set's (see "Many copies: instance sets"); a detached house is a
+building of its own, kept off the water and over-steep ground. The landmark
+and up to three buildings of the Catalogue stand each for itself, as
+`landmark` and `settlement_secondary_N`, and the small things as
+`settlement_prop_<slug>`: near the visitor each for itself, farther off as
+one set that holds still.
+
+**At the water** a harbour front stands sets of its own, `seeded_waterside_`
+and the piece's word: `quay`, its wall in lengths; piers, goods, a crane, a
+light and boats. Grass and stones keep off the quay's.
+
+**Streets and squares** are painted on the ground ("Paths" below), and the
+paving is the theme's: cobbles, logs, asphalt, tiles, raked gravel, packed
+earth. The ground's fourth layer holds it; where snow lies on the mountains
+(Alpine, Boreal, Tundra, Glacial) that layer is the snow, and the second, the
+bare earth, holds the paving. A glacier's blue ice is bare only at the shore.
+
+A world saved before 2026-12-27 keeps what it has: a `seeded_hamlet` of
+houses, or a `craft_pad`, `craft_mast`, `craft_windsock` and `craft_tyres`
+with their airstrip and track ("Places for crafts"). No new world gets those.
 
 ## A whole world from the inventory or the Catalogue
 
@@ -205,6 +241,10 @@ stays flat either way. `--seed` picks other crags.
   moves no house of it - and a hill on it is climbed by its streets.
 - At most 200 shapes, 64 points each. They are the terrain's `shapes`; a
   kind your build does not know is kept and not drawn.
+- **A seeded world has shapes of its own**, marked `seeded: true`: they are
+  its land. A re-roll replaces them and keeps those without the mark - yours
+  - while "Keep my shapes" in the World Editor is on. A seeded one you change
+  becomes yours.
 - The answer comes before the ground does: it is rebuilt in the background,
   which takes a second or two. `look` until `world_building` is false
   before you read a height or judge a picture.
@@ -327,11 +367,16 @@ the skyline comes from placed rock ([Backdrop](#backdrop-making-the-far-places-r
 
 `base_terrain.material` holds four `layers` (any texture: `Moss`,
 `ForestFloor`, `Rock`, `Ground`, `Lichen`, `Gravel`, ...) and four `rules`,
-one per layer: `height_min..height_max` as a fraction of `height_scale`,
+one per layer: `height_min..height_max` as a fraction of `band_height` (metres;
+unset, and in every world older than 2026-12-27, of `height_scale`),
 `slope_min..slope_max` where slope is `1 - normal.y` (0 flat, about 0.29 at
 45 degrees, 1 a cliff), and `sharpness` (2 is a clean edge). Where no rule
 matches, the third layer is drawn. Every rule that matches is blended, by
 weight: two rules both covering the high ground draw it half and half.
+`layer_repeats` holds four numbers, one a layer (0.1 to 10, unset 1): how many
+times a layer's texture repeats to the ground's own tile of about 11 m. Cobbles
+want 3, a tile of under 4 m; a meadow wants 1. In the World Editor it is a
+layer's "Finer by".
 
 **A rule reaches past its band.** Its weight fades over a skirt a third of
 its half-range wide OUTSIDE the band, so a wide band has a wide skirt. The
@@ -354,7 +399,10 @@ never gentler than slope 0.2, so its skirt never reaches level ground, the
 largest layer on every steeper face; and snow only on slopes up to 0.4
 (fading out by about 0.44), leaving cliffs to rock. Over 211 seeded worlds no
 ground is left to no rule, no gentle ground shows rock and no cliff holds
-snow. A square of Berlin keeps the bands it had: its ground is painted from
+snow. The layer that holds a place's paving is switched off: its rule matches
+nothing (heights 1 to 1), and only the ways paint it (#2117). To pave more
+ground, paint a track in that layer; to give the layer back to the land, give
+it a rule. A square of Berlin keeps the bands it had: its ground is painted from
 its land use (#1586).
 
 **Read the blend, do not guess it**: `--terrain-report --at=X,Z` prints
@@ -563,43 +611,35 @@ Grass, each row with an Auto box). Every field is optional:
 
 ## Paths
 
-A world seeded on its own ground has paths (#1779): footways from its
-landing down the view to its landmark, across to its gate, and on to each
-of its buildings, every one joining the paths laid before it - so they
-branch - and going round water and ground too steep to walk. They are
-painted, not built: each heightmap vertex's ground layers shift toward one
-layer by how far inside a path it stands, and no grass, tree, rock or tuft
-grows on them. A path reads best in a green world, a bare earth band
-through the grass; in sand it is faint, and in falling snow it snows over.
-A building no path reaches, across water or up a cliff, has none.
+A world seeded on its own ground has the ways of its place (#1779, #2117):
+its streets, its lanes, its squares and the way in. They are painted, not
+built: each heightmap vertex's ground layers shift toward one layer by how
+far inside a way it stands, and no grass, tree, rock or tuft grows on them.
+What is narrower than 3.4 m is a lane, one of `lines`, painted in the earth
+like a footpath; what is wider is one of `tracks` with a width of its own and,
+where it is paved, the paving's `layer`; a square is tracks side by side. A
+path reads best in a green world, a bare earth band through the grass; in sand
+it is faint, and in falling snow it snows over.
 
-Each building a path reaches but the landmark - which faces the arrival -
-is turned to front onto its path (#1780): its front faces the door its
-path leaves from. A building that belongs on the shore, a boathouse or a
-lifeguard tower, looks out over the water instead when it stands within
-60 m of it. And where one of the theme's props that line paths suits the
-world's prosperity and calm, it lines them: lamps, lanterns or benches a
-stride apart on alternate sides, a sign, or a fence down both sides of the
-way in - twelve at the most, each a settlement prop like any other. Where
-none suits, the paths go unlined: the lantern and the bench every theme
-shares suit only a calm world.
+The houses stand along these ways and front onto them. Lamps, benches, signs
+and trees line them, each a settlement prop like any other.
 
 **The terrain's `paths` group** sits beside `grass` in `base_terrain` (the
 World Editor: Generators, the terrain, Paths):
 
 - `lines`: the paths, each a list of `[x, z]` points in world metres
-  (times 10 000 on the wire), two at least.
+  (times 10 000 on the wire), two at least. At most 64, 2,048 points in all.
 - `layer`: the ground layer that paints them, 0 to 3 in the material's
   order; unset 1, the dirt.
 - `share`: how much of that layer a path's middle shows, 0 to 1; unset
   0.85. A seeded snowy world (Glacial, Tundra, Alpine) sets 0.45, where
   dirt at full share reads as a dark smear, and an arid one 0.7.
 - `width`: metres, 0.5 to 8; unset 2.5.
-- `tracks` (#1782): ways wider than the paths, each `{line, width}` - a
-  line of at least two points (a loop ends where it starts) and its own
-  width, 2 to 30 m - painted in the paths' layer at their share and kept
-  clear as they are: a seeded world's airstrip and its car's track (see
-  "Places for crafts"). At most 4, 256 points and 2 km in all; unset none.
+- `tracks` (#1782): ways wider than the paths, each `{line, width, layer}` -
+  a line of at least two points (a loop ends where it starts), its own width,
+  2 to 30 m, and the ground layer that paints it, 0 to 3; unset the paths'
+  own. Painted at the paths' share and kept clear as they are. At most 40, 512
+  points and 4 km in all; unset none.
 - `fields` (#1791): rectangles of ground in strips of crops in turn, each
   `{center, size, bearing, strip, crops}` - its middle `[x, z]`, its
   length along its strips and its depth across them (4 to 250 m), the
@@ -611,6 +651,8 @@ World Editor: Generators, the terrain, Paths):
   is; at most 4 (the shader holds four); unset none. The World Editor's
   Paths section lists them, with Add a field (at the world's middle) and
   each one's Remove.
+
+The World Editor lists the tracks as well, each with its width and its layer.
 
 A path edit paints the standing ground again, as a layer or rule edit does
 (#1743: no heightmap is built), and regrows the scatters but not a
@@ -637,7 +679,8 @@ A world seeded on its own ground has one memorable thing of its land beside
 its settlement (#1781), the `signature_feature` generator and placement: a
 lone giant tree - one of the world's own trees, two and a half times its
 size, in a clearing - where trees grow; stacks of the world's rock
-standing out of the sea off a coast; a ruined temple or chapel on a crest
+standing out of the sea off a coast - a pillar with its stumps, an arch, or a
+row of needles; a ruined temple or chapel on a crest
 of hilly land; or a ring of standing stones, on any land. Which a world
 tries first is drawn from its seed, a kind no ground takes gives way to
 the next, and the ring comes last. It stands 50 to 260 m from the landing,
@@ -647,37 +690,27 @@ half the worlds show it on arrival; a few worlds whose ground takes none
 have none. It is a placement like any other: move it, delete it, or put
 something of your own there. A Berlin square has none.
 
-Before all of those, a lake (#1793), only where the land already holds one
-(the owner's choice): a dip whose rim stands over its floor, found on a
-coarse reading of the ground - in mesa country, near enough always, the
-pit between its terraces - in any biome but a desert, badlands or ice. It
-is no placement but a second water child of the terrain, calmer than the
-sea and dark - the pit is metres deep, and the sea's own water often lies
-in its bottom - set under the dip's rim, in a rectangle that keeps 10 m off
-every building, path, landing and gate and the view to the landmark. The
-full map's dip is deeper than the coarse reading and its rim is notched
-where the reading saw it whole, so a seeded lake often stands at its brim,
-a few metres under the level it was set at; about one in a hundred, whose
-ground falls away past its rectangle from its very point, draws nothing,
-and its world goes without a feature. About one world in ten has a lake;
-such a world has no other feature. Move it, raise or lower it, or delete
-the water child.
+Before all of those, a lake (#1793), first in one of five worlds that suit
+one, in any biome but a desert, badlands or ice. It is dug where it goes
+(#2116): a level place with a hollow in it, three of the terrain's shapes, on
+gentle ground well over the sea, clear of every building, way, field, landing
+and gate and of the view to the landmark. Its water is no placement but a
+second water child of the terrain, calmer than the sea and dark, set 0.7 m
+under its rim and 5 m deep. Such a world has no other feature. Move it, raise
+or lower it, or delete the water child; its bed is the shapes, and moves with
+them.
 
 ## Places for crafts
 
-Near its arrival such a world also has a place for each way to travel
-that its land takes (#1782): a jetty out over its water with a boat or two
-moored at its head (`craft_jetty`); a helicopter's pad (`craft_pad`); an
-airship's mooring mast (`craft_mast`); an airstrip 80 m long and 12 m wide
-along its wind, a windsock beside it (`craft_windsock`); and a car's track,
-a 190 m loop, with tyres at its bends (`craft_tyres`). Walking has the
-paths. The airstrip and the track are `tracks` in the terrain's `paths`
-group - ways painted and kept clear of trees and rocks as the paths are,
-each with a width of its own - and the World Editor's Paths section lists
-them. A craft goes without where no ground near takes its place (a jetty
-where no water lies near), and where the settlement already has one (a
-boathouse, a steampunk airship dock); a space outpost's own landing pad and
-a steampunk airship dock stand in place of the plain pad and mast. Trees,
+Near its arrival such a world has a jetty out over its water with a boat or
+two moored at its head (`craft_jetty`, #1782) - not where no water lies near,
+nor where the place has a boathouse or a harbour of its own. Worlds saved
+before 2026-12-27 may also have a helicopter's pad (`craft_pad`), an airship's
+mooring mast (`craft_mast`), an airstrip with a windsock (`craft_windsock`)
+and a car's oval track with tyres at its bends (`craft_tyres`); new worlds get
+none of these, and what follows holds for those that have them and for those
+you place yourself. The airstrip and the track are `tracks` in the terrain's
+`paths` group. Trees,
 rocks and tufts keep off a pad's and a mast's ground and their craft's room
 round it besides (#1798): 6 m past a pad for a helicopter's rotor, 14 m past
 a mast for an airship swinging round it - its `avoid_water_clearance` stays
@@ -704,7 +737,7 @@ under such a name takes a room. The jetty
 is placed at its deck's height over the water, unsnapped, and the compile
 walks it along its own axis to the water's edge the ground draws - so its
 outline stands there in the editor too, whatever its record says, and
-dragging it along the coast keeps it at the shore. They are sited on a
+dragging it along the coast keeps it at the shore. All are sited on a
 coarse reading of the ground, so the compile has the last word on each:
 a jetty with no shore along it, or less than 0.8 m of water at its head,
 is not drawn, nor a pad or mast the water would push more than 4 m off its
@@ -720,16 +753,16 @@ Buildings: Place for a craft), for a world of your own.
 
 A world seeded on its own ground whose theme farms - a farm, a medieval
 village, a Norse steading, a feudal Japanese village, a Mesoamerican town,
-a frontier town, a solarpunk commune - lays out one to three fields near
-its arrival (#1791), two or three on a farm: `fields` in the terrain's
+a frontier town, a solarpunk commune - lays out fields near it (#1791), those
+round a farm's yard first and four at the most: `fields` in the terrain's
 `paths` group, each in strips of its theme's crops in turn - ploughed
 earth, green and golden wheat and barley; paddy, ripe rice and tea; red
 earth and maize; dust; clover and lavender. Where its theme grows fruit, an
 orchard stands beside them: `seeded_orchard`, a grid of the theme's fruit
 tree (the apple; a feudal Japanese village's flowering cherry), five trees
 in each of four rows, each on the ground under it and turned its own way;
-the scatters keep off its trees and the ground between them. Each is sited after the places for
-crafts, clear of all they keep clear and of each other, on dry ground under
+the scatters keep off its trees and the ground between them. Each is sited
+after the place, clear of all they keep clear and of each other, on dry ground under
 the snow line that falls gently, its strips and its rows along the contour -
 toward the landing where the ground lies level - in the arrival's frame
 where ground there takes it. A world goes without what no ground near
@@ -741,37 +774,13 @@ coloured, not kept clear). Both are the world's own to change: a field's
 every setting in the Paths section, the orchard a placement like any other.
 A Berlin square has neither.
 
-## Hamlets
+## Small groups of houses
 
-Such a world whose theme lives in villages - a farm, a medieval village, a
-Norse steading, a feudal Japanese village, a Mesoamerican town, a frontier
-town, a solarpunk commune, a suburb - also stands a hamlet (#1797): three
-to eight of its theme's detached houses (the street building of the
-`Detached` kind, the `..._street_detached` entry) in a row past the
-landmark, each on a lot of its own - 8 to 16 m of frontage, 8 to 12 m deep,
-one storey or two, broader in a rich world - fronting a path, on whichever
-side its ground takes it. The path is one of the settlement's, or a lane of
-the hamlet's own: a straight path leaving one of them, out onto ground that
-takes the houses, one more of `lines` in the terrain's `paths` group (no
-props line it). The houses are one row, each within 30 m down the way of
-the last and all within 220 m of the landing. It is sited last, after the
-places for crafts and the fields, so it takes no craft's place, and on
-ground a house's footing covers, well over the water; on craggy land, whose
-roughness the coarse reading of the ground misses, none stands. Nearly two
-worlds in three of those themes have one.
-
-The houses are one instance set, `seeded_hamlet`: the kind's one
-generator, each house a copy and a variant - its seed, and its lot's
-`Frontage`, `Depth` and `Storeys` as the grammar's values - drawn merged
-and met as a building's voxel shell, so its chimneys do not smoke as the
-settlement's own houses' do. Its copies stand as the settlement's
-buildings do, sunk 0.35 m (a copy's `y` of -35) on the highest ground
-within each house's reach - its lot and the steps before it - which a copy
-of no other set does, and grass, trees and rocks keep off that ground.
-List, move, remove or detach its copies as any set's (see "Many copies:
-instance sets"); a detached house is a building of its own, kept off the
-water and over-steep ground as the settlement's are, so it may stand a
-little way from where its copy did. A Berlin square has none.
+On some lands a handful of the place's houses stands apart from it, on another
+island or across the river: copies of the same sets ("What a seeded world is
+made of"). A world saved before 2026-12-27 may have a `seeded_hamlet` (#1797),
+one set of its theme's detached houses along a path of its own, whose copies
+stand on their ground as the new sets' do. A Berlin square has none.
 
 ## Signs of life
 
@@ -780,10 +789,10 @@ shore, 16 m over the sea and water all round them: one placement,
 `life_gulls`, unsnapped, a hub turning slowly with six birds round it, their
 wings beating - every client turns them for itself (`spin`). A world with
 no open water near has none.
-In a calm world (escalation's bottom third) its grammar houses' chimneys
-and stacks smoke, most of them: particle emitters on the house's generator,
-over each chimney its rules draw at its placement's seed. The catalogue's
-houses with a hearth carry their smoke already, in every world.
+The chimneys and stacks of the grammar buildings that stand for themselves
+smoke, most of them - a ruin's do not: particle emitters on the building's
+generator, over each chimney its rules draw at its placement's seed. The
+Catalogue's houses with a hearth carry their smoke already, in every world.
 
 ## A name and a banner
 
@@ -1489,9 +1498,9 @@ owner's suggestion).
   refused, and editing the old copy brings it.
 - **Each copy snaps by itself** (`snap_to_terrain`, true by default): it
   stands on the ground under its own centre, raised by its y, so a row
-  follows a slope. Off, y is above the anchor. A seeded hamlet's house
-  (`seeded_hamlet`, see "Hamlets") alone stands on the highest ground
-  within its reach, as a settlement's building does.
+  follows a slope. Off, y is above the anchor. A seeded town's houses
+  (`seeded_houses_...`, see "What a seeded world is made of") alone stand on
+  the highest ground within their reach, as a landmark does.
 - **A variant is a grammar seed and grammar values** (`params`, the record's
   scaled ints: 40000 is 4). Every Shape node of the generator reads the
   values in place of its own `attr` or `const` of that name, so one grammar
@@ -2424,9 +2433,11 @@ built this way; its builder is `exports/eigen/b/city.py`.
   theme, prosperity and escalation its settlement has, a theme suited to
   its land - where 0 to 2 keep the character every world drew before
   themes followed the land, so a district saved then grows again as it
-  was. The editor's new networks take 3, an older one shows `Upgrade to
-  revision 3` on its road panel, and in a record it is
-  `"layout_revision": 3` - a plain number, not x10,000. Changing it
+  was. 4 (#2116) does the same with the character of the composed worlds,
+  and 3 keeps the one worlds had until 2026-12-27.
+  The editor's new networks take 4, an older one shows `Upgrade to
+  revision 4` on its road panel, and in a record it is
+  `"layout_revision": 4` - a plain number, not x10,000. Changing it
   re-traces the district and regrows its lots, as any layout edit does. A revision this build does not know reads as its
   latest. How the streets are drawn - junction decks, curbs - is not part
   of it: every client meshes the plan itself, so a meshing fix reaches

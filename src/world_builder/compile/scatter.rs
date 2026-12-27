@@ -690,10 +690,11 @@ fn convert_rule(r: &SovereignSplatRule) -> SplatRule {
 /// Return the dominant biome index (0=Grass, 1=Dirt, 2=Rock, 3=Snow) at the
 /// given world-space (height, slope) pair, using the terrain generator's
 /// splat rules. The splat rules expect *normalised* heights so we divide
-/// by `height_scale` first.
+/// by the height the bands are read over first.
 pub(crate) fn dominant_biome(cfg: &SovereignTerrainConfig, height_world: f32, slope: f32) -> u8 {
-    let height_norm = if cfg.height_scale.0.abs() > f32::EPSILON {
-        height_world / cfg.height_scale.0
+    let over = cfg.bands_over().0;
+    let height_norm = if over.abs() > f32::EPSILON {
+        height_world / over
     } else {
         0.0
     };
@@ -782,7 +783,8 @@ mod tests {
                 "seed {seed}: a landmark, a gate and the landing at least"
             );
             // The view is kept halfway down it, where the compile stands
-            // the landing and the landmark.
+            // the landing and the landmark: where the visitor looks at the
+            // landmark, and not down a street that passes it.
             let landing = super::super::water::landing_on(&record, &terrain)
                 .filter(|landing| landing.avoid_water);
             let landmark = record
@@ -805,7 +807,16 @@ mod tests {
                     }
                     _ => None,
                 });
-            if let (Some(landing), Some(landmark)) = (landing, landmark) {
+            let looks_at = |landing: &crate::pds::room::DefaultLanding, to: bevy::math::Vec3| {
+                let [x, z] = landing.pos.0;
+                let ahead =
+                    crate::pds::room::spawn_facing(landing.yaw_deg.0) * -bevy::math::Vec3::Z;
+                let way = bevy::math::Vec2::new(to.x - x, to.z - z).normalize();
+                way.dot(bevy::math::Vec2::new(ahead.x, ahead.z)) > 0.995
+            };
+            if let (Some(landing), Some(landmark)) = (landing, landmark)
+                && looks_at(&landing, landmark)
+            {
                 let [x, z] = landing.pos.0;
                 let (mx, mz) = ((x + landmark.x) * 0.5, (z + landmark.z) * 0.5);
                 assert!(
@@ -970,89 +981,90 @@ mod tests {
         assert!(!kept(3.1), "a building keeps its clearance and no more");
     }
 
-    /// #1798 on the worlds that show it: no copy of any scatter stands
-    /// within a seeded mast's or pad's ground and its craft's room, where
-    /// the compile stands it - seed 90's plain mast (a tree grew in its
-    /// lattice) and helipad, the steampunk airship docks of seeds 146, 182
-    /// and 249 and seed 9's space outpost landing pad, placed by the same
-    /// names. (Seed 84's dock is one the ground it draws does not take.)
+    /// #1798: no copy of any scatter stands within a mast's or a pad's
+    /// ground and its craft's room, where the compile stands it, in a world
+    /// saved with one: here each stood where a wood was.
     #[test]
     fn no_scatter_grows_in_a_crafts_room() {
-        // Each kind that stands: the plain mast and pad (3 m, 7 m), a
-        // theme's own dock and landing pad (8 m each).
-        let mut kinds = std::collections::BTreeSet::new();
-        for seed in [90u64, 146, 182, 249, 9] {
-            let record = crate::worlds::build_room(seed, &format!("did:render:{seed}"));
+        let (mut felled, mut stood) = (0, 0);
+        for seed in 0u64..6 {
+            let bare = crate::worlds::build_room_with_source(seed, "did:plc:crafts", None);
             let terrain = crate::terrain::FinishedHeightMap(
-                crate::terrain::rebuild_heightmap_for_record(&record),
+                crate::terrain::rebuild_heightmap_for_record(&bare),
                 None,
             );
+            let grown = |record: &crate::pds::RoomRecord| -> Vec<(f32, f32)> {
+                super::super::census::scatter_points(record, &terrain)
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .collect()
+            };
+            let before = grown(&bare);
+            let mut record = bare.clone();
+            for (name, clearance, at) in
+                [(MAST, 3.0, before[0]), (PAD, 7.0, before[before.len() / 2])]
+            {
+                let transform = crate::pds::TransformData {
+                    translation: crate::pds::Fp3([at.0, 0.0, at.1]),
+                    ..Default::default()
+                };
+                record
+                    .generators
+                    .insert(name.into(), crate::pds::Generator::default_cuboid());
+                record.placements.push(crate::pds::Placement::Absolute {
+                    generator_ref: name.into(),
+                    transform,
+                    snap_to_terrain: true,
+                    avoid_water: true,
+                    avoid_water_clearance: Fp(clearance),
+                    seed: None,
+                    params: Default::default(),
+                    size: Default::default(),
+                });
+            }
             let water = super::super::water::drawn_water(&record, Some(&terrain));
             let ground = super::super::pad::AnchorGround::new(&terrain, &water);
             let tracks =
                 crate::pds::find_terrain_config(&record).map_or(&[][..], |t| &t.paths.tracks);
-            let places: Vec<(String, bevy::math::Vec3, f32)> = record
-                .placements
-                .iter()
-                .filter_map(|placement| match placement {
-                    crate::pds::Placement::Absolute {
-                        generator_ref,
-                        transform,
-                        snap_to_terrain,
-                        avoid_water,
-                        avoid_water_clearance,
-                        ..
-                    } if generator_ref == MAST || generator_ref == PAD => {
-                        match super::super::pad::place_stands(
-                            &ground,
-                            generator_ref,
-                            transform,
-                            *snap_to_terrain,
-                            *avoid_water,
-                            avoid_water_clearance.0,
-                            tracks,
-                        ) {
-                            super::super::pad::PlaceStand::At(at) => Some((
-                                generator_ref.clone(),
-                                at,
-                                avoid_water_clearance.0
-                                    + craft_room(&record, generator_ref)
-                                        .expect("a seeded pad or mast")
-                                        .room,
-                            )),
-                            _ => None,
-                        }
-                    }
-                    _ => None,
-                })
-                .collect();
-            for points in super::super::census::scatter_points(&record, &terrain)
-                .into_iter()
-                .flatten()
-            {
-                for (x, z) in points {
-                    for (name, at, room) in &places {
-                        let off = (x - at.x).hypot(z - at.z);
-                        assert!(
-                            off >= room - 1e-3,
-                            "seed {seed}: a copy grows {off:.1} m from its {name}, inside its {room} m"
-                        );
-                    }
-                }
-            }
-            for (name, _, room) in &places {
-                kinds.insert(format!("{name} {room}"));
+            let after = grown(&record);
+            for placement in &record.placements[bare.placements.len()..] {
+                let crate::pds::Placement::Absolute {
+                    generator_ref,
+                    transform,
+                    avoid_water_clearance,
+                    ..
+                } = placement
+                else {
+                    unreachable!("stood just now");
+                };
+                let clear = avoid_water_clearance.0;
+                // Where a pad finds no level ground it does not stand.
+                let super::super::pad::PlaceStand::At(at) = super::super::pad::place_stands(
+                    &ground,
+                    generator_ref,
+                    transform,
+                    true,
+                    true,
+                    clear,
+                    tracks,
+                ) else {
+                    continue;
+                };
+                stood += 1;
+                let craft = craft_room(&record, generator_ref).expect("a craft's place");
+                let room = clear + craft.room;
+                let within = |points: &[(f32, f32)]| {
+                    let off = |&(x, z): &(f32, f32)| (x - at.x).hypot(z - at.z);
+                    points.iter().filter(|p| off(p) < room - 1e-3).count()
+                };
+                felled += within(&before);
+                assert_eq!(within(&after), 0, "seed {seed}: in {generator_ref}'s room");
             }
         }
-        assert_eq!(
-            kinds.into_iter().collect::<Vec<_>>(),
-            [
-                "craft_mast 17",
-                "craft_mast 22",
-                "craft_pad 13",
-                "craft_pad 14"
-            ],
-            "each kind of pad and mast stands somewhere"
+        assert!(
+            stood > 4 && felled > 6,
+            "the premise: {felled} copies grew where {stood} stand"
         );
     }
 
@@ -2197,27 +2209,32 @@ mod tests {
         );
     }
 
-    /// #1910 on the worlds that show it, scatter by scatter and copy by
-    /// copy: a seeded settlement's own dock or landing pad keeps its craft's
-    /// room clear where the compile stands it, and nothing else of its
-    /// world moves - on seeds that stand one: the airship docks of seeds 37,
-    /// 40, 104, 123 and 202 and the landing pads of seeds 10, 20, 67, 144 and
-    /// 197, those of them the seeder still gives one. Each world is laid
-    /// beside itself as it was until #1910 - the same record, those
-    /// buildings standing on a prim no craft's place stands on - and every
-    /// scatter of it places the copies it placed then, in their order, less
-    /// those that grew in such a room. Which buildings those are is the
-    /// seeder's word (`build_room_planned`), not this module's.
+    /// #1910 on worlds that show it, scatter by scatter and copy by copy: a
+    /// seeded settlement's own dock or landing pad keeps its craft's room
+    /// clear where the compile stands it, and nothing else of its world moves,
+    /// on towns of the two styles that build one, in a country where a lot
+    /// grows. Each world is laid beside itself as it was until #1910 - the
+    /// same record, those buildings standing on a prim no craft's place
+    /// stands on - and every scatter of it places the copies it placed then,
+    /// in their order, less those that grew in such a room. Which buildings
+    /// those are is the seeder's word (`build_room_of`), not this module's.
     #[test]
     fn a_settlements_own_crafts_room_takes_only_what_grew_in_it() {
         let mut rooms = std::collections::BTreeMap::<&'static str, usize>::new();
         let mut cleared = 0;
-        for seed in [37u64, 40, 104, 123, 202, 10, 20, 67, 144, 197] {
-            let (record, plan) = overlands_worlds::room::build::build_room_planned(
-                seed,
-                &format!("did:render:{seed}"),
-                crate::seeded::RegionSource::for_seed(seed).berlin_square(),
-            );
+        let towns = [
+            ("steampunk", [1u64, 2, 3, 4, 6]),
+            ("spaceoutpost", [2, 3, 4, 6, 7]),
+        ];
+        let towns = towns.map(|(theme, seeds)| seeds.map(|seed| (theme, seed)));
+        for (theme, seed) in towns.into_iter().flatten() {
+            let recipe = crate::seeded::recipe::Recipe::for_seed(seed)
+                .with(&format!(
+                    "land=valley,place=village,theme={theme},climate=lush"
+                ))
+                .expect("a recipe");
+            let (record, plan) =
+                overlands_worlds::room::build::build_room_of(recipe, &format!("did:render:{seed}"));
             let names = settlement_names(&plan);
             let terrain = crate::terrain::FinishedHeightMap(
                 crate::terrain::rebuild_heightmap_for_record(&record),

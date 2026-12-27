@@ -389,12 +389,14 @@ pub fn landing_on(
     }
     // The arrival camera over the ground as it is, for a seeded viewpoint
     // that looks at its landmark (#2075): one its owner turned, or set
-    // themselves, looks the way they gave it.
+    // themselves, looks the way they gave it. In a composed world it looks
+    // down a street or over a harbour as well (#2116).
     if heightmap.ground().is_none()
         && landing.avoid_water
         && let Some(pitch) = landing.pitch_deg
-        && seeded_landmark(record, &ground)
-            .is_some_and(|(placed, _)| looks_aside(&given, placed).is_some())
+        && (record.is_composed()
+            || seeded_landmark(record, &ground)
+                .is_some_and(|(placed, _)| looks_aside(&given, placed).is_some()))
     {
         let asked = pitch.0.to_radians();
         let lifted = crate::grounds::view::pitch_over_ground(

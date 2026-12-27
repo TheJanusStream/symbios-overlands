@@ -1,12 +1,15 @@
 //! Room-scope DID-seeded derivers.
 //!
 //! Each submodule owns one parameter group of the room - palette, the theme
-//! identity accent, terrain shape and the flat-region siting probe derived
-//! from it, biome textures, atmosphere, the signature hour and the climate
+//! identity accent, biome textures, atmosphere, the signature hour and the climate
 //! a world on its own terrain stands in ([`hour`], [`climate`]), tree / rock
-//! / ground-cover / particle scatters, the spawn-side settlement with its
-//! social gateway and owner monument at the viewpoint a visitor arrives at
-//! ([`viewpoint`], in one of the [`layout`]s), and the ambient-audio bed. They share the
+//! / ground-cover / particle scatters, and the ambient-audio bed. What a world
+//! is made of is composed: the [`land`], read by all that follows through the
+//! [`siting`] probe; the [`town`] on it, with its social gateway and owner
+//! monument at the viewpoint a visitor arrives at ([`viewpoint`], in one of the
+//! [`layout`]s); and round it a [`feature`], [`fields`], a jetty ([`crafts`])
+//! and [`woods`]. [`model`] and [`words`] show a world that is laid out and not
+//! built. They share the
 //! [`crate::seeded::SceneCharacter`] anchor so the derived values stay
 //! internally coherent - see the module-level docstring on
 //! [`super`] for the full data flow.
@@ -30,14 +33,14 @@ pub mod fields;
 pub mod gateway;
 pub mod grass;
 pub mod groundcover;
-pub mod hamlet;
 pub mod heard;
 pub mod hour;
 pub mod identity;
 pub mod lake;
+pub mod land;
 pub mod layout;
 pub mod life;
-pub mod lining;
+pub mod model;
 pub mod monument;
 pub mod palette;
 pub mod particles;
@@ -48,8 +51,10 @@ pub mod settlement;
 pub mod siting;
 pub mod terrain;
 pub mod textures;
+pub mod town;
 pub mod viewpoint;
 pub mod woods;
+pub mod words;
 
 pub use accent::{ThemeAccent, ThemeGrade, theme_grading, theme_luminosity};
 pub use atmosphere::{Atmosphere, WaterDynamics};
@@ -63,10 +68,8 @@ pub use palette::RoomPalette;
 pub use particles::{AmbientParticles, ParticleMood};
 pub use rocks::{RockScatter, RockScatters};
 pub use scatters::{TreeScatter, TreeScatters, TreeSpecies};
-pub use settlement::{
-    BUILD_SLOPE_LIMIT, Settlement, SettlementCluster, SettlementMember, SettlementPlan,
-};
-pub use siting::{BuildableRegion, TerrainProbe};
+pub use settlement::{SettlementCluster, SettlementMember, SettlementPlan};
+pub use siting::TerrainProbe;
 pub use terrain::{SplatRule, TerrainShape};
 pub use textures::{BiomeTextures, GroundTextureParams, RockTextureParams};
 pub use viewpoint::Viewpoint;

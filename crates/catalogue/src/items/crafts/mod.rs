@@ -16,6 +16,7 @@ pub mod helipad;
 pub mod jetty;
 pub mod mooring_mast;
 pub mod tyre_stack;
+pub mod waterside;
 pub mod windsock;
 
 use super::util::{ageing, tile, tiles_per_metre, tint};
