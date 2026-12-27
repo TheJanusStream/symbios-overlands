@@ -47,6 +47,7 @@ mod attract_backdrop;
 mod audio_config;
 mod audio_wire;
 mod avatar_record;
+mod beta_lints;
 mod biome_filter;
 mod fixed_point;
 mod freeze_rigid_body;

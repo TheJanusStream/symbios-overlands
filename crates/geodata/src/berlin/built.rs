@@ -55,7 +55,7 @@ impl Built {
         // in half metres.
         let [east, north] = [east, north].map(|way| way as f64 / sum as f64);
         let off = (east * east + north * north).sqrt();
-        (off > f64::from(reach) * 2.0 * ALL_ROUND).then(|| [east / off, north / off])
+        (off > f64::from(reach) * 2.0 * ALL_ROUND).then_some([east / off, north / off])
     }
 
     /// Every cell under the square reaching `reach` metres each way from

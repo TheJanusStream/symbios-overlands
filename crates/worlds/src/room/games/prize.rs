@@ -203,8 +203,8 @@ pub(super) fn home(field: &Field, table: &mut Table) -> Option<(Thing, Thing)> {
             field.home[1] + field.toward[1] * out,
         ]
     };
-    // Its steps not over the foot of the board.
-    let clear = |p: &[f32; 2]| table.off(*p) > 4.2;
+    // Its steps not over the foot of the board, nor at the visitor's.
+    let clear = |p: &[f32; 2]| table.off(*p) > 4.2 && apart(*p, field.arrival) > 7.0;
     let at = [20.0, 26.0, 14.0, 34.0]
         .into_iter()
         .map(ahead)
@@ -229,8 +229,11 @@ pub(super) fn home(field: &Field, table: &mut Table) -> Option<(Thing, Thing)> {
 /// A plate that starts the game over, `off` metres from `at`: it is there
 /// once the game is won.
 pub(super) fn again(field: &Field, table: &mut Table, at: [f32; 2], off: f32) -> Option<Thing> {
+    // Not at the feet of whoever arrives, where there is another place.
+    let apart_from_them = |p: [f32; 2]| apart(p, field.arrival) > 6.0;
     let spot = field
-        .room_by(at, 1.5, off, off + 12.0)
+        .room_where(at, 1.5, off, off + 12.0, apart_from_them)
+        .or_else(|| field.room_by(at, 1.5, off, off + 12.0))
         .or_else(|| field.street_by(at, 1.5, off, off + 24.0))?;
     let coats = table.coats;
     let mut plate = made::board("Once more?\nStep on the light.", [1.2, 0.5], &coats);

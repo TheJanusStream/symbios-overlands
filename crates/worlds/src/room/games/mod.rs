@@ -182,13 +182,25 @@ impl Field<'_> {
     /// Room for something `r` metres wide within `most` metres of `at`, the
     /// nearest to `best` metres off: open ground, about level.
     fn room_by(&self, at: [f32; 2], r: f32, best: f32, most: f32) -> Option<[f32; 2]> {
+        self.room_where(at, r, best, most, |_| true)
+    }
+
+    /// [`Self::room_by`], where `fits` holds.
+    fn room_where(
+        &self,
+        at: [f32; 2],
+        r: f32,
+        best: f32,
+        most: f32,
+        fits: impl Fn([f32; 2]) -> bool,
+    ) -> Option<[f32; 2]> {
         let mut found: Option<(f32, [f32; 2])> = None;
         for ring in 1..=(most / 2.0) as usize {
             let out = ring as f32 * 2.0;
             for &[dx, dz] in &RIM {
                 let p = [at[0] + dx * out, at[1] + dz * out];
                 let score = (out - best).abs();
-                if found.is_some_and(|(kept, _)| kept <= score) {
+                if found.is_some_and(|(kept, _)| kept <= score) || !fits(p) {
                     continue;
                 }
                 let ground = self.probe.footprint(p, r.max(1.5));

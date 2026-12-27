@@ -1056,10 +1056,16 @@ pub fn board(words: &str, size: [f32; 2], coats: &Coats) -> Generator {
 /// A lamp `high` metres over a board that must not be missed: to be hung on
 /// one.
 pub fn reading_lamp(high: f32, coats: &Coats) -> Generator {
+    // Behind the board, and behind the upper edge of one that leans back: a
+    // pole through it takes a letter out of the title.
+    let behind = match coats.bearer {
+        Bearer::Plate => 0.62,
+        _ => 0.22,
+    };
     let mut pole = drum(
         0.03,
         high,
-        [0.0, high / 2.0 + 0.25, 0.22],
+        [0.0, high / 2.0 + 0.25, behind],
         coats.painted([0.14, 0.14, 0.15]),
     );
     let warm = [1.0, 0.8, 0.52];
