@@ -26,6 +26,7 @@ mod window;
 
 pub use walk::{follow_new_world, land_new_world};
 pub use window::new_world_ui;
+pub(crate) use window::step_button;
 
 use crate::seeded::Blueprint;
 use crate::ui::rolling::Dice;

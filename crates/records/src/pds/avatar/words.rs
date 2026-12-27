@@ -117,7 +117,7 @@ fn short_name(craft: CraftType) -> &'static str {
     }
 }
 
-fn capital(word: &str) -> String {
+pub(super) fn capital(word: &str) -> String {
     let mut letters = word.chars();
     letters
         .next()
@@ -139,7 +139,7 @@ fn listed(words: &[String]) -> String {
 }
 
 /// An sRGB colour in one word or two.
-fn colour(rgb: [f32; 3]) -> &'static str {
+pub(super) fn colour(rgb: [f32; 3]) -> &'static str {
     let [r, g, b] = rgb;
     let (high, low) = (r.max(g).max(b), r.min(g).min(b));
     let spread = high - low;
@@ -166,6 +166,7 @@ fn colour(rgb: [f32; 3]) -> &'static str {
         h if !(0.30..5.6).contains(&h) => match (dark, pale) {
             (true, _) => "dark red",
             (_, true) => "pink",
+            _ if high > 0.7 && spread < 0.55 * high => "pink",
             _ => "red",
         },
         h if h < 1.15 => match (high, pale) {
@@ -179,8 +180,10 @@ fn colour(rgb: [f32; 3]) -> &'static str {
         h if h < 1.5 => {
             if dark {
                 "olive"
-            } else {
+            } else if h < 1.3 {
                 "yellow"
+            } else {
+                "green"
             }
         }
         h if h < 2.75 => {
@@ -208,7 +211,7 @@ fn colour(rgb: [f32; 3]) -> &'static str {
 
 /// What the pieces somebody wears make them: those told first in the sentence,
 /// or else all of them.
-fn kin_name(body: &EngineAvatarRecord) -> Option<&'static str> {
+pub(super) fn kin_name(body: &EngineAvatarRecord) -> Option<&'static str> {
     let pieces = &body.extras;
     kin_of(&pieces[..pieces.len().min(TOLD)]).or_else(|| kin_of(pieces))
 }
@@ -238,9 +241,9 @@ fn kin_of(pieces: &[Extra]) -> Option<&'static str> {
         (Some("goblin"), ..) if has("teeth").is_none() => "Goblin",
         (_, Some("devil"), _) => "Imp",
         _ => match (has("horns"), has("teeth"), has("tech"), has("skin")) {
-            (_, _, Some(_), _) => "Robot",
             (_, _, _, Some("stone" | "jade")) => "Statue",
             (_, _, _, Some("spirit")) => "Spirit",
+            (_, _, Some(_), _) => "Robot",
             (Some("dragon" | "ram"), ..) if has("scales").is_some() => "Dragon",
             (Some(_), ..) => "Imp",
             (_, Some("tusks" | "boar"), ..) => "Orc",
@@ -293,6 +296,12 @@ fn of_person(body: &EngineAvatarRecord) -> String {
 
 /// The garment that is seen first, with its colour: `blue jumper`.
 fn garment(body: &EngineAvatarRecord) -> String {
+    let (name, dye) = garment_seen(body);
+    format!("{} {name}", colour(dye))
+}
+
+/// The name of the garment that is seen first, and what it is dyed.
+pub(super) fn garment_seen(body: &EngineAvatarRecord) -> (&str, [f32; 3]) {
     let [top, over, ..] = body.outfit.slots();
     let worn = if over.style == symbios_avatar::dress::NONE || top.style == "dress" {
         top
@@ -307,7 +316,7 @@ fn garment(body: &EngineAvatarRecord) -> String {
         "suit" => "space suit",
         other => other,
     };
-    format!("{} {name}", colour(worn.colour))
+    (name, worn.colour)
 }
 
 /// What is seen on a person: what nobody is born with or else the hair, and
@@ -370,14 +379,8 @@ fn seen_on(body: &EngineAvatarRecord) -> String {
 
 fn hair(body: &EngineAvatarRecord) -> String {
     let scalp = &body.hair.scalp;
-    let shade = match colour(scalp.roots) {
-        "orange" => "ginger",
-        "cream" | "sand" | "yellow" => "fair",
-        "dark red" => "auburn",
-        "dark grey" => "dark",
-        "olive" => "brown",
-        other => other,
-    };
+    // By the names one chooses it by.
+    let shade = super::looks::hair_colour(scalp.roots).to_lowercase();
     match scalp.style {
         ScalpStyle::None => "a bald head".to_string(),
         ScalpStyle::Curly { .. } | ScalpStyle::Coily => format!("{shade} curls"),
@@ -409,7 +412,7 @@ fn of_beast(params: &QuadrupedParams) -> String {
 
 /// The colour a coat is seen as from the side, and its darker one: what the
 /// engine paints a flank with, its patches and grizzles in one.
-fn coat_colours(coat: &Coat) -> ([f32; 3], [f32; 3]) {
+pub(super) fn coat_colours(coat: &Coat) -> ([f32; 3], [f32; 3]) {
     let of = |channel| coat_colour(coat, channel);
     let mixed = |from: [f32; 3], to: [f32; 3], share: f32| {
         std::array::from_fn(|i| from[i] + (to[i] - from[i]) * share)
@@ -443,8 +446,12 @@ fn coat_colours(coat: &Coat) -> ([f32; 3], [f32; 3]) {
 }
 
 /// The name of a fur's colour: what is orange on a jumper is ginger on a cat.
-fn fur(rgb: [f32; 3]) -> &'static str {
+pub(super) fn fur(rgb: [f32; 3]) -> &'static str {
+    let high = rgb.into_iter().fold(0.0, f32::max);
+    let spread = high - rgb.into_iter().fold(1.0, f32::min);
     match colour(rgb) {
+        "blue" | "pale blue" if spread < 0.2 * high => "blue-grey",
+        "brown" if high > 0.45 && spread > 0.7 * high => "ginger",
         "orange" => "ginger",
         "yellow" | "mustard" => "golden",
         "sand" => "fawn",
@@ -494,7 +501,7 @@ fn of_coat(params: &QuadrupedParams) -> String {
 }
 
 /// The bird a head makes, told by the feathers the engine offers it.
-fn bird(params: &WingedParams) -> &'static str {
+pub(super) fn bird(params: &WingedParams) -> &'static str {
     match params.plumage_for_head() {
         kind if kind == Plumage::OWL => "Owl",
         kind if kind == Plumage::PARROT => "Parrot",
@@ -512,8 +519,11 @@ fn of_winged(params: &WingedParams) -> (String, String) {
         AvatarKind::Winged(kin).label()
     };
     let says = if kin.leading() == WingedFamily::Bird {
-        let (upper, under) = (colour(params.plumage.upper), colour(params.plumage.under));
-        if upper == under {
+        let of = &params.plumage;
+        let (head, upper, under) = (colour(of.head), colour(of.upper), colour(of.under));
+        if head != upper {
+            format!("{upper} feathers, {head} head")
+        } else if upper == under {
             format!("{upper} feathers")
         } else {
             format!("{upper} feathers, {under} underneath")
@@ -530,25 +540,37 @@ fn gait_in_words(body: &Archetype, gait: &GaitParams, drive: &LocomotionConfig) 
         LocomotionConfig::Humanoid(on_foot) => on_foot.walk_speed.0,
         _ => 0.0,
     };
-    let pace = match speed {
-        s if s < 4.5 => "slow",
-        s if s < 5.4 => "easy",
-        s if s < 7.0 => "brisk",
-        _ => "fast",
-    };
+    let pace = pace_on_foot(speed);
     let person = !matches!(body, Archetype::Quadruped(_) | Archetype::Winged(_));
     let verb = match body {
         Archetype::Winged(_) => "Walks and flies",
         Archetype::Quadruped(_) => "Runs",
         _ => "Walks",
     };
-    let bounce = match gait.step_bounce_amplitude.0 {
-        _ if !person => "",
-        b if b < 0.022 => ", smooth",
-        b if b < 0.038 => ", a little springy",
-        _ => ", springy",
-    };
-    format!("{verb}: {pace}{bounce}")
+    let bounce = gait.step_bounce_amplitude.0;
+    match person {
+        true => format!("{verb}: {pace}, {}", spring(bounce)),
+        false => format!("{verb}: {pace}"),
+    }
+}
+
+/// How fast somebody walks at `speed` (m/s).
+pub(super) fn pace_on_foot(speed: f32) -> &'static str {
+    match speed {
+        s if s < 4.5 => "slow",
+        s if s < 5.4 => "easy",
+        s if s < 7.0 => "brisk",
+        _ => "fast",
+    }
+}
+
+/// How somebody's step looks that lifts them by `bounce` (m).
+pub(super) fn spring(bounce: f32) -> &'static str {
+    match bounce {
+        b if b < 0.022 => "smooth",
+        b if b < 0.038 => "a little springy",
+        _ => "springy",
+    }
 }
 
 fn drive_in_words(craft: CraftType, drive: &LocomotionConfig) -> String {

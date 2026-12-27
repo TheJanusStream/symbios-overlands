@@ -88,6 +88,7 @@ pub mod editor_gizmo;
 // What is built is checked at a desk: by tests and by the drawing tool.
 #[cfg(test)]
 mod craft_tests;
+pub mod figure_studio;
 /// What tests in more than one place share.
 #[cfg(any(test, feature = "test-kit"))]
 pub mod for_tests;
@@ -479,6 +480,7 @@ pub fn build_client_app(app: &mut App, boot: boot_params::BootParams, shell: Cli
         .add_plugins(network::NetworkPlugin)
         .add_plugins(avatar::AvatarPlugin)
         .add_plugins(item_preview::ItemPreviewPlugin)
+        .add_plugins(figure_studio::FigureStudioPlugin)
         .add_plugins(ui::shelf_pictures::ShelfPicturesPlugin)
         .add_plugins(social::SocialPlugin)
         .add_plugins(ui::logout::LogoutPlugin)
@@ -522,6 +524,7 @@ pub fn build_client_app(app: &mut App, boot: boot_params::BootParams, shell: Cli
         .init_resource::<world_builder::grammar_diag::GrammarDiagnostics>()
         .init_resource::<ui::catalogue::CatalogueBrowser>()
         .init_resource::<ui::new_world::NewWorld>()
+        .init_resource::<ui::new_avatar::NewAvatar>()
         .init_resource::<ui::inventory::InventoryBrowser>()
         .init_resource::<ui::inventory::PendingGeneratorDrop>()
         .init_resource::<state::PendingOutgoingOffers>()
@@ -896,8 +899,14 @@ pub fn build_client_app(app: &mut App, boot: boot_params::BootParams, shell: Cli
                 ui::inventory::inventory_ui
                     .run_if(ui::toolbar::panel_allowed(ui::layout::UiWindow::Inventory)),
                 ui::catalogue::catalogue_ui,
-                ui::new_world::new_world_ui
-                    .run_if(ui::toolbar::panel_allowed(ui::layout::UiWindow::NewWorld)),
+                // Two in one: a tuple of systems holds twenty.
+                (
+                    ui::new_world::new_world_ui
+                        .run_if(ui::toolbar::panel_allowed(ui::layout::UiWindow::NewWorld)),
+                    ui::new_avatar::new_avatar_ui
+                        .run_if(ui::toolbar::panel_allowed(ui::layout::UiWindow::NewAvatar)),
+                )
+                    .chain(),
                 ui::settings::settings_ui,
                 ui::toolbar::controls_hint_ui,
                 // Travel visibility (#842): the in-flight overlay and the
@@ -1139,6 +1148,11 @@ pub fn build_client_app(app: &mut App, boot: boot_params::BootParams, shell: Cli
                 (
                     ui::new_world::follow_new_world,
                     ui::new_world::land_new_world,
+                )
+                    .chain(),
+                (
+                    ui::new_avatar::follow_new_avatar,
+                    ui::new_avatar::wear_new_avatar,
                 )
                     .chain(),
                 ui::inventory::poll_gift_world_tasks,

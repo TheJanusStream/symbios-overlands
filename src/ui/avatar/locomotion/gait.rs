@@ -29,9 +29,8 @@ use crate::player::gait::GaitMode;
 
 /// Draw the "Idle motion" collapsing section. `fallback_seed` feeds both
 /// the slider baseline for a record without an explicit `gait` section
-/// and the ⟲ re-derive button - it is the master seed from the editor's
-/// seed row (falling back to the DID seed), so re-deriving idle motion
-/// agrees with what a whole-avatar re-roll of the same seed would set.
+/// and the ⟲ re-derive button - it is the owner's own seed, so re-deriving
+/// idle motion gives what the avatar their account draws has.
 pub(super) fn draw_gait_section(
     ui: &mut egui::Ui,
     locomotion: &LocomotionConfig,
@@ -66,7 +65,7 @@ pub(super) fn draw_gait_section(
             // different questions: this shows what is on screen right now,
             // and a record with no gait section is rendered by every peer
             // through `GaitParams::for_seed` because a peer cannot know the
-            // craft. The button says "make this what a re-roll would
+            // craft. The button says "make this what a roll would
             // write", which is the craft-aware derivation.
             let mut p = gait
                 .clone()
@@ -159,7 +158,7 @@ pub(super) fn draw_gait_section(
                 .clicked()
             {
                 // The CRAFT-AWARE derivation since #1381, which is what a
-                // re-roll of this seed writes. `GaitParams::for_seed` is
+                // roll of this seed writes. `GaitParams::for_seed` is
                 // craft-blind and would hand a wagon a buzz she does not
                 // have, making the hover text above false - see
                 // `vehicles::seeded_gait`.

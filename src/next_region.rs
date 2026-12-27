@@ -543,7 +543,8 @@ impl Held {
                     let making = bevy::tasks::AsyncComputeTaskPool::get().spawn(async move {
                         // Nobody ever waits for it: a journey that comes
                         // before it is done makes its own.
-                        let mut pace = Pace::gently(&Hurry::default());
+                        let mut pace =
+                            Pace::gently(&Hurry::default()).with(crate::offload::offload);
                         let mut record = build_room_for_did_in_steps(&did, &mut pace).await;
                         pace.rest().await;
                         record.sanitize();

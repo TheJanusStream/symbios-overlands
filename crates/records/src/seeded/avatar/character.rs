@@ -271,21 +271,21 @@ impl From<u64> for AvatarSeed {
     }
 }
 
-/// Transient per-axis locks for the Avatar editor's pinned re-roll
-/// (#1005), and the reason the whole
-/// feature is a seed *hunt*: unlike the room pipeline (which threads one
+/// The axes a seed is asked to roll: what the Catalogue's avatars are
+/// written in (#1005). It is a seed *hunt*: unlike the room pipeline (which threads one
 /// `SceneCharacter` through every deriver), the avatar derivers each
 /// re-derive from the raw seed deep inside the family builders, so
 /// overriding an anchor field centrally could desynchronise them. Hunting
 /// a seed that *naturally* rolls the pinned axes leaves every deriver
-/// untouched and mutually consistent. Pins are editor UI state only;
-/// nothing is stored in the record.
+/// untouched and mutually consistent. Nothing of it is stored in a
+/// record. Somebody who chooses their avatar line by line has a recipe
+/// ([`AvatarRecipe`](super::recipe::AvatarRecipe)), which needs no hunt.
 ///
 /// # Four independent axes, and one that is not (#1380)
 ///
 /// `chassis`, `style`, `ornateness` and `wear` are drawn from decorrelated
 /// sub-streams, so *every* combination of them occurs somewhere in the seed
-/// space: any pin set the editor can build is reachable, and the hunt's
+/// space: any set of them is reachable, and the hunt's
 /// `PIN_HUNT_CAP` is the safety net its own doc calls practically
 /// unreachable.
 ///
@@ -293,15 +293,12 @@ impl From<u64> for AvatarSeed {
 /// are no craft types under Humanoid) and on the style by weight: a type
 /// that is neither its family's floor nor at home on a theme scores zero
 /// there and can never be rolled. 310 of the 528 (type, style) pairs are
-/// unreachable, so a naive combo would offer mostly pin sets no seed
-/// satisfies - and each one would walk the *whole* two-million-trial
-/// cap before failing, 0.38 s native and several times that on wasm, on the
-/// UI thread. Three things keep the cap a safety net rather than a code
-/// path: [`Self::craft_gate`] and [`Self::style_gate`] stop the UI offering
-/// an unreachable pair, [`Self::lock_craft`] and [`Self::set_chassis`] hold
-/// the chassis coupling so the families can never disagree, and
-/// [`Self::is_reachable`] answers `None` without a single trial if one is
-/// somehow built anyway.
+/// unreachable, and a hunt for one would walk the *whole* two-million-trial
+/// cap before failing, 0.38 s native and several times that on wasm. Two
+/// things keep the cap a safety net rather than a code path:
+/// [`Self::lock_craft`] and [`Self::set_chassis`] hold the chassis coupling
+/// so the families can never disagree, and [`Self::is_reachable`] answers
+/// `None` without a single trial for a pair no seed rolls.
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub struct AvatarPins {
     pub chassis: Option<ChassisFamily>,
@@ -357,10 +354,9 @@ impl AvatarPins {
     ///
     /// Always true for the four independent axes; false only for a craft
     /// pinned against a chassis of another family, or against a style whose
-    /// draw gives it zero weight. The UI cannot build either (see the type
-    /// doc), and this is the second line: without it an unreachable set
-    /// spends the whole `PIN_HUNT_CAP` on the UI thread to learn what the
-    /// affinity table answers in constant time.
+    /// draw gives it zero weight. Without it an unreachable set spends the
+    /// whole `PIN_HUNT_CAP` to learn what the affinity table answers in
+    /// constant time.
     pub fn is_reachable(&self) -> bool {
         let Some(craft) = self.craft else {
             return true;
@@ -382,42 +378,10 @@ impl AvatarPins {
         find_matching_seed(start, |s| self.accepts(s))
     }
 
-    /// Why the craft combo must refuse `craft` under these pins, or `None`
-    /// when it is reachable. With the style unpinned nothing is refused.
-    ///
-    /// The reason is a **clause**, not a sentence: the row paints
-    /// `"{label} - {why}"` ("Longship - never rolls on Cyberpunk"). It is
-    /// painted rather than hovered because neither `on_hover_text` nor
-    /// `on_disabled_hover_text` fires inside an open `ComboBox`'s rows
-    /// (#1337), and a disabled option that cannot say why reads as a bug.
-    pub fn craft_gate(&self, craft: CraftType) -> Option<String> {
-        if let Some(chassis) = self.chassis
-            && craft.family() != chassis
-        {
-            return Some(format!("not carried by the {} chassis", chassis.label()));
-        }
-        let style = self.style?;
-        (craft.weight(style) == 0).then(|| format!("never rolls on {}", style.label()))
-    }
-
-    /// Why the style combo must refuse `style` under these pins, or `None`
-    /// when it can reach the pinned craft - the mirror of
-    /// [`Self::craft_gate`], painted the same way ("Cyberpunk - no
-    /// Longship"). With the craft unpinned nothing is refused.
-    pub fn style_gate(&self, style: ThemeArchetype) -> Option<String> {
-        let craft = self.craft?;
-        (craft.weight(style) == 0).then(|| format!("no {}", craft.label()))
-    }
-
     /// Pin (or clear) the craft type, holding the chassis coupling.
     ///
     /// Locking a craft locks the chassis to its family: a pinned longship
-    /// implies a Boat, and a chassis row reading "unlocked" while it could
-    /// never change would be a lie.
-    ///
-    /// A no-op when nothing changes. The combo redraws every frame, and a
-    /// re-write of the same value would re-key `PinHuntCache` and re-run
-    /// the whole hunt on each one.
+    /// implies a Boat.
     pub fn lock_craft(&mut self, craft: Option<CraftType>) {
         if self.craft == craft {
             return;
@@ -431,8 +395,7 @@ impl AvatarPins {
     /// Pin (or clear) the chassis family. **Any** change clears the craft
     /// pin - the brief's rule, and the only consistent one: one family's
     /// types mean nothing under another, and the three rigged families have
-    /// none at all. A no-op when unchanged, for the reason in
-    /// [`Self::lock_craft`].
+    /// none at all. A no-op when unchanged.
     pub fn set_chassis(&mut self, chassis: Option<ChassisFamily>) {
         if self.chassis == chassis {
             return;
@@ -698,16 +661,15 @@ mod tests {
             assert!(
                 trials < 200_000,
                 "{pins:?} now walks {trials} trials; the worst were 52 571 at b1b4648, \
-                 78 156 on four legs and 92 640 with wings, and PIN_HUNT_CAP is 2 000 000 \
-                 on the UI thread"
+                 78 156 on four legs and 92 640 with wings, and PIN_HUNT_CAP is 2 000 000"
             );
         }
     }
 
     // --- The craft pin: the one dependent axis (#1380) ----------------
 
-    /// Every (type, style) pair, both families - the census the gates are
-    /// measured against.
+    /// Every (type, style) pair, both families - the census [`AvatarPins::is_reachable`]
+    /// is measured against.
     fn every_pair() -> impl Iterator<Item = (CraftType, ThemeArchetype)> {
         CraftType::BOATS
             .into_iter()
@@ -718,39 +680,25 @@ mod tests {
             .flat_map(|c| ThemeArchetype::ALL.into_iter().map(move |t| (c, t)))
     }
 
+    /// How many pairs no seed rolls, and that such a set is answered without a
+    /// hunt.
     #[test]
-    fn the_craft_gate_refuses_exactly_the_zero_weight_pairs() {
-        // Exact in both directions, and both gates read the SAME table, so
-        // the two counts must agree: a type the craft combo refuses on a
-        // style is a style the style combo refuses under that type.
+    fn a_pair_no_seed_rolls_is_known_for_one() {
         let (mut refused, mut enabled) = (0, 0);
         for (craft, style) in every_pair() {
             let pins = AvatarPins {
                 style: Some(style),
+                craft: Some(craft),
                 ..Default::default()
             };
             let zero = craft.weight(style) == 0;
             assert_eq!(
-                pins.craft_gate(craft).is_some(),
-                zero,
-                "craft_gate disagrees with weight() on {} / {}",
+                pins.is_reachable(),
+                !zero,
+                "{} / {}",
                 craft.label(),
                 style.label()
             );
-
-            let mirrored = AvatarPins {
-                craft: Some(craft),
-                chassis: Some(craft.family()),
-                ..Default::default()
-            };
-            assert_eq!(
-                mirrored.style_gate(style).is_some(),
-                zero,
-                "style_gate disagrees with craft_gate on {} / {}",
-                craft.label(),
-                style.label()
-            );
-
             if zero {
                 refused += 1;
             } else {
@@ -783,36 +731,6 @@ mod tests {
             (429, 243),
             "the (type, style) census moved"
         );
-    }
-
-    #[test]
-    fn neither_gate_refuses_anything_while_the_other_axis_is_free() {
-        // A gate that fired on an unpinned partner would grey out options
-        // for no reason an owner could see or undo.
-        for (craft, style) in every_pair() {
-            let no_style = AvatarPins {
-                chassis: Some(craft.family()),
-                ..Default::default()
-            };
-            assert_eq!(no_style.craft_gate(craft), None);
-            assert_eq!(AvatarPins::default().style_gate(style), None);
-        }
-    }
-
-    #[test]
-    fn the_craft_gate_refuses_the_other_familys_types() {
-        // The combo only ever lists one family, but the gate is the thing
-        // the reachability guarantee rests on, so it answers for the pair
-        // the UI cannot build as well.
-        let boat = AvatarPins {
-            chassis: Some(ChassisFamily::Boat),
-            ..Default::default()
-        };
-        assert!(
-            boat.craft_gate(CraftType::Skiff(SkiffType::Rover))
-                .is_some()
-        );
-        assert_eq!(boat.craft_gate(CraftType::Boat(BoatType::Sloop)), None);
     }
 
     #[test]
@@ -931,7 +849,6 @@ mod tests {
             if !pins.is_reachable() {
                 continue;
             }
-            assert_eq!(pins.craft_gate(craft), None, "gated but reachable");
             let s = pins.find_seed(0).unwrap_or_else(|| {
                 panic!(
                     "{} on {} is offered and unreachable",

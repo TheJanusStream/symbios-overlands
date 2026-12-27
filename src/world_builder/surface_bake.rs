@@ -49,6 +49,13 @@ impl PendingSurfaceBakes {
         self.jobs.is_empty()
     }
 
+    /// Whether `material` still waits for its bake.
+    pub(crate) fn is_awaited_by(&self, material: AssetId<WeatheredMaterial>) -> bool {
+        self.jobs
+            .values()
+            .any(|bake| bake.targets.iter().any(|target| target.id() == material))
+    }
+
     /// How many bakes nobody waits for are under way (#2100).
     pub(crate) fn unasked(&self) -> usize {
         self.jobs.values().filter(|b| b.targets.is_empty()).count()

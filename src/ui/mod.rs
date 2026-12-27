@@ -81,6 +81,9 @@
 //!   decimal comma most of Europe and Latin America types.
 //! * [`affordances`]  - shared affordance idioms (#859): one add wording,
 //!   one danger idiom, one checkmark, one status dot.
+//! * [`new_avatar`]   - the window for new avatars (#2121): eight figures at a
+//!   time, what each is made of as lines to choose, roll or lock, and any of
+//!   them tried on.
 //! * [`new_world`]    - the window for new worlds (#2119): six candidates at
 //!   a time, what each is made of as lines to choose, roll or lock, and a
 //!   walk through any of them. `rolling` holds the pieces of it that are not
@@ -122,6 +125,7 @@ pub mod login;
 pub mod logout;
 pub mod modes;
 pub mod nametag;
+pub mod new_avatar;
 pub mod new_world;
 pub mod num;
 pub mod openings;

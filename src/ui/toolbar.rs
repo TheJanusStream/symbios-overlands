@@ -59,6 +59,9 @@ pub struct UiPanels {
     /// and never by itself, so it is not kept with the others.
     #[serde(skip)]
     pub new_world: bool,
+    /// The window for new avatars (#2121), from the Avatar editor likewise.
+    #[serde(skip)]
+    pub new_avatar: bool,
 }
 
 /// Why `panel` will not open, or `None` when it may (#1968): the one policy
@@ -98,6 +101,9 @@ pub(crate) fn panel_refusal(
         }
         UiWindow::NewWorld => {
             Some("A guest has no world to fill with a new one - sign in to look for yours.")
+        }
+        UiWindow::NewAvatar => {
+            Some("A guest keeps the body of this visit - sign in to look for one of your own.")
         }
         UiWindow::Catalogue
         | UiWindow::Diagnostics
@@ -3370,6 +3376,7 @@ mod tests {
             UiWindow::Inventory,
             UiWindow::WorldEditor,
             UiWindow::NewWorld,
+            UiWindow::NewAvatar,
         ];
         let mut reasons = Vec::new();
         for panel in all {
@@ -3443,7 +3450,7 @@ mod tests {
     /// Every [`UiWindow`](crate::ui::layout::UiWindow). The match in
     /// [`window_system`] is exhaustive, so a window added to the enum does
     /// not compile until it is placed there - and this list sits beside it.
-    const EVERY_WINDOW: [crate::ui::layout::UiWindow; 11] = {
+    const EVERY_WINDOW: [crate::ui::layout::UiWindow; 12] = {
         use crate::ui::layout::UiWindow::*;
         [
             Chat,
@@ -3457,6 +3464,7 @@ mod tests {
             Controls,
             Settings,
             NewWorld,
+            NewAvatar,
         ]
     };
 
@@ -3478,6 +3486,7 @@ mod tests {
             UiWindow::Controls => Some("ui::toolbar::controls_hint_ui"),
             UiWindow::Settings => Some("ui::settings::settings_ui"),
             UiWindow::NewWorld => Some("ui::new_world::new_world_ui"),
+            UiWindow::NewAvatar => Some("ui::new_avatar::new_avatar_ui"),
         }
     }
 

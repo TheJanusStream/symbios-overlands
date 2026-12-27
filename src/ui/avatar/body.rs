@@ -12,8 +12,8 @@
 //!   - a **generator body**: one affordance - wear a rigged body. Wearing
 //!     mints a fresh wardrobe rkey and resolves the DID-seeded engine
 //!     default locally; nothing touches the PDS until Save publishes the
-//!     bundle. The classic chassis stays reachable through the footer's
-//!     Reset and the re-roll section, both of which build generator bodies.
+//!     bundle. A craft stays reachable through the window for new avatars
+//!     (#2121) and, for whose account draws one, the footer's Reset.
 //!   - a **rigged body, unresolved** (offline fetch, deleted reference):
 //!     say so, and offer a fresh body.
 //!   - a **rigged body, resolved**: the engine sections, the derived
@@ -497,16 +497,15 @@ fn draw_body_sections(
 
             // #1256 f107: the engine's `identity` section carries its own
             // `seed` DragValue with ◀/▶ arrows and its own `locked`
-            // category row - stature/build/frame/… - while the window
-            // hosting it has a "Whole-avatar seed" block eight rows above
-            // with Chassis/Style/Ornateness/Wear locks. Same word, same
-            // window, two scopes, and one of them replaces the entire
-            // record. The host cannot rename an upstream widget, but it can
-            // say which seed this is before drawing it.
+            // category row - stature/build/frame/… - while the window for
+            // new avatars (#2121), opened from the row above it, has locks
+            // and dice of its own that replace the entire record. The host
+            // cannot rename an upstream widget, but it can say which seed
+            // this is before drawing it.
             ui.label(egui::RichText::new("Body seed - sculpting only").strong());
             ui.small(
-                "Rolls this body's proportions and colouring. The whole-avatar seed above \
-                 replaces the entire avatar, including which kind of body it is.",
+                "Rolls this body's proportions and colouring. For another avatar altogether, \
+                 open New avatar... above.",
             );
             let was = body_kind(engine);
             let (rebuilt, noted) = identity_keeping_typed_name(ui, engine, &avatar);

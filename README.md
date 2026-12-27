@@ -22,11 +22,11 @@ land, its houses and its beasts are all recipes.
 - **Yours.** The moment you sign in, you have a world, and it is unlike anyone
   else's: its own landscape, weather, settlement and soundtrack, grown from
   your identity. Then you change it with ordinary tools: roll new worlds and
-  lock what you like about them, drag buildings and trees in from a catalogue of
-  hundreds, click a thing to move, turn, resize or copy it, undo what you
-  regret, and sculpt an avatar that is yours across apps. All of it lives in your own
-  account, on whichever server hosts that account, not on a game server this
-  project runs. It goes where your account goes.
+  new avatars and lock what you like about them, drag buildings and trees in
+  from a catalogue of hundreds, click a thing to move, turn, resize or copy
+  it, undo what you regret, and sculpt an avatar that is yours across apps.
+  All of it lives in your own account, on whichever server hosts that account,
+  not on a game server this project runs. It goes where your account goes.
 - **A doorway from your friends'.** Every world grows a gateway. Step into it
   and it shows you the owner's friends' worlds; walk out into one of them.
   There is no server to join and no loading screen between worlds.
@@ -52,6 +52,12 @@ from L-systems, a wood drowned in a lake, spires that glow above the trees.
 *Every world starts from a roll, and the roll is yours to steer. Look at six
 at a time, change any line of one, lock what you like and roll the rest, and
 walk through it before you decide.*
+
+![The window for new avatars: nine figures with their names - oneself, a light plane, a zeppelin, a helicopter, a songbird, a sloop, a biplane, a wagon, somebody with a butterfly's wings - the picked one larger at the right, and at the left the lines it is made of, each with a drop-down, a die and a lock](docs/media/editor-new-avatar.png)
+
+*You too can be anything. Look at nine at a time, choose the hair, the coat
+or the paint by name, lock what you like and roll the rest, and try one on
+before you decide.*
 
 ![A thatched lean-to with its transform gizmo and the World Editor's Placements list: the pointer drags a gizmo arrow and the whole lean-to slides across the clearing, then clicks Undo and the lean-to is back](docs/media/editor-move.gif)
 

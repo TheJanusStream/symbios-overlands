@@ -26,37 +26,6 @@ pub mod sink;
 pub mod source;
 mod suited;
 
-/// A set of per-axis re-roll locks that can hunt for a seed satisfying them
-/// (#1005).
-///
-/// The one pin set, [`AvatarPins`], is editor UI state that never reaches a
-/// record. Naming the question lets the editor-side cache and seed row be
-/// written against it; the direction matters, so the trait lives here with
-/// its implementor rather than in `ui`.
-pub trait SeedPins: Copy + PartialEq {
-    /// The first seed at or after `start` whose seeded derivation satisfies
-    /// every pinned axis, or `None` if there is none. With nothing pinned
-    /// this is `start` itself, so the un-pinned path stays bit-identical to
-    /// the pre-#1005 re-roll.
-    ///
-    /// Derivation rather than *character*: [`AvatarPins`]'s craft axis is a
-    /// second draw off the anchor rather than a field on it, so its
-    /// predicate takes the seed (#1380).
-    ///
-    /// `None` has two causes, and an implementation may have either. The
-    /// hunt walked its whole cap without a match - vanishingly unlikely for
-    /// a pin set that is reachable at all - or the set cannot be satisfied
-    /// by construction and was answered without a single trial, which is
-    /// what [`AvatarPins::is_reachable`] does for the one dependent axis.
-    fn find_seed(&self, start: u64) -> Option<u64>;
-}
-
-impl SeedPins for AvatarPins {
-    fn find_seed(&self, start: u64) -> Option<u64> {
-        AvatarPins::find_seed(self, start)
-    }
-}
-
 pub use avatar::{
     AirplaneBlueprint, AirplaneType, AirshipBlueprint, AirshipType, ArmouredVariant, AvatarBody,
     AvatarCharacter, AvatarFx, AvatarGait, AvatarHolds, AvatarKind, AvatarLine, AvatarPalette,

@@ -24,6 +24,10 @@ pub(crate) struct Choice {
     /// What else would change, or why it cannot be had.
     pub note: Option<String>,
     pub blocked: bool,
+    /// A word over it, where a new group of choices begins.
+    pub heading: Option<String>,
+    /// It is what the line has, though the line says it in other words.
+    pub is_it: bool,
 }
 
 impl Choice {
@@ -33,6 +37,8 @@ impl Choice {
             label: label.into(),
             note: None,
             blocked: false,
+            heading: None,
+            is_it: false,
         }
     }
 }
@@ -106,18 +112,28 @@ pub(crate) fn line(
         ui.spacing_mut().item_spacing.x = 4.0;
         name(ui, line.name).on_hover_text(line.about);
         let wide = ui.available_width() - 2.0 * (BUTTON + 4.0);
+        // A long list is read faster than it is scrolled.
+        let list_height = (ui.ctx().content_rect().height() * 0.55).clamp(240.0, 620.0);
         match choices {
             Some(choices) => {
                 let combo = |ui: &mut egui::Ui| {
                     egui::ComboBox::from_id_salt((line.name, "choice"))
                         .width(wide)
                         .truncate()
-                        .height(360.0)
+                        .height(list_height)
                         .selected_text(line.value)
                         .show_ui(ui, |ui| {
                             ui.set_min_width(wide.max(230.0));
                             for (at, choice) in choices().iter().enumerate() {
-                                if choice_row(ui, choice, choice.label == line.value) {
+                                if let Some(heading) = &choice.heading {
+                                    let weak = theme::current(ui.ctx()).text_weak;
+                                    if at > 0 {
+                                        ui.add_space(4.0);
+                                    }
+                                    ui.label(egui::RichText::new(heading).small().color(weak));
+                                }
+                                let is_it = choice.is_it || choice.label == line.value;
+                                if choice_row(ui, choice, is_it) {
                                     act = Some(LineAct::Choose(at));
                                     ui.close();
                                 }

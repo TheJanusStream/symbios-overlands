@@ -200,6 +200,7 @@ fn set_panel(world: &mut World, window: UiWindow, open: bool) {
         UiWindow::Diagnostics => panels.diagnostics,
         UiWindow::Settings => panels.settings,
         UiWindow::NewWorld => panels.new_world,
+        UiWindow::NewAvatar => panels.new_avatar,
         UiWindow::Controls => panels.controls,
         UiWindow::AudioEditor => open,
     };
@@ -217,6 +218,7 @@ fn set_panel(world: &mut World, window: UiWindow, open: bool) {
         UiWindow::Diagnostics => &mut panels.diagnostics,
         UiWindow::Settings => &mut panels.settings,
         UiWindow::NewWorld => &mut panels.new_world,
+        UiWindow::NewAvatar => &mut panels.new_avatar,
         UiWindow::Controls => &mut panels.controls,
         UiWindow::AudioEditor => return,
     };
@@ -329,6 +331,7 @@ fn can_open(world: &World) -> Vec<&'static str> {
                 UiWindow::Catalogue => panels.catalogue,
                 UiWindow::WorldEditor => panels.world_editor || !own,
                 UiWindow::NewWorld => panels.new_world || !own,
+                UiWindow::NewAvatar => panels.new_avatar,
                 UiWindow::Settings => panels.settings,
                 UiWindow::Controls => panels.controls,
                 _ => true,
@@ -355,6 +358,7 @@ pub(super) fn describe(world: &World) -> Value {
                 (panels.diagnostics, UiWindow::Diagnostics),
                 (panels.settings, UiWindow::Settings),
                 (panels.new_world, UiWindow::NewWorld),
+                (panels.new_avatar, UiWindow::NewAvatar),
                 (panels.controls, UiWindow::Controls),
             ]
             .into_iter()

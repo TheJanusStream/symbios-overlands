@@ -174,8 +174,8 @@ pub enum Command {
     /// Read or write the agent's world record as JSON, as the World
     /// Editor's Raw JSON tab does.
     Room(RecordJsonArgs),
-    /// Read or write the agent's avatar as JSON.
-    Avatar(RecordJsonArgs),
+    /// Read or write the agent's avatar as JSON, or roll a new one.
+    Avatar(AvatarArgs),
     /// Undo the last edit to the world - or to the avatar.
     Undo(RecordArg),
     /// Redo the last edit undone.
@@ -417,6 +417,57 @@ pub struct LoadArgs {
     /// the account first - and print how it went.
     #[arg(long)]
     pub wait: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct AvatarArgs {
+    #[command(subcommand)]
+    pub action: AvatarAction,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum AvatarAction {
+    /// Print the avatar as JSON - or the part at a JSON pointer.
+    Get(JsonGetArgs),
+    /// Replace the part at a JSON pointer with a JSON value. Numbers are
+    /// written the way the record stores them: whole numbers, a decimal
+    /// scaled by 10 000 (1.5 is 15000).
+    Set(JsonSetArgs),
+    /// Roll nine new avatars and say what each is, with the recipe that
+    /// makes it. Changes nothing.
+    Roll(AvatarRollArgs),
+    /// Wear the avatar of a recipe: at once, one step of `undo avatar`,
+    /// unsaved until `save avatar`. In any world.
+    Use(AvatarUseArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct AvatarRollArgs {
+    #[command(flatten)]
+    pub account: AccountArg,
+    /// The recipe to go out from, instead of the avatar the agent wears: a
+    /// `recipe` an earlier roll gave.
+    #[arg(long)]
+    pub like: Option<String>,
+    /// What stays: `kind`, or `family` for any of its family, `style`; of a
+    /// person `frame`, `age`, `build`, `face`, `skin`, `hair`, `clothes`,
+    /// `extras`, `walk`; of a craft `shape`, `colours`, `finish`; or a slider
+    /// by its far end, `ornate`, `worn`, `strange`, `cartoon`. A wrong word is
+    /// answered with those that go.
+    #[arg(long, value_delimiter = ',')]
+    pub keep: Vec<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct AvatarUseArgs {
+    #[command(flatten)]
+    pub account: AccountArg,
+    /// The recipe, as `avatar roll` gives it, or a number as its seed.
+    pub recipe: String,
+    /// Leave what the agent wears or holds, or the parts it put on its craft,
+    /// behind instead of taking them along.
+    #[arg(long)]
+    pub leave_mine: bool,
 }
 
 #[derive(Args, Debug)]
@@ -1769,7 +1820,13 @@ mod tests {
         let Command::Avatar(avatar) = parse(&["avatar", "get"]).unwrap() else {
             panic!("avatar");
         };
-        assert!(matches!(avatar.action, JsonAction::Get(get) if get.pointer.is_none()));
+        assert!(matches!(avatar.action, AvatarAction::Get(get) if get.pointer.is_none()));
+        let Command::Avatar(rolled) = parse(&["avatar", "roll", "--keep", "kind,hair"]).unwrap()
+        else {
+            panic!("avatar roll");
+        };
+        assert!(matches!(rolled.action, AvatarAction::Roll(roll) if roll.keep == ["kind", "hair"]));
+        assert!(parse(&["avatar", "use", "7:kind=person", "--leave-mine"]).is_ok());
     }
 
     /// Unsaved edits are dropped or saved on a trip - not both - and saving

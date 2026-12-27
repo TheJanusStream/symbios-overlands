@@ -14,8 +14,8 @@
 //!     tree and the tab says so. See [`visuals`].
 //!
 //! Each tab's arm lives in the file that owns its panel, as `draw_tab`
-//! (#1161); [`avatar_ui`] below is the window, the footer and the
-//! re-roll block, and dispatches to the four. What they draw with travels
+//! (#1161); [`avatar_ui`] below is the window and the footer, and
+//! dispatches to the four. What they draw with travels
 //! as [`TabCtx`] and [`AimCtx`] rather than as twenty loose parameters.
 //!   * **Locomotion** - picker for the [`crate::pds::LocomotionConfig`]
 //!     preset (HoverBoat / Humanoid / Airplane / Helicopter / Car) plus a
@@ -96,10 +96,7 @@ use crate::pds::{self, AvatarRecord};
 use crate::state::{
     LiveAvatarRecord, LiveInventoryRecord, PublishFeedback, PublishStatus, StoredAvatarRecord,
 };
-use crate::ui::editable::{
-    RecordAction, SeedAction, pin_axis_row, pin_axis_row_gated, publish_status_line,
-    save_load_reset_row, seed_row,
-};
+use crate::ui::editable::{RecordAction, publish_status_line, save_load_reset_row};
 use crate::ui::room::RoomEditorState;
 use crate::ui::room::generators::{AvatarVisualsTreeSource, GenNodeId};
 pub use icon::{draw_avatar_icon, icon_initial};
@@ -191,11 +188,6 @@ pub struct AvatarEditorState {
     /// avatar visuals generators. Shares the same widget as the room
     /// editor; see [`crate::ui::room::audio::AudioEditorState`].
     pub(crate) audio_editor: crate::ui::room::audio::AudioEditorState,
-    /// The manual re-roll block (#1005): the seed row's buffer, the pinned
-    /// axes and the memoized hunt over the two - the room editor's
-    /// identical trio, which is why it is one generic type. See
-    /// [`crate::ui::editable::ReRollState`].
-    reroll: crate::ui::editable::ReRollState<crate::seeded::AvatarPins>,
     /// Pending publish-after-unrecoverable-fetch confirmation (#840):
     /// while [`crate::state::AvatarRecordRecovery`] is present the
     /// editor holds the default, and saving would overwrite the real
@@ -839,10 +831,8 @@ fn tab_disabled_reason(tab: AvatarTab, rigged: bool) -> Option<&'static str> {
 /// The least height the Avatar window's tab body asks for (#1433): the Body
 /// tab's identity rows. It is also the floor a person resizing the window
 /// cannot drag it below - the blocks above, this, and the footer - so it is
-/// kept to what makes the tab usable rather than comfortable: at 240 the
-/// window measured 650 points tall at 1280x720 with the could-not-load
-/// banner up and the whole-avatar seed open. On a screen too short for it
-/// the body gets what is left.
+/// kept to what makes the tab usable rather than comfortable. On a screen too
+/// short for it the body gets what is left.
 const MIN_TAB_BODY: f32 = 160.0;
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -861,12 +851,11 @@ pub fn avatar_ui(
     mut gizmo_frame_pref: ResMut<crate::editor_gizmo::GizmoFramePref>,
     mut chrome: crate::ui::layout::WindowChrome,
     mut publish_shortcut: ResMut<crate::ui::shortcuts::PublishShortcut>,
-    // Grouped into one tuple param so `session_log` fits under Bevy's 16-param
-    // `IntoSystem` ceiling (needed to record an avatar re-seed, #627).
+    // Grouped into one tuple param to stay under Bevy's 16-param
+    // `IntoSystem` ceiling.
     (
         mut audio,
         time,
-        mut session_log,
         mut blob_ctx,
         grammar_diag,
         recovery,
@@ -878,12 +867,12 @@ pub fn avatar_ui(
         movement,
         mut asset_caches,
         local_body,
+        new_avatar,
     ): (
         // The audio pop-out's monitor, its channel and the app-wide mute,
         // as one parameter (#1330).
         crate::ui::room::audio::AudioEditorIo,
         Res<Time>,
-        ResMut<SessionLog>,
         ResMut<crate::editor_gizmo::BlobEditContext>,
         Res<crate::world_builder::grammar_diag::GrammarDiagnostics>,
         Option<Res<crate::state::AvatarRecordRecovery>>,
@@ -904,6 +893,8 @@ pub fn avatar_ui(
         // every one of those facts belongs to the player module that owns
         // it - the editor is a reader, not the owner.
         attachments::LocalBody,
+        // The window for new avatars (#2121), which this editor opens.
+        Option<ResMut<crate::ui::new_avatar::NewAvatar>>,
     ),
     // Who is here (#1269 f293). A construction-kit body is broadcast as it
     // is sculpted; a rigged one is not - see `audience_notice` below,
@@ -981,6 +972,7 @@ pub fn avatar_ui(
         // closure's own return value already carries the collapsed/closed
         // distinction below).
         let mut reload_avatar = false;
+        let mut open_new_avatar = false;
         let response = egui::Window::new("Avatar")
             .open(&mut open)
             .default_pos(pos)
@@ -1048,12 +1040,24 @@ pub fn avatar_ui(
                 });
                 ui.separator();
 
+                // Another avatar altogether has a window of its own (#2121).
+                ui.horizontal(|ui| {
+                    let new_avatar = ui.button("New avatar...");
+                    open_new_avatar = new_avatar
+                        .on_hover_text("Nothing changes until you pick one")
+                        .clicked();
+                    let weak = crate::ui::theme::current(ui.ctx()).text_weak;
+                    let what = "Look at others you could be, roll new ones, try them on";
+                    let what = egui::RichText::new(what).small().color(weak);
+                    ui.add(egui::Label::new(what).truncate());
+                });
+                ui.separator();
+
                 let AvatarEditorState {
                     selected_tab,
                     gizmo,
                     visuals_tree,
                     audio_editor,
-                    reroll,
                     publish_guard,
                     default_cache,
                     stored_baseline,
@@ -1167,183 +1171,6 @@ pub fn avatar_ui(
                     ui.add_space(4.0);
                 }
 
-                // --- Manual re-roll ---------------------------------------
-                // The same DID-seeded engine as the defaults, with an
-                // owner-chosen master seed. Replaces the whole working avatar
-                // like "Reset to default" (which is this with
-                // seed = fnv1a_64(did)). The pfp banner tracks the DID, not
-                // the seed, so it survives a re-roll.
-                //
-                // Laid out in the window's normal flow rather than inside the
-                // footer panel (#1048). A `TopBottomPanel` reserves the height
-                // it measured LAST frame, so on the frame the collapsible
-                // section below opens, the taller content overflowed that
-                // reserve and egui grew the window to contain it - and a
-                // `Window`'s desired size never shrinks again, so collapsing
-                // handed the freed height to the greedy tab body instead of
-                // giving it back. Toggling therefore ratcheted the window
-                // taller every cycle. Here the tab body measures what is left
-                // AFTER this block is laid out, so the body absorbs the change
-                // in the same frame and the window height never moves.
-                if let Some(s) = session.as_ref() {
-                    let did_seed = crate::seeded::fnv1a_64(&s.did);
-                    // Collapsible (#1047): the seed field plus four pin rows
-                    // is the tallest fixed furniture in this window, and an
-                    // owner who has settled on an avatar rarely re-rolls it
-                    // again. Collapsed, the whole block folds to one header
-                    // row and the tab body takes back the space.
-                    let (action, start, effective) = crate::ui::editable::reroll_section(
-                        ui,
-                        "avatar_reroll",
-                        "Whole-avatar seed & re-roll",
-                        |ui| {
-                            let action = seed_row(
-                                ui,
-                                &mut reroll.seed_row,
-                                did_seed,
-                                time.elapsed_secs_f64(),
-                                "avatar",
-                            );
-
-                            // Pinned re-roll readout (#1005): what "Apply"
-                            // will roll for each top-level avatar axis, each
-                            // lockable. The preview derives from the hunted
-                            // seed - the one a click will actually build from
-                            // - not the typed one, so 🎲 previews exactly what
-                            // Apply then delivers. Memoized: the hunt only
-                            // reruns when the seed text or the pins change.
-                            let start = reroll.start_seed(did_seed);
-                            let effective = reroll.effective_seed(start);
-                            use crate::seeded::{
-                                AvatarCharacter, ChassisFamily, CraftType, OrnatenessTier,
-                                ThemeArchetype, WearTier, craft_axis,
-                            };
-                            let rolled = AvatarCharacter::for_seed(effective.unwrap_or(start));
-                            // The craft cell: the type this avatar rolled,
-                            // or why its family has none. Both come off one
-                            // match, so the row can never show a value its
-                            // own explanation contradicts.
-                            let craft = craft_axis(&rolled);
-                            // The combo lists the family of the craft ON
-                            // SCREEN, which under any pin set the gates
-                            // allow is also the pinned family.
-                            //
-                            // "Only implemented types are offered" was the
-                            // brief's rule (#1380), and it is satisfied by
-                            // construction now: every type a family lists is
-                            // built, so #1382 dropped the predicate and the
-                            // filter that never removed anything with it.
-                            let craft_options: Vec<CraftType> =
-                                CraftType::all_of(rolled.chassis).to_vec();
-                            egui::Grid::new("avatar_pin_axes")
-                                .num_columns(3)
-                                .show(ui, |ui| {
-                                    // Each dependent axis is drawn into a
-                                    // COPY and written back through the
-                                    // method carrying its coupling rule, so
-                                    // the two rules live in one place and
-                                    // the UI cannot half-apply them. Both
-                                    // writers are no-ops when nothing
-                                    // changed: the combo redraws every
-                                    // frame, and a re-write of the same
-                                    // value would re-key `PinHuntCache` and
-                                    // re-run the whole hunt on each one.
-                                    let mut chassis = reroll.pins.chassis;
-                                    pin_axis_row(
-                                        ui,
-                                        "Chassis",
-                                        &ChassisFamily::ALL,
-                                        ChassisFamily::label,
-                                        &mut chassis,
-                                        rolled.chassis,
-                                    );
-                                    reroll.pins.set_chassis(chassis);
-
-                                    // Symmetric gate: once a craft is
-                                    // pinned, the styles whose draw gives it
-                                    // zero weight are painted and disabled
-                                    // rather than offered and then missed.
-                                    let mut style = reroll.pins.style;
-                                    pin_axis_row_gated(
-                                        ui,
-                                        "Style",
-                                        &ThemeArchetype::ALL,
-                                        ThemeArchetype::label,
-                                        &mut style,
-                                        Ok(rolled.style),
-                                        |s| reroll.pins.style_gate(s),
-                                    );
-                                    reroll.pins.style = style;
-
-                                    let mut craft_pin = reroll.pins.craft;
-                                    pin_axis_row_gated(
-                                        ui,
-                                        "Craft",
-                                        &craft_options,
-                                        CraftType::label,
-                                        &mut craft_pin,
-                                        craft,
-                                        |c| reroll.pins.craft_gate(c),
-                                    );
-                                    reroll.pins.lock_craft(craft_pin);
-
-                                    pin_axis_row(
-                                        ui,
-                                        "Ornateness",
-                                        &OrnatenessTier::ALL,
-                                        OrnatenessTier::label,
-                                        &mut reroll.pins.ornateness,
-                                        rolled.ornateness_tier(),
-                                    );
-                                    pin_axis_row(
-                                        ui,
-                                        "Wear",
-                                        &WearTier::ALL,
-                                        WearTier::label,
-                                        &mut reroll.pins.wear,
-                                        rolled.wear_tier(),
-                                    );
-                                });
-                            crate::ui::editable::hunt_disclosure_line(ui, start, effective);
-                            (action, start, effective)
-                        },
-                    )
-                    // Collapsed: no Re-roll button was drawn, so there is
-                    // nothing to act on this frame.
-                    .unwrap_or((SeedAction::None, did_seed, None));
-
-                    if let SeedAction::Reroll(_) = action {
-                        // Build from the same hunted seed the readout
-                        // previewed - never the raw typed one.
-                        if let Some(seed) = effective {
-                            reroll.seed_row.set_seed(seed);
-                            live_mut.0 = crate::vehicles::avatar_for_seed(seed);
-                            widget_changed = true;
-                            undo_labels.set_avatar(format!("seed re-roll ({seed})"));
-                            session_log.info(
-                                time.elapsed_secs_f64(),
-                                EventPayload::AvatarReseeded { seed },
-                            );
-                        } else {
-                            // Unreachable in practice (the furthest a legal
-                            // pin-set walks is 5 % of the cap,
-                            // `the_measured_worst_pin_sets_stay_far_inside_the_cap`);
-                            // keep the record untouched rather than violate
-                            // the locks.
-                            bevy::log::warn!(
-                                "pinned re-roll found no seed matching {:?} from {start}",
-                                reroll.pins
-                            );
-                            // Said out loud, not only logged (#1268 f69).
-                            toasts.error(
-                                "No seed matches these locks - unlock an axis and try again.",
-                                time.elapsed_secs_f64(),
-                            );
-                        }
-                    }
-                    ui.separator();
-                }
-
                 // --- Footer as a real bottom panel (#830) -----------------
                 // Declared BEFORE the tab body (egui's panels-before-content
                 // rule) but rendered pinned to the window's bottom edge, so
@@ -1352,7 +1179,7 @@ pub fn avatar_ui(
                 // whenever the guess was wrong. The tab body then fills
                 // exactly the space that remains. Everything in here is
                 // fixed-height, which is what keeps the panel's reserve
-                // honest (see the re-roll block above).
+                // honest.
                 let footer_height = egui::Panel::bottom("avatar_footer")
                     .resizable(false)
                     .show(ui, |ui| {
@@ -1584,7 +1411,7 @@ pub fn avatar_ui(
                 // The four arms' shared environment (#1161), built HERE and
                 // not at the top of the draw: it borrows the record, the
                 // label channel and the toast queue, all of which the
-                // baselines, the re-roll block and the footer above still
+                // baselines and the footer above still
                 // needed. Everything below this line belongs to the tabs.
                 let mut tab_ctx = TabCtx {
                     record: &mut live_mut.0,
@@ -1639,13 +1466,9 @@ pub fn avatar_ui(
                         AvatarTab::Visuals => {
                             visuals::draw_tab(ui, &mut tab_ctx, &mut aim, body_height)
                         }
-                        AvatarTab::Locomotion => locomotion::draw_tab(
-                            ui,
-                            &mut tab_ctx,
-                            body_height,
-                            &reroll.seed_row,
-                            &movement,
-                        ),
+                        AvatarTab::Locomotion => {
+                            locomotion::draw_tab(ui, &mut tab_ctx, body_height, &movement)
+                        }
                     },
                 );
             });
@@ -1655,9 +1478,9 @@ pub fn avatar_ui(
         // top of every frame plus a derived `PartialEq` walk at the
         // bottom, and it existed as a backstop for edit sites that did not
         // report. Every site reports now - the four `draw_*` handoffs
-        // always took `&mut widget_changed`, and the three direct
-        // assignments (seed re-roll, Revert, Reset) say so themselves.
-        // `avatar_edits_report_themselves` is what keeps a fourth from
+        // always took `&mut widget_changed`, and the two direct
+        // assignments (Revert, Reset) say so themselves.
+        // `avatar_edits_report_themselves` is what keeps a third from
         // being written silently.
 
         // #1230 f33: re-read the stored avatar from the PDS.
@@ -1676,6 +1499,9 @@ pub fn avatar_ui(
 
         if let Some(response) = response.as_ref() {
             chrome.remember(crate::ui::layout::UiWindow::Avatar, response.response.rect);
+        }
+        if open_new_avatar && let Some(mut new_avatar) = new_avatar {
+            new_avatar.open(&mut panels);
         }
         if panels.avatar && !open {
             panels.avatar = false;
@@ -2082,9 +1908,9 @@ mod tests {
     /// The clone is gone, so the reports have to be real. The four `draw_*`
     /// handoffs each take `&mut widget_changed` or return an `outcome`
     /// whose `changed` is ORed in, and the compiler holds those. What
-    /// nothing held is a bare `live_mut.0 = …` - the seed re-roll, Revert
-    /// and Reset all replace the record wholesale, and all three were
-    /// silent. This is the check that a fourth cannot be.
+    /// nothing held is a bare `live_mut.0 = …` - Revert and Reset replace
+    /// the record wholesale, and both were silent once. This is the check
+    /// that a third cannot be.
     ///
     /// It reads the source rather than driving the editor because
     /// `avatar_ui` is a sixteen-parameter system over a live egui context,
@@ -2143,9 +1969,9 @@ mod tests {
         let source = crate::ui::fonts::glyph_coverage_tests::non_test_source(&source);
         let found = record_assignments(&source);
         assert!(
-            found.len() >= 3,
-            "the scan found {} record assignments - it has gone blind (the seed \
-             re-roll, Revert and Reset are all still there)",
+            found.len() >= 2,
+            "the scan found {} record assignments - it has gone blind (Revert \
+             and Reset are still there)",
             found.len()
         );
         let silent: Vec<usize> = found

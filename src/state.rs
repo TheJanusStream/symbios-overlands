@@ -854,6 +854,11 @@ pub struct LocalSettings {
     /// whether it is still to come, stands, or was put away for good, and
     /// what is ticked off on it.
     pub own_land_card: crate::ui::own_land::OwnLandCard,
+    /// The recipes of the avatars this account put on last from the window for
+    /// new avatars (#2121), the newest at the end. A saved avatar does not say
+    /// what it was rolled from; held against these, it can be named the next
+    /// day and its lines are there to go on from.
+    pub avatar_recipes: Vec<String>,
 }
 
 /// How much of a room's authored contact effects a visitor accepts
@@ -955,6 +960,7 @@ impl Default for LocalSettings {
             ease_off: true,
             see_through: true,
             own_land_card: crate::ui::own_land::OwnLandCard::default(),
+            avatar_recipes: Vec::new(),
         }
     }
 }

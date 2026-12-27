@@ -41,6 +41,27 @@ what a car's record, near its budget, is lit with. A flicker or pulse
 keeps one phase on every client: it is seeded by your DID, the tree (your
 body, or a worn item by its record) and the node's place in it.
 
+## Another body altogether
+
+- `A avatar roll` tells you of nine new avatars: a name, what is seen of each,
+  how it moves, and its `recipe`. They go out from the one you wear, or from one
+  of an earlier roll with `--like "<recipe>"`; `--keep` names what stays, as the
+  locks of the window do: `--keep hair,clothes` on a person, `--keep
+  family,worn` for another craft of the same family, as worn as this one. A word
+  that does not go is answered with those that do. Rolling changes nothing.
+- `A avatar use "<recipe>"` puts it on, in any world: one step of `A undo
+  avatar`, unsaved until `A save avatar`. What you wear or hold comes along to a
+  person or an animal, and parts you put on a craft to the next craft
+  (`--leave-mine` leaves them; `own_things_kept` counts them).
+- A recipe is a line of text such as `7:kind=beast/dog,strange=0.8`: a seed and
+  the lines that are not its own. Change one and use it: `kind`, `style`,
+  `ornate`, `wear`, `strange`, `cartoon` say themselves; a part such as `hair`
+  is a number, and another number is other hair.
+- To choose by looking, open the window: Avatar, "New avatar...". There each
+  part is chosen by name, "Long", "Ginger", "Hoodie".
+- Put away a body you care about first (`stash-avatar`, `save inventory`): an
+  undo lasts only until the daemon stops.
+
 ## Choosing how it moves
 
 `/record/locomotion` decides. For building and inspecting, a rotorcraft (the

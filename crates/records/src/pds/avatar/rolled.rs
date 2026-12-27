@@ -48,13 +48,13 @@ pub fn body(recipe: &AvatarRecipe) -> Option<EngineAvatarRecord> {
 }
 
 /// How far a dial stands above where a plain seed has it, `0..=1`.
-fn above(dial: f32) -> f32 {
+pub(super) fn above(dial: f32) -> f32 {
     ((dial - PLAIN) / (1.0 - PLAIN)).clamp(0.0, 1.0)
 }
 
 /// The whole body `root` rolls as `kind`: of a person what a plain seed gives,
 /// of a beast that of its own family, whichever the number itself would draw.
-fn donor(kind: AvatarKind, root: u64) -> Option<EngineAvatarRecord> {
+pub(super) fn donor(kind: AvatarKind, root: u64) -> Option<EngineAvatarRecord> {
     match kind {
         AvatarKind::Person => Some(engine_default_for_seed(root)),
         AvatarKind::Beast(kin) => Some(of_kin(engine_beast_for_seed(root), root, |body| {
@@ -208,7 +208,7 @@ fn put_together(recipe: &AvatarRecipe) -> Option<EngineAvatarRecord> {
 /// What `root` gives `body` that nobody is born with. Fur takes the colour of
 /// the hair it is given, so a cat keeps its ears through another head of hair
 /// and dyes them with it.
-fn extras_of(body: &EngineAvatarRecord, root: u64) -> Vec<Extra> {
+pub(super) fn extras_of(body: &EngineAvatarRecord, root: u64) -> Vec<Extra> {
     let mut other = body.clone();
     other.locks = Category::ALL
         .into_iter()
@@ -220,13 +220,13 @@ fn extras_of(body: &EngineAvatarRecord, root: u64) -> Vec<Extra> {
 
 /// Whether `root` gives anybody anything at all, which the engine draws first
 /// and on this stream: asked before a body is rolled for it.
-fn has_extras(root: u64) -> bool {
+pub(super) fn has_extras(root: u64) -> bool {
     Rolls::new(root as i64).chance("extras.any", 1.0 / 14.0)
 }
 
 /// No cloak and no hood lies on a back that is taken: the engine dresses a
 /// person so, and here wings may have come to clothes of another number.
-fn clear_the_back(body: &mut EngineAvatarRecord) {
+pub(super) fn clear_the_back(body: &mut EngineAvatarRecord) {
     let taken = body
         .extras
         .iter()
@@ -282,7 +282,7 @@ const OF_OTHERS: usize = 3;
 /// to the middle the pieces of one kin come one after another, ears and tails
 /// first and an odd skin last; from there on some of others join them; and all
 /// of them grow. Whoever has extras already keeps every one.
-fn make_strange(body: &mut EngineAvatarRecord, root: u64, t: f32) {
+pub(super) fn make_strange(body: &mut EngineAvatarRecord, root: u64, t: f32) {
     let mut others = (1..=STRANGE_TRIES)
         .map(|k| nth(root, k))
         .filter(|&root| has_extras(root));
@@ -363,7 +363,7 @@ fn draw_as_cartoon(body: &mut EngineAvatarRecord, t: f32) {
 }
 
 /// Another number, the `k`th made from `root`; the first is `root` itself.
-fn nth(root: u64, k: u64) -> u64 {
+pub(super) fn nth(root: u64, k: u64) -> u64 {
     if k == 0 {
         return root;
     }
@@ -410,15 +410,15 @@ impl Look {
 }
 
 /// The numbers of a person's parts, `None` for one still to be drawn.
-type Chosen<'a> = &'a dyn Fn(AvatarPart) -> Option<u64>;
+pub(super) type Chosen<'a> = &'a dyn Fn(AvatarPart) -> Option<u64>;
 
 /// How ill parts of `root` would go with those already `chosen`; nought is well.
-struct Beside {
+pub(super) struct Beside {
     held: Vec<([bool; 3], Look)>,
 }
 
 impl Beside {
-    fn new(chosen: Chosen<'_>, open: impl Fn(AvatarPart) -> bool) -> Self {
+    pub(super) fn new(chosen: Chosen<'_>, open: impl Fn(AvatarPart) -> bool) -> Self {
         let mut asked = [false; 3];
         for part in AvatarPart::ALL.into_iter().filter(|&part| open(part)) {
             for (asked, read) in asked.iter_mut().zip(Look::read_by(part)) {
@@ -438,7 +438,7 @@ impl Beside {
         }
     }
 
-    fn misfit(&self, root: u64) -> f32 {
+    pub(super) fn misfit(&self, root: u64) -> f32 {
         let look = Look::of(root);
         let mut ill = 0.0;
         for (read, held) in &self.held {

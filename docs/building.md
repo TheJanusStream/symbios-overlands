@@ -625,6 +625,7 @@ cargo run --bin render -- --world did:plc:x --world-record room.json   # ...or a
 cargo run --bin render -- --terrain 3        # the room's GROUND: heightmap + splat
 cargo run --bin render -- --wear satchel      # a wearable, actually worn
 cargo run --bin render -- --rigged avatar.json # a rigged body from its record, dressed
+cargo run --bin render -- --figures 0..8      # eight avatars as the game pictures them to choose from
 cargo run --bin render -- --generator /tmp/x.json  # a dumped + edited Generator,
 #                                              # drawn as a room record keeps it
 cargo run --bin render -- --play-view --lineup 12,40,7 --reference-figure
@@ -877,7 +878,8 @@ the width its content needs); `--editor-avatar` opens the **Avatar** editor
 on its Body tab instead of the World Editor, which is how the sculpting
 sections this app hosts from `bevy_symbios_avatar::editor` are checked after
 an adapter bump; `--editor-ui-scale` is the Settings window's
-Interface scale; `--editor-drafts <folder>` keeps unsaved changes there as the
+Interface scale and `--editor-theme` its colours (`dark`, `light`,
+`high-contrast`); `--editor-drafts <folder>` keeps unsaved changes there as the
 game does beside its preferences, so a second run is asked about what the
 first one left (#2082). `--downscale N` writes any single-camera still or clip N
 times smaller than it renders, each pixel the mean of an N x N block.
@@ -992,6 +994,16 @@ nothing about any of these, so the sheet is where they show. `--frames`,
 `--play-view`, `--ages`, `--reference-figure` and the walker flags are
 refused beside `--rigged` before the file is read. Sheets are labelled
 `rigged-<file stem>`.
+
+`--figures RECIPE...` (#2121) draws the small pictures the game makes of avatars
+nobody wears yet, by its own studio (`src/figure_studio/`), four to a row. A
+recipe is a seed (`7`), all seeds from one to another (`0..8`), or an avatar's
+line of text (`"7:kind=person,strange=0.9"`, `"3:kind=boat/junk,wear=0.8"`:
+`AvatarRecipe::read`). It prints what each is called, the sentence said of it and
+its line, and then the time to the first picture and to the last, the longest
+frame and every frame over 20 ms, with the game's world camera drawing beside
+it. `--figures-large` shows the first recipe as the large figure instead, turned
+a step further from tile to tile and then brought closer.
 
 `--avatar` draws `Generator` trees, so it covers the *vehicle* seeds only -
 boat, skiff, helicopter, airplane and airship. A humanoid seed rolls a rigged
@@ -1351,6 +1363,7 @@ $A ui show "World Editor"            # each control by its path, as it is drawn
 $A ui click "World Editor > New world..."   # a button, a checkbox, a tab, a section, a row
 $A ui click "New world > Roll again"  # six other worlds; nothing changes until one is walked into
 $A ui click "New world > Walk through it"   # the one picked, live and unsaved; Undo is on the bar
+$A ui click "Avatar > New avatar..."  # the same for its own avatar: nine figures, lines, "Try it on"
 $A ui type "Catalogue > Search: > tree, lamp, house..." lantern   # --enter presses Enter after
 $A ui set "Lighting & sky > Sun illuminance" 12000
 $A ui click "Catalogue > List"        # the rows by name; "Pictures" goes back to the shelves
@@ -1709,7 +1722,11 @@ ended arrives as a `world_loaded` or `world_load_failed` event, which `load
 rolls, out from the agent's own world or `--like <recipe>`, with what `--keep`
 names left as it is (`land-kind,style,ancient`). `world use <recipe>` makes one
 of them the agent's own as that window's Use this world does, with what the
-agent placed itself unless `--leave-mine`, and lands as a load does. `catalogue <words>` lists the Catalogue's `avatars` and
+agent placed itself unless `--leave-mine`, and lands as a load does. `avatar roll` and
+`avatar use <recipe>` are the same for the avatar the agent wears (#2121), in any
+world: nine in words, with `--keep kind,hair,strange`, and the one of a recipe
+worn when the answer comes, one step of `undo avatar`, with what the agent wears
+or put on its craft unless `--leave-mine`. `catalogue <words>` lists the Catalogue's `avatars` and
 `worlds` beside its things (`entries`), best first, by the search the
 Catalogue window has (#2081, `src/listing/finding.rs`): every word found at
 the start of a word, names before descriptions; `wear`, `load` and `stash` take their slugs (`avatar_...`,

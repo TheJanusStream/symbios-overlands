@@ -65,9 +65,9 @@ use cli::{Cli, Command};
 use control::protocol::Request;
 use lifecycle::{list_accounts, run_daemon, run_login, start_daemon};
 use requests::{
-    JsonRecord, ask, catalogue, detach, drive, face, follow, gift, lay, load, look, move_placement,
-    new_world, openings, place, placements, play, record_json, remove, renew_fire, save, shape,
-    through, travel, ui, walk_to, watch_events,
+    JsonRecord, ask, avatar, catalogue, detach, drive, face, follow, gift, lay, load, look,
+    move_placement, new_world, openings, place, placements, play, record_json, remove, renew_fire,
+    save, shape, through, travel, ui, walk_to, watch_events,
 };
 
 /// Run the agent command line, returning the process's exit code.
@@ -110,7 +110,7 @@ fn execute(command: Command) -> Result<ExitCode, String> {
         Command::Detach(args) => detach(args),
         Command::RenewFire(args) => renew_fire(args),
         Command::Room(args) => record_json(JsonRecord::Room, args),
-        Command::Avatar(args) => record_json(JsonRecord::Avatar, args),
+        Command::Avatar(args) => avatar(args),
         Command::Undo(args) => ask(
             args.account.name.as_deref(),
             Request::Undo {

@@ -719,7 +719,7 @@ pub async fn map_in_steps(outline: &Outline, width: usize, pace: &mut Pace) -> P
                 // A map is read: its colours are a printed one's, paler than
                 // the land's, and its night is a bright one.
                 let printed = mix(colour, PAPER, 0.22);
-                std::array::from_fn(|i| printed[i] * light * (0.4 + 0.6 * air.light[i]))
+                std::array::from_fn(|i| printed[i] * light * (0.65 + 0.35 * air.light[i]))
             });
             rgba.extend(colour.map(shown));
             rgba.push(255);

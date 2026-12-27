@@ -55,13 +55,14 @@ impl Refusal {
 }
 
 /// The toolbar windows the agent reads and works in.
-pub(super) const WINDOWS: [UiWindow; 8] = [
+pub(super) const WINDOWS: [UiWindow; 9] = [
     UiWindow::People,
     UiWindow::Avatar,
     UiWindow::Inventory,
     UiWindow::Catalogue,
     UiWindow::WorldEditor,
     UiWindow::NewWorld,
+    UiWindow::NewAvatar,
     UiWindow::Settings,
     UiWindow::Controls,
 ];
@@ -86,7 +87,7 @@ pub(super) fn window_named(name: &str) -> Option<UiWindow> {
 
 /// Every toolbar window, for [`window_named`] - the refused ones too, so a
 /// refused name is refused rather than unknown.
-const ALL_WINDOWS: [UiWindow; 11] = [
+const ALL_WINDOWS: [UiWindow; 12] = [
     UiWindow::Chat,
     UiWindow::People,
     UiWindow::Avatar,
@@ -98,6 +99,7 @@ const ALL_WINDOWS: [UiWindow; 11] = [
     UiWindow::Controls,
     UiWindow::Settings,
     UiWindow::NewWorld,
+    UiWindow::NewAvatar,
 ];
 
 /// Why the agent may not open `window` from the toolbar, if it may not.
@@ -114,6 +116,7 @@ pub(super) fn open_refusal(window: UiWindow) -> Option<Refusal> {
         | UiWindow::Catalogue
         | UiWindow::WorldEditor
         | UiWindow::NewWorld
+        | UiWindow::NewAvatar
         | UiWindow::Settings
         | UiWindow::Controls => None,
     }
@@ -298,6 +301,15 @@ const REFUSED: &[Refused] = &[
         window: None,
         label: "Copy account id",
         refusal: CLIPBOARD,
+    },
+    // The window for new avatars: its recipe as text (#2121).
+    Refused {
+        window: Some("New avatar"),
+        label: "Copy",
+        refusal: Refusal {
+            why: "it writes the operator's clipboard",
+            instead: Some("`agent avatar roll` answers the `recipe` of each avatar it tells of"),
+        },
     },
     Refused {
         window: None,
@@ -587,6 +599,8 @@ mod sweep {
         ("src/ui/photo.rs", ".copy(", 2),
         ("src/ui/photo.rs", "save_photo(", 2),
         ("src/ui/photo.rs", "download_bytes(", 1),
+        // The window for new avatars: Copy, beside its recipe - refused.
+        ("src/ui/new_avatar/window.rs", ".copy(", 1),
         // The card in somebody's first own land (#2079): a card and no
         // window, so the agent neither reads nor works it.
         ("src/ui/own_land.rs", ".copy(", 1),

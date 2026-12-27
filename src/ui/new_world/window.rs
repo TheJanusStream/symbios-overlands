@@ -954,8 +954,9 @@ fn footer(
     });
 }
 
-/// An arrow back or forward through all that was shown.
-fn step_button(ui: &mut egui::Ui, forward: bool, enabled: bool) -> egui::Response {
+/// An arrow back or forward through all that was shown. The window for new
+/// avatars has the same two.
+pub(crate) fn step_button(ui: &mut egui::Ui, forward: bool, enabled: bool) -> egui::Response {
     let (label, hover, why) = if forward {
         (
             "Forward",

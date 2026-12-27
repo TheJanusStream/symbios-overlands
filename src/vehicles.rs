@@ -73,6 +73,14 @@ pub fn words_for(recipe: &AvatarRecipe, avatar: &AvatarRecord) -> AvatarWords {
     (bodies().words_for)(recipe, avatar)
 }
 
+/// What the looks of an avatar's parts are read with ([`crate::pds::avatar::looks`]).
+pub(crate) fn asks() -> crate::pds::avatar::looks::Asks {
+    crate::pds::avatar::looks::Asks {
+        scheme: bodies().scheme_of,
+        speed: bodies().seeded_travel_speed,
+    }
+}
+
 /// The person `seed` rolls, whatever body the seed itself would pick.
 pub(crate) fn build_humanoid_for_seed(seed: u64) -> (AvatarBody, LocomotionConfig) {
     (bodies().build_humanoid_for_seed)(seed)

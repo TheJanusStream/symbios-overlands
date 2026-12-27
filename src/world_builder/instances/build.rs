@@ -46,7 +46,10 @@ fn template_key(form: u64) -> String {
 /// Drop what growing the template keyed `root` left in the generator
 /// caches, once its forms hold what it drew: otherwise every variant's own
 /// terminals would stay pinned until the room's next full compile.
-fn forget_template(caches: &mut crate::world_builder::compile::GeneratorCaches, root: &str) {
+pub(crate) fn forget_template(
+    caches: &mut crate::world_builder::compile::GeneratorCaches,
+    root: &str,
+) {
     let under = |node: &str| {
         node.strip_prefix(root)
             .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))

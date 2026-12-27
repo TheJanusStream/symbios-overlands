@@ -23,6 +23,7 @@ pub struct SeededBodies {
     pub build_in_livery: fn(u64, Option<usize>) -> (AvatarBody, LocomotionConfig),
     pub seeded_gait: fn(u64) -> GaitParams,
     pub seeded_travel_speed: fn(f32) -> f32,
+    pub scheme_of: fn(&AvatarRecipe) -> Option<&'static str>,
     #[cfg(not(target_arch = "wasm32"))]
     pub ground_ride_height: fn(&LocomotionConfig) -> Option<f32>,
     #[cfg(not(target_arch = "wasm32"))]

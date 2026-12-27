@@ -81,6 +81,7 @@ pub static BODIES: overlands_records::bodies::SeededBodies =
         build_in_livery,
         seeded_gait,
         seeded_travel_speed,
+        scheme_of,
         #[cfg(not(target_arch = "wasm32"))]
         ground_ride_height,
         #[cfg(not(target_arch = "wasm32"))]
@@ -474,6 +475,11 @@ pub fn words_for(recipe: &AvatarRecipe, avatar: &AvatarRecord) -> AvatarWords {
         },
         _ => AvatarWords::default(),
     }
+}
+
+/// The scheme the craft `recipe` says is painted in; `None` for a body that is no craft.
+fn scheme_of(recipe: &AvatarRecipe) -> Option<&'static str> {
+    livery::name_for_seed(recipe.vehicle())
 }
 
 /// Build the full seeded default avatar (body + locomotion) for a

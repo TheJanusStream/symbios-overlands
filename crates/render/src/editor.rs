@@ -71,6 +71,8 @@ pub(super) struct EditorOpening {
     /// The Settings window's Interface scale, applied through
     /// `LocalSettings::ui_scale` exactly as the slider applies it.
     pub(super) ui_scale: Option<f32>,
+    /// `--editor-theme`: the interface's colours.
+    pub(super) theme: ui::theme::UserTheme,
     /// Where unsaved changes are kept (#2082); without it they are not.
     pub(super) drafts: Option<std::path::PathBuf>,
     /// Window rects seeded into the persisted layout, by layout key.
@@ -88,7 +90,7 @@ pub(super) struct EditorOpening {
 }
 
 /// Every managed window, so `--editor-window` can name any of them.
-const WINDOWS: [UiWindow; 11] = [
+const WINDOWS: [UiWindow; 12] = [
     UiWindow::Chat,
     UiWindow::People,
     UiWindow::Avatar,
@@ -100,6 +102,7 @@ const WINDOWS: [UiWindow; 11] = [
     UiWindow::Controls,
     UiWindow::Settings,
     UiWindow::NewWorld,
+    UiWindow::NewAvatar,
 ];
 
 /// Parse `--editor-tab` by the tab's visible label.
@@ -114,6 +117,15 @@ pub(super) fn parse_tab(s: &str) -> Result<EditorTab, String> {
             "--editor-tab {s:?}: expected environment, items, placements, effects or raw"
         )),
     }
+}
+
+/// Parse `--editor-theme`, a palette by its label in the Settings window.
+pub(super) fn parse_theme(s: &str) -> Result<ui::theme::UserTheme, String> {
+    use ui::theme::UserTheme;
+    [UserTheme::Dark, UserTheme::Light, UserTheme::HighContrast]
+        .into_iter()
+        .find(|theme| theme.label().to_lowercase().replace(' ', "-") == s.trim())
+        .ok_or_else(|| format!("--editor-theme {s:?}: expected one of dark, light, high-contrast"))
 }
 
 /// Parse `--editor-window`: `<window>=x,y,w,h`, the window named by its
@@ -166,6 +178,10 @@ pub(super) fn register(
             .resource_mut::<crate::state::LocalSettings>()
             .ui_scale = scale;
     }
+    // `theme::sync_theme_from_settings` follows it.
+    app.world_mut()
+        .resource_mut::<crate::state::LocalSettings>()
+        .theme = opening.theme;
     let mut layout = WindowLayout::default();
     for (key, rect) in &opening.windows {
         layout.rects.insert((*key).to_string(), *rect);
@@ -180,6 +196,7 @@ pub(super) fn register(
         .add_plugins(crate::editor_gizmo::EditorGizmoPlugin)
         // The Catalogue's picture of the selected entry.
         .add_plugins(crate::item_preview::ItemPreviewPlugin)
+        .add_plugins(crate::figure_studio::FigureStudioPlugin)
         // And its small ones, a shelf at a time (#2081).
         .add_plugins(ui::shelf_pictures::ShelfPicturesPlugin)
         // The collider tree a drop and the scene pick find the ground with.
@@ -235,6 +252,7 @@ pub(super) fn register(
         .init_resource::<bevy_symbios_audio::ui::AudioMonitor>()
         .init_resource::<ui::catalogue::CatalogueBrowser>()
         .init_resource::<ui::new_world::NewWorld>()
+        .init_resource::<ui::new_avatar::NewAvatar>()
         .init_resource::<ui::inventory::PendingGeneratorDrop>()
         .init_resource::<crate::state::PendingOutgoingOffers>()
         .init_resource::<crate::network::chunk::OutboundChunkSeq>()
@@ -279,6 +297,11 @@ pub(super) fn register(
                     ui::new_world::land_new_world,
                 )
                     .chain(),
+                (
+                    ui::new_avatar::follow_new_avatar,
+                    ui::new_avatar::wear_new_avatar,
+                )
+                    .chain(),
                 ui::inventory::handle_generator_drop,
                 ui::inventory::preview_generator_drop,
             )
@@ -297,6 +320,7 @@ pub(super) fn register(
                 ui::room::room_admin_ui,
                 ui::catalogue::catalogue_ui,
                 ui::new_world::new_world_ui,
+                ui::new_avatar::new_avatar_ui,
                 ui::avatar::avatar_ui,
                 ui::toast::toast_ui,
                 script::paint_cursor,
@@ -463,6 +487,14 @@ mod tests {
     use bevy_egui::egui;
 
     #[test]
+    fn a_theme_is_named_as_the_settings_name_it() {
+        use ui::theme::UserTheme;
+        assert_eq!(parse_theme("light"), Ok(UserTheme::Light));
+        assert_eq!(parse_theme("high-contrast"), Ok(UserTheme::HighContrast));
+        assert!(parse_theme("bright").is_err());
+    }
+
+    #[test]
     fn a_tab_is_named_by_its_visible_label() {
         assert_eq!(parse_tab("Items"), Ok(EditorTab::Generators));
         assert_eq!(parse_tab(" placements "), Ok(EditorTab::Placements));
@@ -511,7 +543,8 @@ mod tests {
                 | UiWindow::AudioEditor
                 | UiWindow::Controls
                 | UiWindow::Settings
-                | UiWindow::NewWorld => WINDOWS.contains(&window),
+                | UiWindow::NewWorld
+                | UiWindow::NewAvatar => WINDOWS.contains(&window),
             }
         }
         for window in WINDOWS {

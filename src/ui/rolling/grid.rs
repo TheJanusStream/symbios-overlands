@@ -8,11 +8,28 @@ use bevy_egui::egui;
 
 use crate::ui::theme;
 
+/// A picture a tile can show: one of egui's own, or one that Bevy drew.
+pub(crate) trait Shown {
+    fn texture(&self) -> egui::TextureId;
+}
+
+impl Shown for egui::TextureHandle {
+    fn texture(&self) -> egui::TextureId {
+        self.id()
+    }
+}
+
+impl Shown for egui::TextureId {
+    fn texture(&self) -> egui::TextureId {
+        *self
+    }
+}
+
 /// What a tile shows.
-pub(crate) struct Tile<'a> {
+pub(crate) struct Tile<'a, P = egui::TextureHandle> {
     /// `None` while it is being made.
     pub name: Option<&'a str>,
-    pub picture: Option<&'a egui::TextureHandle>,
+    pub picture: Option<&'a P>,
     /// The picture is of a moment ago.
     pub old: bool,
     /// A word in the corner of its picture.
@@ -33,28 +50,40 @@ pub(crate) enum GridAct {
 /// The room between two tiles, and the height of a name (points).
 const GAP: f32 = 8.0;
 const NAME: f32 = 20.0;
-/// How high a picture is for its width.
+/// How high a picture is for its width: a world's. A window whose pictures
+/// stand upright says its own ([`tiles_of`]).
 pub(crate) const SHAPE: f32 = 2.0 / 3.0;
 
-/// How many tiles stand beside each other in `room`, and how wide each is:
-/// as makes them largest.
-fn layout(count: usize, room: egui::Vec2) -> (usize, f32) {
+/// How many tiles stand beside each other in `room`, and how wide each is: as
+/// makes them largest, but rows that all are full may be a little smaller.
+fn layout(count: usize, shape: f32, room: egui::Vec2) -> (usize, f32) {
     let wide = |columns: usize| {
         let rows = count.div_ceil(columns) as f32;
         let by_width = (room.x - GAP * (columns as f32 - 1.0)) / columns as f32;
-        let by_height = ((room.y - GAP * (rows - 1.0)) / rows - NAME) / SHAPE;
+        let by_height = ((room.y - GAP * (rows - 1.0)) / rows - NAME) / shape;
         by_width.min(by_height)
     };
     (1..=count.max(1))
         .map(|columns| (columns, wide(columns)))
-        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .max_by(|a, b| {
+            let worth = |(columns, wide): &(usize, f32)| match count.is_multiple_of(*columns) {
+                true => *wide,
+                false => wide * 0.85,
+            };
+            worth(a).total_cmp(&worth(b))
+        })
         .map(|(columns, wide)| (columns, wide.max(24.0)))
         .unwrap_or((1, 24.0))
 }
 
 /// How broad `count` tiles stand in `room`.
 pub(crate) fn breadth(count: usize, room: egui::Vec2) -> f32 {
-    let (columns, wide) = layout(count, room);
+    breadth_of(count, SHAPE, room)
+}
+
+/// [`breadth`] of pictures `shape` high for their width.
+pub(crate) fn breadth_of(count: usize, shape: f32, room: egui::Vec2) -> f32 {
+    let (columns, wide) = layout(count, shape, room);
     columns as f32 * (wide + GAP) - GAP
 }
 
@@ -81,17 +110,29 @@ pub(crate) fn has_keyboard(ctx: &egui::Context, grid: egui::Id, count: usize) ->
 }
 
 /// Draw the tiles in all the room there is. `hint` is a tile's hover text.
-pub(crate) fn tiles(
+pub(crate) fn tiles<P: Shown>(
     ui: &mut egui::Ui,
     grid: egui::Id,
-    tiles: &[Tile<'_>],
+    tiles: &[Tile<'_, P>],
+    picked: usize,
+    hint: &str,
+) -> Option<GridAct> {
+    tiles_of(ui, grid, SHAPE, tiles, picked, hint)
+}
+
+/// [`tiles`] whose pictures are `shape` high for their width.
+pub(crate) fn tiles_of<P: Shown>(
+    ui: &mut egui::Ui,
+    grid: egui::Id,
+    shape: f32,
+    tiles: &[Tile<'_, P>],
     picked: usize,
     hint: &str,
 ) -> Option<GridAct> {
     let mut act = None;
     let room = ui.available_size();
-    let (columns, wide) = layout(tiles.len(), room);
-    let size = egui::vec2(wide, wide * SHAPE + NAME);
+    let (columns, wide) = layout(tiles.len(), shape, room);
+    let size = egui::vec2(wide, wide * shape + NAME);
     let across = columns as f32 * (wide + GAP) - GAP;
     let origin = ui.min_rect().min + egui::vec2(((room.x - across) * 0.5).max(0.0), 0.0);
     // Read once: an arrow gives the keyboard to a tile further on in the loop,
@@ -106,7 +147,7 @@ pub(crate) fn tiles(
             let name = tile.name.unwrap_or("Coming");
             egui::WidgetInfo::selected(egui::WidgetType::Button, true, at == picked, name)
         });
-        draw(ui, rect, tile, at == picked, &response);
+        draw(ui, rect, shape, tile, at == picked, &response);
         if keyboard == Some(response.id) {
             // The arrows and Esc are the tiles' own; Tab leads out of them.
             ui.memory_mut(|memory| {
@@ -146,9 +187,16 @@ pub(crate) fn tiles(
     act
 }
 
-fn draw(ui: &egui::Ui, rect: egui::Rect, tile: &Tile<'_>, picked: bool, response: &egui::Response) {
+fn draw<P: Shown>(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    shape: f32,
+    tile: &Tile<'_, P>,
+    picked: bool,
+    response: &egui::Response,
+) {
     let theme = theme::current(ui.ctx());
-    let high = rect.width() * SHAPE;
+    let high = rect.width() * shape;
     let frame = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), high));
     picture(ui, frame, tile.picture, tile.old);
     if tile.picture.is_none() {
@@ -205,11 +253,20 @@ fn elided(ui: &egui::Ui, top: egui::Pos2, wide: f32, text: &str, color: egui::Co
     ui.painter().galley(egui::pos2(left, top.y), galley, color);
 }
 
+/// All of a picture.
+const ALL: egui::Rect = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
+
 /// `texture` filling `rect` on a plain ground, fainter while it is `old`.
-pub(crate) fn picture(
+pub(crate) fn picture<P: Shown>(ui: &egui::Ui, rect: egui::Rect, texture: Option<&P>, old: bool) {
+    part_of_picture(ui, rect, ALL, texture, old);
+}
+
+/// [`picture`] of the `part` of `texture`, in shares of its sides.
+pub(crate) fn part_of_picture<P: Shown>(
     ui: &egui::Ui,
     rect: egui::Rect,
-    texture: Option<&egui::TextureHandle>,
+    part: egui::Rect,
+    texture: Option<&P>,
     old: bool,
 ) {
     let theme = theme::current(ui.ctx());
@@ -220,9 +277,9 @@ pub(crate) fn picture(
     } else {
         egui::Color32::WHITE
     };
-    let all = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
+    let shown = egui::epaint::RectShape::filled(rect, 6.0, tint);
     ui.painter()
-        .add(egui::epaint::RectShape::filled(rect, 6.0, tint).with_texture(texture.id(), all));
+        .add(shown.with_texture(texture.texture(), part));
 }
 
 /// Three dots that come and go: something is being made here.
@@ -242,13 +299,24 @@ pub(crate) fn coming(ui: &egui::Ui, rect: egui::Rect) {
 
 /// The strip of earlier rolls: a small picture for each, the open one marked
 /// and kept in sight. The one that was clicked.
-pub(crate) fn strip(
+pub(crate) fn strip<P: Shown>(
     ui: &mut egui::Ui,
-    rolls: &[(Option<&egui::TextureHandle>, Option<&str>, bool)],
+    rolls: &[(Option<&P>, Option<&str>, bool)],
     high: f32,
 ) -> Option<usize> {
-    let mut clicked = None;
     let size = egui::vec2(high / SHAPE, high);
+    strip_of(ui, size, |_| ALL, rolls)
+}
+
+/// [`strip`] of pictures of a `size`, each of the part of its roll's picture
+/// that `part` says.
+pub(crate) fn strip_of<P: Shown>(
+    ui: &mut egui::Ui,
+    size: egui::Vec2,
+    part: impl Fn(usize) -> egui::Rect,
+    rolls: &[(Option<&P>, Option<&str>, bool)],
+) -> Option<usize> {
+    let mut clicked = None;
     egui::ScrollArea::horizontal()
         .id_salt("earlier rolls")
         .auto_shrink([false, true])
@@ -263,7 +331,7 @@ pub(crate) fn strip(
                         let kind = egui::WidgetType::Button;
                         egui::WidgetInfo::selected(kind, true, *open, format!("Roll {}", at + 1))
                     });
-                    picture(ui, rect, *texture, false);
+                    part_of_picture(ui, rect, part(at), *texture, false);
                     let theme = theme::current(ui.ctx());
                     let edge = if *open {
                         egui::Stroke::new(2.0, theme.accent)
@@ -301,11 +369,20 @@ mod tests {
             ([200.0, 800.0], 1),
             ([1200.0, 150.0], 6),
         ] {
-            let (met, wide) = layout(6, room.into());
+            let (met, wide) = layout(6, SHAPE, room.into());
             assert_eq!(met, columns, "{room:?}");
             let rows = 6usize.div_ceil(met) as f32;
             assert!(met as f32 * (wide + GAP) - GAP <= room[0] + 0.1);
             assert!(rows * (wide * SHAPE + NAME + GAP) - GAP <= room[1] + 0.1);
+        }
+    }
+
+    /// Nine upright ones make a square wherever a window is about as broad as
+    /// it is high.
+    #[test]
+    fn nine_leave_no_hole() {
+        for room in [[527.0, 750.0], [551.0, 530.0], [300.0, 450.0]] {
+            assert_eq!(layout(9, 4.0 / 3.0, room.into()).0, 3, "{room:?}");
         }
     }
 

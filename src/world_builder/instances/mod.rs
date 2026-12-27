@@ -61,6 +61,8 @@ pub(crate) mod bake;
 mod build;
 mod forms;
 
+pub(crate) use build::forget_template;
+
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
 

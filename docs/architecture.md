@@ -766,7 +766,11 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   and lights. The catalogue and the vehicles both build with it.
 - [`crates/vehicles/src/`](../crates/vehicles/src/) - the seeded bodies: one builder per craft
   type, their liveries and colours, and `avatar_for_did` / `avatar_for_seed`, the
-  avatar somebody has before they save one.
+  avatar somebody has before they save one. A seed's avatar is that of the
+  recipe the seed says; `avatar_for_recipe` makes any other, a person's body from
+  the parts its numbers draw ([`rolled.rs`](../crates/records/src/pds/avatar/rolled.rs)), and
+  `words_for` names what came out in a name and a sentence
+  ([`words.rs`](../crates/records/src/pds/avatar/words.rs)).
 - [`src/listing/`](../src/listing/) - what the Catalogue window shows, which is
   the catalogue's entries, ready avatars and ready worlds side by side, with the
   search over all three.
@@ -1042,6 +1046,12 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   an item or a vehicle from its tree, and since #1842 a person, a beast or
   (#1875) a winged body as the game builds, hangs, dresses and stands it,
   built off the frame),
+  the [figure studio](../src/figure_studio/mod.rs) (#2121: small pictures of
+  avatars nobody wears yet, asked for by recipe and kept, a page of them one
+  after another beside the game, and a large one that turns; each stood up by
+  the player's own path on a stage high over the world, a few milliseconds a
+  frame, and let go once its texture is drawn; in the world only while
+  somebody asks),
   [diagnostics](../src/ui/diagnostics.rs) (the 5-tab metrics/anomaly HUD),
   [settings](../src/ui/settings.rs), the
   [gateway destination picker](../src/ui/gateway.rs) (opened by walking at the
@@ -1057,7 +1067,15 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   [new worlds](../src/ui/new_world/) (#2119: six candidates as small models,
   the recipe of the picked one line by line, each with a die and a lock; one
   can be walked through before it is taken, and what the owner placed comes
-  along). What is not about worlds in it stands in
+  along). Its sister, opened from the Avatar editor, is the window for
+  [new avatars](../src/ui/new_avatar/) (#2121: nine figures out of the figure
+  studio, one of them large and turning, the recipe of the picked one line by
+  line; one is tried on live and unsaved, with a way back, and what its owner
+  wears or put on a craft comes along). A part of a recipe is a number, which
+  nobody can choose: [`looks.rs`](../crates/records/src/pds/avatar/looks.rs)
+  reads off a body what is seen of a part ("Long, ginger"), gathers what there
+  is, and finds the number that gives what was chosen, a few steps a frame.
+  What is not about worlds or avatars in the two stands in
   [`rolling/`](../src/ui/rolling/), for whatever else is chosen by rolling:
   the candidates' grid, the history, the line with its lock, the sliders, the
   bar while one is tried out, and the making of pictures off the frame. The
@@ -1170,8 +1188,8 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   the few listed in the Catalogue alone (`CatalogueEntry::seeds_worlds`, #1940). Beside them,
   [`avatars.rs`](../src/listing/avatars.rs) lists the Catalogue's avatars
   (#1840): recipes, not stored records - each a slug, a name, its
-  `AvatarPins` and a start seed, built on demand by the pinned re-roll's hunt
-  and `vehicles::avatar_for_seed` and cached for the process. One entry
+  `AvatarPins` and a start seed, built on demand by a hunt for the first seed
+  that draws them and `vehicles::avatar_for_seed` and cached for the process. One entry
   per craft type, plus six people, six beasts and five winged bodies (an owl,
   a fruit bat, a sugar glider and two crosses, #1882) chosen by what the
   engine's own roll varies; a drift test holds every entry to its name. The

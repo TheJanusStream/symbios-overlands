@@ -3,10 +3,9 @@
 //!
 //! An entry is a **recipe**, not a stored record. The seeded builders
 //! already draw every kind of avatar from a seed
-//! ([`crate::vehicles::avatar_for_seed`]), and the Avatar editor's pinned
-//! re-roll already hunts the first seed at or after a start that draws a
-//! pinned family, craft type, style, ornateness and wear
-//! ([`AvatarPins::find_seed`], through [`SeedPins`]). So an entry is a slug,
+//! ([`crate::vehicles::avatar_for_seed`]), and
+//! [`AvatarPins::find_seed`] hunts the first seed at or after a start that
+//! draws a pinned family, craft type, style, ornateness and wear. So an entry is a slug,
 //! a name, a one-line description, its pins and a fixed start seed, and
 //! building it is that hunt and then that builder - nothing here draws a
 //! body of its own, and no body is built differently for being in the
@@ -43,7 +42,7 @@ use crate::pds::avatar::EngineAvatarRecord;
 use crate::pds::inventory::AvatarItem;
 use crate::seeded::{
     AirplaneType, AirshipType, AvatarPins, BoatType, ChassisFamily, CraftType, HelicopterType,
-    SeedPins, SkiffType,
+    SkiffType,
 };
 
 /// How many trials past its start an entry's hunt may take. The pinned
@@ -333,7 +332,7 @@ impl AvatarEntry {
     /// The seed the entry builds from: the first at or after its start
     /// that draws its pins.
     pub fn seed(&self) -> Option<u64> {
-        SeedPins::find_seed(&self.pins, self.start)
+        self.pins.find_seed(self.start)
     }
 
     /// The avatar this entry builds, built the first time it is asked for

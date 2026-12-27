@@ -16,6 +16,7 @@
 //! cargo run --bin render -- --avatar 1          # seed or DID
 //! cargo run --bin render -- --catalogue villa   # any catalogue slug
 //! cargo run --bin render -- --prim tube         # a single primitive kind
+//! cargo run --bin render -- --figures 0..8      # avatars as a window shows them
 //! cargo run --bin render -- --room 3            # the seeded settlement, flat
 //! cargo run --bin render -- --world 3           # the seeded WORLD, as the game
 //! #                                             # compiles it (terrain, streets,
@@ -85,10 +86,13 @@
 //! (seeds, `--generator` files or DIDs) and `--reference-figure` adds a
 //! 1.75 m mannequin as the ruler.
 //!
+//! `--figures` (see `figures.rs`, #2121) draws a sheet of the small pictures
+//! the game makes of avatars nobody wears yet, by the game's own studio.
+//!
 //! Subject precedence, when more than one is given: `--lineup` >
 //! `--generator` > `--rigged` > `--world` > `--terrain` > `--room` >
 //! `--prim` > `--wear` > `--catalogue` > `--avatar`, with the no-render modes
-//! ahead of all of them.
+//! ahead of all of them and `--figures` ahead of any subject.
 //!
 //! The same binary also hosts fourteen no-render modes that short-circuit
 //! before any render app stands up: the avatar surveys (`--family-seeds`,
@@ -138,11 +142,11 @@ use crate::vehicles::{build_for_did_in_livery, build_in_livery};
 // The game's modules under their own names, so that a path here reads as it does there.
 use symbios_overlands::{
     audio_mute, avatar, basis, boot_params, camera, catalogue, config, crossing, diagnostics,
-    drawn_environment, editor_gizmo, faults, grass, ground_cover, interaction, item_preview,
-    listing, loading, making, measure, mesher, network, next_region, notify, oauth, offload,
-    offscreen, pds, play, player, protocol, register_headless_atmosphere, seeded, shadow_reach,
-    sky_light, sound_bake, sound_clock, state, terrain, time_of_day, ui, urban, vehicles, water,
-    weather, wind, world_builder, worlds,
+    drawn_environment, editor_gizmo, faults, figure_studio, grass, ground_cover, interaction,
+    item_preview, listing, loading, making, measure, mesher, network, next_region, notify, oauth,
+    offload, offscreen, pds, play, player, protocol, register_headless_atmosphere, seeded,
+    shadow_reach, sky_light, sound_bake, sound_clock, state, terrain, time_of_day, ui, urban,
+    vehicles, water, weather, wind, world_builder, worlds,
 };
 
 #[cfg(test)]
@@ -160,6 +164,7 @@ mod cover;
 mod driver;
 mod editor;
 mod figure;
+mod figures;
 mod first_view;
 mod floating;
 mod game_camera;
@@ -382,6 +387,18 @@ struct Args {
     /// (#1807), to see what it wears follow the pose.
     #[arg(long, value_name = "GESTURE")]
     rigged_gesture: Option<String>,
+    /// The small pictures of avatars the game draws for somebody who looks for
+    /// a new one (#2121), four to a row, by the game's own studio: seeds
+    /// (`7`), all from one to another (`0..8`), or recipes as one line of text
+    /// (`"151:kind=boat/longship,wear=0.8"`). Prints what each is called and
+    /// said to be, its recipe, and how long the pictures took. See
+    /// `figures.rs`.
+    #[arg(long, num_args = 1.., value_name = "RECIPE")]
+    figures: Option<Vec<String>>,
+    /// With `--figures`: the first of them as the large figure, turned a step
+    /// further from tile to tile, then brought closer.
+    #[arg(long, requires = "figures")]
+    figures_large: bool,
     /// Catalogue subject: an entry slug (e.g. `villa`, `bench`, `wizard_tower`).
     #[arg(long)]
     catalogue: Option<String>,
@@ -801,6 +818,10 @@ struct EditorArgs {
     /// on an 853x480 screen with every glyph half again as tall.
     #[arg(long)]
     editor_ui_scale: Option<f32>,
+    /// With `--editor`: the colours of the interface, as the Settings window
+    /// offers them - `dark` (the default), `light` or `high-contrast`.
+    #[arg(long)]
+    editor_theme: Option<String>,
     /// With `--editor`: keep unsaved changes in this folder as the game keeps
     /// them beside its preferences (#2082), and ask about what an earlier run
     /// left there. Without it none are kept.
@@ -1630,6 +1651,17 @@ pub fn run() {
         std::process::exit(if clean { 0 } else { 1 });
     }
 
+    // `--figures`: the avatar window's own pictures, by its own studio (#2121).
+    if let Some(said) = &args.figures {
+        let recipes = figures::read(said).unwrap_or_else(|e| panic!("--figures {e}"));
+        let out = args
+            .out
+            .clone()
+            .unwrap_or_else(|| format!("{OUT_DIR}/figures.png"));
+        figures::draw(recipes, args.figures_large, out);
+        return;
+    }
+
     // `--catalogue-sizes [words]`: grow every entry a catalogue search finds
     // in one app with no renderer, print their boxes as JSON and exit (#1466).
     if let Some(words) = &args.catalogue_sizes {
@@ -1896,12 +1928,13 @@ pub fn run() {
             || (args.edit.editor_tab.is_none()
                 && args.edit.editor_select.is_none()
                 && args.edit.editor_ui_scale.is_none()
+                && args.edit.editor_theme.is_none()
                 && args.edit.editor_drafts.is_none()
                 && args.edit.editor_window.is_empty()
                 && args.edit.editor_script.is_none()
                 && !args.walk.editor_avatar),
-        "--editor-tab, --editor-select, --editor-ui-scale, --editor-drafts, --editor-window, \
-         --editor-script and --editor-avatar need --editor"
+        "--editor-tab, --editor-select, --editor-ui-scale, --editor-theme, --editor-drafts, \
+         --editor-window, --editor-script and --editor-avatar need --editor"
     );
     assert!(
         !args.walk.editor_avatar || args.edit.editor_tab.is_none(),
@@ -1985,6 +2018,14 @@ pub fn run() {
                     .unwrap_or_default(),
                 select: args.edit.editor_select.clone(),
                 ui_scale: args.edit.editor_ui_scale,
+                theme: args
+                    .edit
+                    .editor_theme
+                    .as_deref()
+                    .map(editor::parse_theme)
+                    .transpose()
+                    .unwrap_or_else(|e| panic!("{e}"))
+                    .unwrap_or_default(),
                 drafts: args.edit.editor_drafts.clone(),
                 windows: args
                     .edit

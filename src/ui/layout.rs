@@ -348,6 +348,8 @@ pub enum UiWindow {
     Settings,
     /// The window for new worlds (#2119).
     NewWorld,
+    /// The window for new avatars (#2121).
+    NewAvatar,
 }
 
 /// Where a slot's default position hugs horizontally. Vertically every
@@ -386,6 +388,7 @@ impl UiWindow {
             Self::Controls => "controls",
             Self::Settings => "settings",
             Self::NewWorld => "new_world",
+            Self::NewAvatar => "new_avatar",
         }
     }
 
@@ -430,7 +433,7 @@ impl UiWindow {
             Self::Settings => (Right, [300.0, 200.0]),
             // All of a small screen; its call site makes it smaller or larger
             // with the screen.
-            Self::NewWorld => (CenterLeft, [1240.0, 640.0]),
+            Self::NewWorld | Self::NewAvatar => (CenterLeft, [1240.0, 640.0]),
         };
         Slot { anchor, size }
     }
@@ -1379,6 +1382,7 @@ mod tests {
             UiWindow::Controls,
             UiWindow::Settings,
             UiWindow::NewWorld,
+            UiWindow::NewAvatar,
         ] {
             let (pos, size) = place_in(id.slot(), &[], avail);
             let rect = egui::Rect::from_min_size(pos, size);

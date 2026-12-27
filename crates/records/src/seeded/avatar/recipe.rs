@@ -532,6 +532,13 @@ impl AvatarRecipe {
         self
     }
 
+    /// This recipe with `part` drawn from `root` and every other as it is: how a
+    /// look that was chosen is put on ([`crate::pds::avatar::looks`]).
+    pub fn with_root(mut self, part: AvatarPart, root: u64) -> Self {
+        self.roots[part as usize] = root;
+        self
+    }
+
     /// Clothes a person of its style would wear, the first found from `root`
     /// on that go with the rest of them.
     fn dress(&mut self, root: u64) {

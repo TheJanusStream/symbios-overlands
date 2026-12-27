@@ -38,6 +38,7 @@ pub mod body;
 pub mod gait;
 pub mod kind;
 pub mod locomotion;
+pub mod looks;
 pub mod rolled;
 #[cfg(any(test, feature = "test-kit"))]
 pub(crate) mod small_vehicle;

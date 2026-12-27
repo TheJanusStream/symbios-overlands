@@ -22,25 +22,15 @@ pub(super) fn draw_tab(ui: &mut egui::Ui, ctx: &mut TabCtx, aim: &mut AimCtx, he
     // `attachments::draw_tab`.
     let owner_did = ctx.owner_did();
     ui.allocate_ui(egui::vec2(ui.available_width(), height), |ui| {
-        // The tree edits a generator body's tree; a rigged body has no tree
-        // to draw. #1265 f101: this used to promise the rigged editor was
-        // still coming (it shipped, as the Body tab) and to advise a bare
-        // re-roll, which lands back on a rigged body whenever
-        // `ChassisFamily::for_seed` rolls a rigged family - about one seed in
-        // six since the aircraft came (#1614, #1617), a beast one time in
-        // eight of those (#1808) and a winged body one in eight of the persons
-        // left (#1882). The Chassis pin row is
-        // the deterministic control, so the advice routes through it and
-        // names the five tree families by the labels that row actually shows
-        // (`ChassisFamily::label`).
+        // The tree edits a craft's parts; a rigged body has none to draw. The
+        // way to one is the window for new avatars, whose list of kinds has
+        // them all (#2121).
         let Some(visuals) = ctx.record.body.visuals_mut() else {
             ui.label(
                 egui::RichText::new(
                     "You're wearing a rigged body - sculpt it on the \
-                     Body tab. For a construction-kit body instead, \
-                     open Seed & re-roll below, lock Chassis to \
-                     Hover-boat, Airship, Land-skiff, Helicopter or \
-                     Airplane, and re-roll.",
+                     Body tab. For a craft made of parts instead, open \
+                     New avatar... above and choose one under Kind.",
                 )
                 .small()
                 .weak(),

@@ -514,6 +514,8 @@ pub(crate) fn cleanup_on_logout(
     // What was rolled in the window for new worlds (#2119), a world being
     // made and the way back from one: all of the session's own world.
     commands.insert_resource(crate::ui::new_world::NewWorld::default());
+    // And what was rolled in the window for new avatars (#2121).
+    commands.insert_resource(crate::ui::new_avatar::NewAvatar::default());
     // Grammar compile statuses (#829) describe the OLD session's world;
     // the next login's arrival compile rewrites its own set.
     commands.insert_resource(crate::world_builder::grammar_diag::GrammarDiagnostics::default());

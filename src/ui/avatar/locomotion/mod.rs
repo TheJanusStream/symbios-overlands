@@ -26,7 +26,6 @@ use crate::pds::avatar::EngineAvatarRecord;
 use crate::pds::{Fp, GaitParams, LocomotionConfig};
 use crate::player::LocalMovement;
 use crate::ui::avatar::TabCtx;
-use crate::ui::editable::SeedRowState;
 
 /// The Locomotion tab, wired to the editor (#1161).
 ///
@@ -34,13 +33,7 @@ use crate::ui::editable::SeedRowState;
 /// is the *editor's*: the scroll frame the tab body lives in, the standing
 /// note about what does and does not hold the body still, and the seed this
 /// tab falls back to when the record carries no gait section.
-pub(super) fn draw_tab(
-    ui: &mut egui::Ui,
-    ctx: &mut TabCtx,
-    height: f32,
-    seed_row: &SeedRowState,
-    movement: &LocalMovement,
-) {
+pub(super) fn draw_tab(ui: &mut egui::Ui, ctx: &mut TabCtx, height: f32, movement: &LocalMovement) {
     egui::ScrollArea::vertical()
         .auto_shrink([true, false])
         .max_height(height)
@@ -63,14 +56,9 @@ pub(super) fn draw_tab(
             );
             ui.add_space(4.0);
             // Master seed for the Idle-motion section's baseline + ⟲
-            // re-derive: the seed row's current value when it parses (the
-            // footer synced it to the DID seed on first draw), else the DID
-            // derivation every peer falls back to for a record without a
-            // gait section.
-            let fallback_seed = seed_row
-                .current_seed()
-                .or_else(|| ctx.did.map(crate::seeded::fnv1a_64))
-                .unwrap_or_default();
+            // re-derive: the DID derivation every peer falls back to for a
+            // record without a gait section.
+            let fallback_seed = ctx.did.map(crate::seeded::fnv1a_64).unwrap_or_default();
             // The body the preset carries, for the one preset sized by it
             // (#1803): disjoint from the two fields the panel edits.
             let record = &mut *ctx.record;

@@ -8,11 +8,11 @@ use std::process::ExitCode;
 use crate::config;
 
 use super::cli::{
-    CatalogueArgs, DetachArgs, DriveArgs, EventsArgs, FaceArgs, FollowArgs, GiftAction, GiftArgs,
-    JsonAction, LayArgs, LoadArgs, LookArgs, MoveArgs, OpeningsArgs, PlaceArgs, PlacementsArgs,
-    PlayAction, PlayArgs, RecordJsonArgs, RemoveArgs, RenewFireArgs, SaveArgs, ShapeAction,
-    ShapeArgs, ShapeNumberArgs, ThroughArgs, TravelArgs, UiAction, UiArgs, WalkToArgs, WorldAction,
-    WorldArgs,
+    AvatarAction, AvatarArgs, CatalogueArgs, DetachArgs, DriveArgs, EventsArgs, FaceArgs,
+    FollowArgs, GiftAction, GiftArgs, JsonAction, LayArgs, LoadArgs, LookArgs, MoveArgs,
+    OpeningsArgs, PlaceArgs, PlacementsArgs, PlayAction, PlayArgs, RecordJsonArgs, RemoveArgs,
+    RenewFireArgs, SaveArgs, ShapeAction, ShapeArgs, ShapeNumberArgs, ThroughArgs, TravelArgs,
+    UiAction, UiArgs, WalkToArgs, WorldAction, WorldArgs,
 };
 use super::control::protocol::{
     DriveSegment, LookSpec, Request, Response, SaveAnswer, ShapeNumbers, ShapeRequest, UnsavedEdits,
@@ -692,6 +692,29 @@ pub(super) fn load(args: LoadArgs) -> Result<ExitCode, String> {
     let socket = socket_for(args.account.name.as_deref())?;
     let started = control::client::call(&socket, &Request::Load { name: args.item })?;
     until_it_stands(&socket, &started, args.wait)
+}
+
+/// `avatar roll` and `avatar use` (#2121) beside the avatar as JSON.
+pub(super) fn avatar(args: AvatarArgs) -> Result<ExitCode, String> {
+    let json = |action| record_json(JsonRecord::Avatar, RecordJsonArgs { action });
+    match args.action {
+        AvatarAction::Get(get) => json(JsonAction::Get(get)),
+        AvatarAction::Set(set) => json(JsonAction::Set(set)),
+        AvatarAction::Roll(args) => ask(
+            args.account.name.as_deref(),
+            Request::AvatarRoll {
+                like: args.like,
+                keep: args.keep,
+            },
+        ),
+        AvatarAction::Use(args) => ask(
+            args.account.name.as_deref(),
+            Request::AvatarUse {
+                recipe: args.recipe,
+                leave_mine: args.leave_mine,
+            },
+        ),
+    }
 }
 
 /// `world roll` and `world use` (#2119): six new worlds in words, and the
