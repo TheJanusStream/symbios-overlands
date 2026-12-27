@@ -513,9 +513,9 @@ async fn on_own_ground(recipe: Recipe, did: &str, pace: &mut Pace) -> (RoomRecor
 /// seeded settlement would have, its churches and museums the landmarks, and
 /// what its seed would draw on its own ground is not asked: its scene is the
 /// even draw (#1772). The gateway and the owner's monument stand near the
-/// square's middle ([`crate::GatewaySpot::at_centre`]), the landing in front
-/// of them; the stands of trees and rocks and the ground cover keep to
-/// Berlin's parks and woods.
+/// square's middle, to either side of what a visitor sees, who looks across
+/// it at the city ([`crate::GatewaySpot::beside_view`]); the stands of trees
+/// and rocks and the ground cover keep to Berlin's parks and woods.
 async fn on_berlin(
     seed: u64,
     did: &str,
@@ -528,9 +528,10 @@ async fn on_berlin(
     world.strew_particles();
     pace.rest().await;
     // One of the sixteen winds, the seed's own (#2117).
-    let wind = (Recipe::for_seed(seed).seed_of(Aspect::Place) >> 60) as f32;
-    let turn = wind * std::f32::consts::TAU / 16.0;
-    let arrival = world.arrival_at_centre([libm::sinf(turn), libm::cosf(turn)]);
+    let drawn = Recipe::for_seed(seed).seed_of(Aspect::Place);
+    let turn = (drawn >> 60) as f32 * std::f32::consts::TAU / 16.0;
+    let way = [libm::sinf(turn), libm::cosf(turn)];
+    let arrival = world.arrival_at_centre(way, crate::room::monument::gate_side(seed));
     let landing = world.stand_arrival(arrival);
     pace.rest().await;
     let record = world.finish(landing, Some(square));

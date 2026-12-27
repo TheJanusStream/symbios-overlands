@@ -166,6 +166,8 @@ pub enum Use {
     Market,
     /// Beside a street: a lamp, a bench, a post.
     Wayside,
+    /// A light beside the way to the place, each like the others.
+    Light,
     /// Behind and between houses: wood, barrels, washing.
     Yard,
     /// On the edge of a broad street, along it: a wagon, a car.
@@ -203,6 +205,13 @@ pub struct Arrival {
     pub layout: Layout,
     /// Whether the gate stands on the right.
     pub gate_right: bool,
+}
+
+impl Arrival {
+    /// The way a visitor looks, a unit vector.
+    fn way(&self) -> [f32; 2] {
+        unit([self.toward[0] - self.at[0], self.toward[1] - self.at[1]])
+    }
 }
 
 /// A place laid out.
@@ -277,6 +286,14 @@ impl Side {
         match self {
             Self::Right => [-run[1], run[0]],
             Self::Left => [run[1], -run[0]],
+        }
+    }
+
+    /// The one across from it.
+    fn other(self) -> Self {
+        match self {
+            Self::Left => Self::Right,
+            Self::Right => Self::Left,
         }
     }
 }
@@ -1107,15 +1124,20 @@ impl<'a> Site<'a> {
         self.join_ways(arrival.at);
         self.line_ways();
         // Seen whole from outside, or from the midst of it as the plan has it.
-        let arrival = self.outlook().unwrap_or_else(|| self.opened(arrival));
+        let (arrival, leads) = match self.outlook() {
+            Some((arrival, leads)) => (arrival, Some(leads)),
+            // In the midst of it there is something to see already, as a rule.
+            None => {
+                let arrival = self.opened(arrival);
+                let leads = self.bare(&arrival).then(|| self.road_ahead(&arrival));
+                (arrival, leads)
+            }
+        };
         self.hamlets();
         // Nothing small stands at the visitor's elbow, nor between them and
         // the eye that looks over their shoulder: from there a lamp post is
         // as tall as the mountain behind it.
-        let way = unit([
-            arrival.toward[0] - arrival.at[0],
-            arrival.toward[1] - arrival.at[1],
-        ]);
+        let way = arrival.way();
         self.things.retain(|thing| {
             let [x, z] = [0, 1].map(|k| thing.stand.frame.at[k] - arrival.at[k]);
             let (ahead, beside) = (x * way[0] + z * way[1], x * way[1] - z * way[0]);
@@ -1132,15 +1154,18 @@ impl<'a> Site<'a> {
             let (x, z) = (tree[0] - arrival.at[0], tree[1] - arrival.at[1]);
             let (ahead, beside) = (x * way[0] + z * way[1], x * way[1] - z * way[0]);
             let near = (-13.0..5.0).contains(&ahead) && beside.abs() < 6.0;
-            // Within two metres and a half of a line of sight.
+            // As near a line of sight as a crown reaches.
             let hides = shown.iter().any(|&(at, _)| {
                 let far = apart(at, arrival.at).max(1.0);
                 let run = [0, 1].map(|k| (at[k] - arrival.at[k]) / far);
                 let along = x * run[0] + z * run[1];
-                (0.0..far).contains(&along) && (x * run[1] - z * run[0]).abs() < 2.5
+                (0.0..far).contains(&along) && (x * run[1] - z * run[0]).abs() < 3.5
             });
             !near && !hides
         });
+        if let Some(leads) = leads {
+            self.welcome(&arrival, &leads);
+        }
         let landmark = if self.perched() {
             let perch = &self.land.perches[0];
             Stand {

@@ -1116,7 +1116,9 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   ground-cover / particle scatters, a signature feature, fields and woods on the
   ground that is left (read off a derive-time proxy heightmap with the shapes on
   it), exactly one social gateway and the owner-identity
-  monument where the visitor arrives, a light
+  monument where the visitor arrives, to either side of what they look at, and
+  lights beside the way that leads them there
+  ([`vista.rs`](../crates/worlds/src/room/town/vista.rs), #2123), a light
   theme accent nudged back onto the natural derivers (fog tint, particle mood),
   and the layered ambient soundtrack. Avatar side: one of eight chassis
   families (boat / airship / humanoid / beast / winged / skiff / helicopter /

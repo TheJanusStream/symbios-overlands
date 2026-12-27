@@ -384,6 +384,7 @@ pub fn dress(
             Use::Hut => (5, 2),
             Use::Sail => (6, 1),
             Use::Seat => (7, 1),
+            Use::Light => (8, 1),
             Use::Fire => {
                 if let Some(entry) = style.things(Use::Fire).first().copied() {
                     let scale = (thing.stand.room / entry.footprint().clearance).clamp(1.0, 2.2);
@@ -407,8 +408,18 @@ pub fn dress(
                 continue;
             }
         };
+        // The lights before a place are its streets' own, where these have one.
+        let there = uses.get(&2).cloned().unwrap_or_default();
         let kinds = uses.entry(key).or_insert_with(|| {
             let mut all = style.things(thing.used);
+            if let (Use::Light, Some(&light)) = (thing.used, all.first()) {
+                if there.iter().any(|one| one.slug() == light.slug()) {
+                    return all;
+                }
+                if weight(light) > small_left && !there.is_empty() {
+                    return there[..1].to_vec();
+                }
+            }
             let lightest = all.iter().copied().min_by_key(|entry| weight(*entry));
             // The middle of a square takes no more than its share.
             let may = if thing.used == Use::Centre {

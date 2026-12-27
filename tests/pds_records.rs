@@ -166,9 +166,8 @@ fn default_landing_elides_none_and_round_trips() {
 
 /// Every seeded room carries a social gateway (#747) - a placed
 /// `social_gateway` generator whose tree contains exactly one Gateway
-/// zone - and a drop-pin default landing on the gate's forecourt (#774):
-/// clear of the spawn scatter, in front of the gate (closer to origin),
-/// on the same bearing.
+/// zone - and a drop-pin default landing a few steps from it (#774, #2123),
+/// clear of the spawn scatter.
 #[test]
 fn default_record_carries_social_gateway_and_landing() {
     let r = symbios_overlands::worlds::build_room_for_did(TEST_DID);
@@ -202,55 +201,13 @@ fn default_record_carries_social_gateway_and_landing() {
         landing.y.is_none(),
         "seeded landing is drop-pin (height from heightmap)"
     );
-    let landing_xz = landing.pos.0;
-    let landing_dist = (landing_xz[0].powi(2) + landing_xz[1].powi(2)).sqrt();
-    let gate_dist = (gate_xz[0].powi(2) + gate_xz[1].powi(2)).sqrt();
-
+    let [x, z] = landing.pos.0;
     // Clears the ±5 m spawn-scatter square.
-    assert!(
-        landing_dist > 5.0,
-        "landing inside spawn scatter: {landing_dist}m"
-    );
-    // In front of the gate (closer to the origin) - visitors step out and
-    // walk toward the gate and the settlement beyond it.
-    assert!(
-        gate_dist > landing_dist,
-        "landing not in front of the gate ({landing_dist}m vs {gate_dist}m)"
-    );
-    // On the same bearing from the origin (the forecourt axis).
-    let cross = (landing_xz[0] * gate_xz[1] - landing_xz[1] * gate_xz[0]).abs();
-    let sin_angle = cross / (landing_dist * gate_dist).max(1e-6);
-    assert!(
-        sin_angle < 0.02,
-        "landing off the gate bearing (sin {sin_angle})"
-    );
-
-    // Settlement themes anchor the gate to the landmark's approach: the
-    // gate is a gatehouse on the origin→landmark ray, closer to origin
-    // than the landmark (#774). (Road-growing themes have no `landmark`
-    // placement and use the central fallback - this arm is then skipped.)
-    if let Some(landmark_xz) = r.placements.iter().find_map(|p| match p {
-        Placement::Absolute {
-            generator_ref,
-            transform,
-            ..
-        } if generator_ref == "landmark" => {
-            Some([transform.translation.0[0], transform.translation.0[2]])
-        }
-        _ => None,
-    }) {
-        let landmark_dist = (landmark_xz[0].powi(2) + landmark_xz[1].powi(2)).sqrt();
-        assert!(
-            gate_dist < landmark_dist,
-            "gate not in front of the landmark ({gate_dist}m vs {landmark_dist}m)"
-        );
-        let cross = (gate_xz[0] * landmark_xz[1] - gate_xz[1] * landmark_xz[0]).abs();
-        let sin_angle = cross / (gate_dist * landmark_dist).max(1e-6);
-        assert!(
-            sin_angle < 0.02,
-            "gate off the landmark bearing (sin {sin_angle})"
-        );
-    }
+    let out = x.hypot(z);
+    assert!(out > 5.0, "landing inside spawn scatter: {out} m");
+    // The gate a few steps off, and not on the visitor.
+    let to_gate = (gate_xz[0] - x).hypot(gate_xz[1] - z);
+    assert!((5.0..25.0).contains(&to_gate), "the gate {to_gate} m off");
 }
 
 /// Two different DIDs produce different default recipes - the DID-keyed

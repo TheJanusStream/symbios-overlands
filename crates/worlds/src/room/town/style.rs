@@ -1025,6 +1025,8 @@ impl Style {
             Use::Centre => kit.centre,
             Use::Market => kit.market,
             Use::Wayside => kit.wayside,
+            // What a theme has beside its streets, its light comes first.
+            Use::Light => &kit.wayside[..1],
             Use::Yard => kit.yard,
             Use::Kerb => kit.kerb,
             Use::Hut => kit.hut,

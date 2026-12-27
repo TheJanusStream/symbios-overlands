@@ -737,9 +737,10 @@ fn default_room_carries_a_themed_settlement() {
 
 /// #1589: a seed drawing Berlin builds a room on its square with no
 /// seeded settlement - Berlin's buildings are its settlement - but its
-/// gateway and its owner's monument near the square's middle, the
-/// landing in front of the gate facing it, and its stands of trees,
-/// rocks and ground cover to keep to Berlin's parks and woods.
+/// gateway, its owner's monument and its banner near the square's middle,
+/// to either side of a landing that looks out between them at the city
+/// (#2123), and its stands of trees, rocks and ground cover to keep to
+/// Berlin's parks and woods.
 #[test]
 fn a_berlin_room_is_its_own_settlement() {
     use crate::seeded::RegionSource;
@@ -776,23 +777,35 @@ fn a_berlin_room_is_its_own_settlement() {
             _ => None,
         })
     };
-    let (gate, gate_dry) = absolute("social_gateway").expect("a gateway");
-    let (monument, monument_dry) = absolute("owner_monument").expect("a monument");
-    assert!(gate_dry && monument_dry, "both walk off Berlin's water");
     let landing = record.default_landing.expect("a landing");
     let [lx, lz] = landing.pos.0;
-    let (gate_d, landing_d) = (gate[0].hypot(gate[2]), lx.hypot(lz));
-    assert!((10.0..30.0).contains(&gate_d), "the gate {gate_d} m out");
-    assert!(landing_d < gate_d, "the landing in front of the gate");
+    let back = lx.hypot(lz);
+    assert!((6.0..12.0).contains(&back), "{back} m before the middle");
+    let pitch = landing.pitch_deg.expect("it says how far down it looks").0;
     assert!(
-        monument[0].hypot(monument[2]) < 40.0,
-        "the monument beside it"
+        (3.0..12.0).contains(&pitch),
+        "{pitch} degrees down: no city"
     );
-    // Facing the gate: along the bearing out from the origin.
+    // Each beside the view and in the first frame, the gate across from the
+    // two others, none in another.
     let facing =
         bevy::math::Quat::from_rotation_y(landing.yaw_deg.0.to_radians()) * bevy::math::Vec3::NEG_Z;
-    let out = bevy::math::Vec3::new(gate[0], 0.0, gate[2]).normalize();
-    assert!(facing.dot(out) > 0.99, "{facing} vs {out}");
+    let across = -(lx * facing.x + lz * facing.z) / back;
+    assert!(across > 0.99, "looking across the middle, {across}");
+    let stands = ["social_gateway", "owner_monument", "world_banner"].map(|name| {
+        let (at, dry) = absolute(name).expect(name);
+        assert!(dry, "{name} walks off Berlin's water");
+        let (x, z) = (at[0] - lx, at[2] - lz);
+        let ahead = x * facing.x + z * facing.z;
+        let aside = z * facing.x - x * facing.z;
+        assert!(ahead > 2.0 && aside.abs() > 3.5, "{name}: {ahead}, {aside}");
+        assert!(ahead.hypot(aside) < 25.0, "{name}: {ahead}, {aside}");
+        (ahead, aside)
+    });
+    let [gate, monument, banner] = stands;
+    assert!(gate.1 * monument.1 < 0.0 && gate.1 * banner.1 < 0.0);
+    let apart = (monument.0 - banner.0).hypot(monument.1 - banner.1);
+    assert!(apart > 3.0, "the banner {apart} m from the monument");
     // The natural dressing stays, to keep to Berlin's natural ground.
     assert!(
         record

@@ -135,6 +135,33 @@ fn a_visitor_arrives_in_front_of_something() {
     });
 }
 
+/// Who sees a place from outside is led in (#2123): lights stand beside the
+/// way from their feet to it, none of them on it nor at the visitor's elbow.
+#[test]
+fn lights_lead_a_visitor_from_outside_in() {
+    let (mut led, mut all) = (0, 0);
+    each(|name, _, Outline { town, .. }| {
+        let mut lights = 0;
+        for light in town.things.iter().filter(|thing| thing.used == Use::Light) {
+            let at = light.stand.frame.at;
+            lights += 1;
+            let off = apart(at, town.arrival.at);
+            assert!(off > 5.0, "{name}: a light {off} m from the visitor");
+            for street in &town.streets {
+                let mut runs = street.line.windows(2);
+                let clear = runs.all(|run| {
+                    crate::room::paths::off_segment(at, run[0], run[1]) > street.width * 0.5
+                });
+                assert!(clear, "{name}: a light on a street");
+            }
+        }
+        led += usize::from(lights > 1);
+        all += 1;
+    });
+    println!("{led} of {all} are led in");
+    assert!(led * 5 > all * 2, "only {led} of {all} are led in");
+}
+
 /// The same recipe lays out the same place.
 #[test]
 fn a_plan_is_drawn_alike_every_time() {

@@ -8,11 +8,20 @@ use crate::pds::generator::Placement;
 use crate::pds::room::DefaultLanding;
 use crate::pds::types::{Fp, Fp2, Fp3, Fp4, TransformData};
 use crate::room::gateway::gateway_entry;
+use crate::room::layout::{Court, Layout};
 use crate::room::monument::monument_entry;
 use crate::room::viewpoint::Viewpoint;
 use crate::{GatewaySpot, MonumentSpot};
 
 type Entry = &'static dyn CatalogueEntry;
+
+/// How far the arrival camera looks down on a square of Berlin (rad): so far
+/// that the roofs round it stand under some sky.
+const ON_A_SQUARE: f32 = 0.13;
+
+/// How far back from the square's middle they land (m), so that they look
+/// across it.
+const BACK: f32 = 9.0;
 
 /// Who stands at a world's arrival, and where (#747, #975, #1783).
 ///
@@ -24,6 +33,8 @@ type Entry = &'static dyn CatalogueEntry;
 /// reads as a bug, and an owner's face on a smashed plinth as an insult.
 pub(super) struct Arrival {
     viewpoint: Option<Viewpoint>,
+    /// How far the arrival camera looks down (rad).
+    pitch: f32,
     gate: Option<(Entry, GatewaySpot)>,
     monument: Option<(Entry, MonumentSpot)>,
     banner: Option<(Entry, MonumentSpot)>,
@@ -38,6 +49,7 @@ impl World<'_> {
         let pool = Some(self.seeds.place);
         Arrival {
             viewpoint: Some(viewpoint),
+            pitch: viewpoint.pitch,
             gate: gateway_entry(self.scene.theme, pool)
                 .map(|entry| (entry, GatewaySpot::at_viewpoint(&viewpoint))),
             monument: monument_entry(self.scene.theme, pool)
@@ -47,30 +59,33 @@ impl World<'_> {
         }
     }
 
-    /// The arrival on a square of Berlin: the gate near the middle, on the
-    /// `bearing` a landmark would have stood on, the monument beside it. Its
-    /// placements are pinned, so it has no banner standing - though it has one
-    /// to fly.
-    pub(super) fn arrival_at_centre(&self, bearing: [f32; 2]) -> Arrival {
-        let gate = gateway_entry(self.scene.theme, None).map(|entry| {
-            let spot = GatewaySpot::at_centre(bearing, entry.footprint().clearance);
-            (entry, spot)
-        });
-        let monument = gate.as_ref().and_then(|(gate, spot)| {
-            let entry = monument_entry(self.scene.theme, None)?;
-            let spot = MonumentSpot::beside_gate(
-                spot,
-                gate.footprint().clearance,
-                entry.footprint().clearance,
-                self.did,
-            );
-            Some((entry, spot))
-        });
+    /// The arrival on a square of Berlin: the visitor before its middle,
+    /// looking along `way` across it at the city, level, the gate on the right of the view
+    /// where `right` and the monument and the banner across from it (#2123).
+    /// With the gate in the midst of the picture and the camera at its rest,
+    /// they saw its threshold and the grass round it, and no city.
+    pub(super) fn arrival_at_centre(&self, way: [f32; 2], right: bool) -> Arrival {
+        let theme = self.scene.theme;
+        let (gate, monument) = (gateway_entry(theme, None), monument_entry(theme, None));
+        let banner = crate::catalogue::by_slug("world_banner");
+        let clear = |entry: Option<Entry>| entry.map_or(0.0, |entry| entry.footprint().clearance);
+        let court = Court {
+            gate: clear(gate),
+            monument: clear(monument),
+            banner: clear(banner),
+        };
+        let landing = way.map(|k| -k * BACK);
+        let stands = Layout::Forecourt.stands(landing, way, right, &court);
+        let beside = |entry, (at, _)| (entry, MonumentSpot::before_landing(landing, at));
         Arrival {
             viewpoint: None,
-            gate,
-            monument,
-            banner: None,
+            pitch: ON_A_SQUARE,
+            gate: gate.map(|entry| {
+                let spot = GatewaySpot::beside_view(landing, way, stands.gate.0);
+                (entry, spot)
+            }),
+            monument: monument.map(|entry| beside(entry, stands.monument)),
+            banner: banner.map(|entry| beside(entry, stands.banner)),
         }
     }
 
@@ -92,9 +107,7 @@ impl World<'_> {
             pos: Fp2(spot.landing),
             y: None,
             yaw_deg: Fp(spot.landing_yaw_deg),
-            pitch_deg: arrival
-                .viewpoint
-                .map(|viewpoint| Fp(viewpoint.pitch.to_degrees())),
+            pitch_deg: Some(Fp(arrival.pitch.to_degrees())),
             avoid_water: arrival.viewpoint.is_some(),
         })
     }

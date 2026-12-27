@@ -1,16 +1,10 @@
-//! Seeded gateway spot (#747, relocated #774) - where a room's social
+//! Seeded gateway spot (#747, #1777, #2123) - where a room's social
 //! gateway stands and where its forecourt landing pose lies.
 //!
 //! Every seeded room gets exactly one gateway: it is the room's
-//! connective tissue, not settlement dressing.
-//!
-//! The gate ([`GatewaySpot::for_landmark`]) is a gatehouse on the
-//! origin→landmark approach: it stands on that axis a short way *in
-//! front of* the settlement landmark (clearing its footprint), facing
-//! the origin, and the default landing sits just in front of the gate
-//! facing back toward the gate and the settlement beyond it. Visitors -
-//! and the owner logging in - arrive at the settlement frontage rather
-//! than an empty field at the region centre.
+//! connective tissue, not settlement dressing. It stands beside what a
+//! visitor sees from the landing, turned to them, and never in the midst
+//! of it: in the view is the place they came for.
 //!
 //! Facing convention: yaw follows the spawn path's
 //! `Quat::from_rotation_y(deg)`, whose forward vector is
@@ -18,26 +12,10 @@
 //! `yaw = atan2(-dx, -dz)`. The World Editor's `PlayerPose::from_transform`
 //! (Environment tab) is the empirically-verified inverse.
 
-/// Extra gap between the landmark's footprint edge and the gate, on top of
-/// both clearances, so the gatehouse frames the approach without crowding
-/// the landmark.
-const GATE_LANDMARK_MARGIN: f32 = 3.0;
-
-/// Floor on the gate's distance from origin, so a large landmark sitting
-/// close to spawn can't push its gatehouse back onto the spawn point.
-const MIN_GATE_DIST: f32 = 10.0;
-
-/// How far in front of the gate (toward the origin) the landing sits.
-const LANDING_STANDOFF: f32 = 4.5;
-
-/// Floor on the landing's distance from origin, so it clears the ±5 m
-/// spawn-scatter square even when the gate is at [`MIN_GATE_DIST`].
-const MIN_LANDING_DIST: f32 = 6.0;
-
 /// The gate a world of `theme` stands (#747): one of its
 /// [pool](gateway_pool) drawn by `seed` (#1783) - its own two times in
 /// three, a kindred theme's the rest - or, with no seed, its own: a Berlin
-/// square's, whose placements are pinned. The one the build places, and
+/// square's. The one the build places, and
 /// the one the settlement keeps its forecourt clear for (#1774).
 pub fn gateway_entry(
     theme: crate::seeded::ThemeArchetype,
@@ -127,91 +105,52 @@ pub(super) fn draw_from_pool(
     .map(|i| pool[i])
 }
 
+/// The yaw (rad) of what stands at `offset` and faces the landing at
+/// `landing`: to face a direction `d` it is `atan2(-d.x, -d.z)`.
+pub(super) fn turned_to(landing: [f32; 2], offset: [f32; 2]) -> f32 {
+    libm::atan2f(offset[0] - landing[0], offset[1] - landing[1])
+}
+
 /// Derived gateway placement for one room.
 #[derive(Clone, Copy, Debug)]
 pub struct GatewaySpot {
     /// World XZ of the gate structure's origin.
     pub offset: [f32; 2],
-    /// Structure yaw (radians around Y), facing the spawn origin - the
-    /// same convention as the settlement landmark.
+    /// Structure yaw (radians around Y), facing the landing - the same
+    /// convention as the settlement landmark.
     pub yaw_rad: f32,
     /// World XZ of the default landing on the gate's forecourt.
     pub landing: [f32; 2],
-    /// Landing facing in degrees (spawn `from_rotation_y` convention),
-    /// aimed at the gate.
+    /// Landing facing in degrees (spawn `from_rotation_y` convention):
+    /// what the visitor looks at, the gate beside it.
     pub landing_yaw_deg: f32,
 }
 
 impl GatewaySpot {
-    /// A gatehouse on the origin→landmark approach. `landmark_offset` is
-    /// the landmark's world XZ, `landmark_clearance` / `gate_clearance`
-    /// its and the gate's footprint radii. The gate stands on the same
-    /// ray from the origin, a footprint-clearing standoff in front of the
-    /// landmark; the landing sits [`LANDING_STANDOFF`] further toward the
-    /// origin.
-    pub fn for_landmark(
-        landmark_offset: [f32; 2],
-        landmark_clearance: f32,
-        gate_clearance: f32,
-    ) -> Self {
-        let d_l = (landmark_offset[0].powi(2) + landmark_offset[1].powi(2))
-            .sqrt()
-            .max(1e-3);
-        let bearing = [landmark_offset[0] / d_l, landmark_offset[1] / d_l];
-
-        let front_standoff = landmark_clearance + gate_clearance + GATE_LANDMARK_MARGIN;
-        let gate_dist = (d_l - front_standoff).max(MIN_GATE_DIST);
-        let offset = [bearing[0] * gate_dist, bearing[1] * gate_dist];
-
-        let landing_dist = (gate_dist - LANDING_STANDOFF).max(MIN_LANDING_DIST);
-        let landing = [bearing[0] * landing_dist, bearing[1] * landing_dist];
-
-        Self::finish(offset, landing, bearing)
-    }
-
-    /// A gatehouse near the region's middle, on `bearing` (a unit vector
-    /// from the origin): a Berlin region (#1589) has no settlement to front -
-    /// the city is its settlement - so its gate stands [`MIN_GATE_DIST`] and
-    /// its own clearance out, facing the origin, the landing in front of it.
-    pub fn at_centre(bearing: [f32; 2], gate_clearance: f32) -> Self {
-        let gate_dist = MIN_GATE_DIST + gate_clearance;
-        let offset = [bearing[0] * gate_dist, bearing[1] * gate_dist];
-        let landing_dist = (gate_dist - LANDING_STANDOFF).max(MIN_LANDING_DIST);
-        let landing = [bearing[0] * landing_dist, bearing[1] * landing_dist];
-        Self::finish(offset, landing, bearing)
-    }
-
     /// The gate at a seeded world's viewpoint (#1777): where its layout
     /// stands it (#2092, [`super::layout`]), outside the view down to the
     /// landmark, turned to face the landing. The landing looks along the
     /// viewpoint's own facing.
     pub fn at_viewpoint(viewpoint: &super::Viewpoint) -> Self {
-        let [lx, lz] = viewpoint.landing;
+        let landing = viewpoint.landing;
         let (offset, _) = viewpoint.stands.gate;
-        // Facing the landing: to face direction `d`, yaw = atan2(-d.x, -d.z).
-        let yaw_rad = libm::atan2f(offset[0] - lx, offset[1] - lz);
         Self {
             offset,
-            yaw_rad,
-            landing: viewpoint.landing,
+            yaw_rad: turned_to(landing, offset),
+            landing,
             landing_yaw_deg: viewpoint.yaw_deg(),
         }
     }
 
-    /// Shared tail: the gate faces the origin; the landing faces the gate
-    /// (i.e. along `+bearing`, away from the origin). `bearing` is the
-    /// unit origin→gate direction.
-    fn finish(offset: [f32; 2], landing: [f32; 2], bearing: [f32; 2]) -> Self {
-        // Gate faces origin: to face direction `d`, yaw = atan2(-d.x, -d.z);
-        // facing −bearing gives atan2(bearing.x, bearing.z).
-        let yaw_rad = offset[0].atan2(offset[1]);
-        // Landing faces the gate, i.e. +bearing.
-        let landing_yaw_deg = (-bearing[0]).atan2(-bearing[1]).to_degrees();
+    /// The gate at `offset`, turned to a landing at `landing` that looks
+    /// along `way`: on a square of Berlin (#1589, #2123), where the city is
+    /// the settlement and nothing stands to be looked at but it.
+    pub fn beside_view(landing: [f32; 2], way: [f32; 2], offset: [f32; 2]) -> Self {
         Self {
             offset,
-            yaw_rad,
+            yaw_rad: turned_to(landing, offset),
             landing,
-            landing_yaw_deg,
+            landing_yaw_deg: libm::atan2f(-way[0], -way[1]).to_degrees(),
         }
     }
 }
@@ -221,67 +160,23 @@ mod tests {
     use super::*;
 
     /// The spawn path applies `Quat::from_rotation_y(yaw_deg)`, whose
-    /// forward is `(-sin, -cos)`. This must equal the landing→gate
-    /// direction for every spot, or arrivals face the wrong way (the #747
-    /// mirror bug this fixes).
-    fn assert_landing_faces_gate(spot: &GatewaySpot, tag: &str) {
-        let rad = spot.landing_yaw_deg.to_radians();
-        let forward = [-rad.sin(), -rad.cos()];
-        let to_gate = [
-            spot.offset[0] - spot.landing[0],
-            spot.offset[1] - spot.landing[1],
-        ];
-        let len = (to_gate[0].powi(2) + to_gate[1].powi(2)).sqrt();
-        assert!(len > 1e-3, "{tag}: landing coincides with gate");
-        let dot = (forward[0] * to_gate[0] + forward[1] * to_gate[1]) / len;
-        assert!(
-            dot > 0.999,
-            "{tag}: landing yaw {} deg does not face the gate (dot {dot})",
-            spot.landing_yaw_deg
-        );
-    }
-
+    /// forward is `(-sin, -cos)`. The gate's front must point at the landing,
+    /// and the landing look along its way, or arrivals face the wrong way
+    /// (the #747 mirror bug).
     #[test]
-    fn for_landmark_puts_gate_on_the_approach() {
-        // Landmark 40 m out on a slanted bearing, clearance 6, gate 3.5.
-        let landmark = [24.0, 32.0]; // |.| = 40
-        let spot = GatewaySpot::for_landmark(landmark, 6.0, 3.5);
-
-        let d_l = 40.0_f32;
-        let d_g = (spot.offset[0].powi(2) + spot.offset[1].powi(2)).sqrt();
-        let d_a = (spot.landing[0].powi(2) + spot.landing[1].powi(2)).sqrt();
-        // Gate is in front of the landmark (closer to origin) but not at
-        // the centre; landing is in front of the gate.
-        assert!(d_g < d_l && d_g >= MIN_GATE_DIST, "gate dist {d_g}");
-        assert!(d_a < d_g && d_a >= MIN_LANDING_DIST, "landing dist {d_a}");
-        // Gate, landing and landmark are colinear from the origin (same
-        // bearing) - the gatehouse sits squarely on the approach.
-        let cross = spot.offset[0] * landmark[1] - spot.offset[1] * landmark[0];
-        assert!(cross.abs() < 1e-2, "gate off the landmark bearing: {cross}");
-        assert_landing_faces_gate(&spot, "for_landmark");
-    }
-
-    #[test]
-    fn for_landmark_floor_keeps_a_big_close_landmark_off_centre() {
-        // Landmark only 30 m out but huge (clearance 25): the naive
-        // standoff would push the gate to ~0 m; the floor holds it out.
-        let spot = GatewaySpot::for_landmark([0.0, 30.0], 25.0, 3.5);
-        let d_g = (spot.offset[0].powi(2) + spot.offset[1].powi(2)).sqrt();
-        assert!((d_g - MIN_GATE_DIST).abs() < 1e-3, "gate dist {d_g}");
-        assert_landing_faces_gate(&spot, "for_landmark floor");
-    }
-
-    #[test]
-    fn gate_faces_origin() {
-        // The gate's own yaw must point its front (−Z rotated) at the
-        // origin, matching the settlement landmark convention.
-        let spot = GatewaySpot::for_landmark([15.0, 20.0], 5.0, 3.5);
-        let rad = spot.yaw_rad;
-        let forward = [-rad.sin(), -rad.cos()];
-        let to_origin = [-spot.offset[0], -spot.offset[1]];
-        let len = (to_origin[0].powi(2) + to_origin[1].powi(2)).sqrt();
-        let dot = (forward[0] * to_origin[0] + forward[1] * to_origin[1]) / len;
-        assert!(dot > 0.999, "gate does not face origin (dot {dot})");
+    fn a_gate_beside_the_view_faces_the_landing_which_looks_past_it() {
+        let forward = |yaw: f32| [-yaw.sin(), -yaw.cos()];
+        let (landing, way, gate) = ([3.0, -2.0], [0.6, 0.8], [1.0, 9.0]);
+        let spot = GatewaySpot::beside_view(landing, way, gate);
+        assert_eq!((spot.offset, spot.landing), (gate, landing));
+        let to_landing = [landing[0] - gate[0], landing[1] - gate[1]];
+        let far = to_landing[0].hypot(to_landing[1]);
+        let faces = forward(spot.yaw_rad);
+        let dot = (faces[0] * to_landing[0] + faces[1] * to_landing[1]) / far;
+        assert!(dot > 0.999, "the gate faces the landing (dot {dot})");
+        let looks = forward(spot.landing_yaw_deg.to_radians());
+        let dot = looks[0] * way[0] + looks[1] * way[1];
+        assert!(dot > 0.999, "the landing looks along its way (dot {dot})");
     }
 
     /// Every gate and monument a pool names is one of its kind (#1783), and

@@ -360,13 +360,24 @@ pub fn landing_on(
                     avoid_water_clearance,
                     size,
                     ..
-                } if generator_ref == GATEWAY => Some(super::pad::snapped_absolute_anchor(
-                    &ground,
-                    generator_ref,
-                    transform,
-                    *avoid_water,
-                    avoid_water_clearance.0 * size.0,
-                )),
+                } if generator_ref == GATEWAY => {
+                    // One that says how far down it looks has its gate beside
+                    // the view, and keeps it there (#2123).
+                    let [gx, _, gz] = transform.translation.0;
+                    let (dx, dz) = (gx - recorded[0], gz - recorded[1]);
+                    if given.pitch_deg.is_some() && dx * dx + dz * dz > 1.0 {
+                        let to_gate = libm::atan2f(-dx, -dz).to_degrees();
+                        let off = (given.yaw_deg.0 - to_gate).rem_euclid(360.0);
+                        past = if off > 180.0 { off - 360.0 } else { off };
+                    }
+                    Some(super::pad::snapped_absolute_anchor(
+                        &ground,
+                        generator_ref,
+                        transform,
+                        *avoid_water,
+                        avoid_water_clearance.0 * size.0,
+                    ))
+                }
                 _ => None,
             }),
         None if landing.avoid_water => seeded_landmark(record, &ground)

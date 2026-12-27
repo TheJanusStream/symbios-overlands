@@ -233,7 +233,12 @@ fn seeded_room_bytes_are_pinned() {
 /// the look, 2026-12-24), and only the generator hashes moved; #2117 plans no
 /// town for a square any more only to read off it which way its gate stands
 /// (the owner let every unsaved world change, 2026-12-27): the way is one of
-/// sixteen winds, the seed's own, and only placements and landings moved.
+/// sixteen winds, the seed's own, and only placements and landings moved;
+/// #2123 lands the visitor before the square's middle, looking level across
+/// it, with the gate to one side of the view and the monument and a banner on
+/// the other, where they had looked down at the gate's threshold and the
+/// grass: placements and landings moved, and there is one generator more, the
+/// banner.
 #[test]
 fn seeded_berlin_room_bytes_are_pinned() {
     use symbios_overlands::seeded::{RegionSource, SourceKind, fnv1a_64};

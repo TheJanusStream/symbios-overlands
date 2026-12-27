@@ -10,7 +10,7 @@
 //! visitor's own meadow is half of the picture: where there is no height to
 //! look from and there is room for one, a [`Brow`] is raised for them.
 
-use super::{Arrival, PlaceKind, Site, Street, Use, along, length};
+use super::{Arrival, Frame, PlaceKind, Side, Site, Street, Use, along, length};
 use crate::pds::types::Fp;
 use crate::pds::{LandShapeKind, ShapedPiece};
 use crate::room::land::{apart, unit};
@@ -69,7 +69,17 @@ const WAY_IN: f32 = 2.8;
 const STEEPEST: f32 = 0.4;
 
 /// How wide the spot is that a visitor stands on (m).
-const YARD: f32 = 7.5;
+const YARD: f32 = 4.6;
+
+/// How far apart the lights beside the way in stand, and how many there are
+/// at the most: in pairs before a town, one after the other in the country.
+const LIGHTS: (f32, usize) = (10.0, 12);
+const FEW_LIGHTS: (f32, usize) = (13.0, 5);
+
+/// How near ahead of a visitor the first light stands (m): any nearer a
+/// lamp is as tall as the mountain behind it, and farther off a lantern sinks
+/// behind the edge of the height they stand on.
+const FIRST_LIGHT: f32 = 6.5;
 
 /// A rise in the ground made for the visitor alone, its top level.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -148,6 +158,13 @@ impl Brow {
     }
 }
 
+/// The way a visitor from outside goes on, from where they land.
+#[derive(Clone, Debug, Default)]
+pub(super) struct WayIn {
+    line: Vec<[f32; 2]>,
+    width: f32,
+}
+
 /// A spot and what speaks for it.
 #[derive(Clone, Copy)]
 struct Spot {
@@ -163,7 +180,7 @@ struct Spot {
 impl Site<'_> {
     /// An arrival outside the place, and its way in, where the seed says so
     /// and the land has a spot for it; the way is laid already.
-    pub(super) fn outlook(&mut self) -> Option<Arrival> {
+    pub(super) fn outlook(&mut self) -> Option<(Arrival, WayIn)> {
         let often = match self.place {
             PlaceKind::HarbourFront => HARBOUR,
             _ => FROM_OUTSIDE,
@@ -222,6 +239,14 @@ impl Site<'_> {
             if spot.brow > 0.0 && !self.gentle(&brow, &way_in) {
                 continue;
             }
+            let leads = if way_in.len() > 1 {
+                WayIn {
+                    line: way_in.clone(),
+                    width: WAY_IN,
+                }
+            } else {
+                self.road_on(spot.at, way)
+            };
             if way_in.len() > 1 {
                 let off = |at: [f32; 2]| {
                     way_in
@@ -244,21 +269,166 @@ impl Site<'_> {
                 let [x, z] = way;
                 [spot.at[0] + x * out, spot.at[1] + z * out]
             });
-            self.way(yard.to_vec(), YARD, !self.in_the_country());
+            let paved = !self.in_the_country();
+            // Painted no wider than a trodden one, however far a theme paves.
+            let apron = if paved { self.style.look.apron } else { 0.0 };
+            let width = (YARD - 2.0 * apron).max(1.6);
+            self.way(yard.to_vec(), width, paved);
             // And no tree of the place's before their eyes.
             self.trees.retain(|&(tree, _)| {
                 let (x, z) = (tree[0] - spot.at[0], tree[1] - spot.at[1]);
                 let (ahead, aside) = (x * way[0] + z * way[1], x * way[1] - z * way[0]);
                 !(-12.0..45.0).contains(&ahead) || aside.abs() > 7.0 + 0.5 * ahead.max(0.0)
             });
-            return Some(Arrival {
+            let arrival = Arrival {
                 at: spot.at,
                 toward: spot.toward,
                 layout,
                 gate_right,
-            });
+            };
+            return Some((arrival, leads));
         }
         None
+    }
+
+    /// Whether hardly anything small stands before a visitor at `arrival`: on
+    /// a broad square, or a street without a lamp.
+    pub(super) fn bare(&self, arrival: &Arrival) -> bool {
+        let way = arrival.way();
+        let before = self.things.iter().filter(|thing| {
+            let [x, z] = [0, 1].map(|k| thing.stand.frame.at[k] - arrival.at[k]);
+            let (ahead, aside) = (x * way[0] + z * way[1], x * way[1] - z * way[0]);
+            (7.5..32.0).contains(&ahead) && aside.abs() < 4.0 + 0.6 * ahead
+        });
+        before.count() < 3
+    }
+
+    /// The road a visitor at `arrival` stands on - or, where there is none,
+    /// the way they look, as wide as a lane.
+    pub(super) fn road_ahead(&self, arrival: &Arrival) -> WayIn {
+        let way = arrival.way();
+        let road = self.road_on(arrival.at, way);
+        if length(&road.line) > 20.0 {
+            return road;
+        }
+        let end = [0, 1].map(|k| arrival.at[k] + way[k] * 34.0);
+        WayIn {
+            line: vec![arrival.at, end],
+            width: WAY_IN,
+        }
+    }
+
+    /// The road a visitor stands on at `at`, from there on the way they look.
+    fn road_on(&self, at: [f32; 2], way: [f32; 2]) -> WayIn {
+        let near = |street: &&Street| {
+            let mut runs = street.line.windows(2);
+            runs.any(|run| off_segment(at, run[0], run[1]) < 3.0)
+        };
+        let Some(road) = self.streets.iter().find(near) else {
+            return WayIn::default();
+        };
+        let steps = (length(&road.line) / 4.0) as usize;
+        let mut line: Vec<_> = (0..=steps)
+            .map(|k| along(&road.line, k as f32 * 4.0).0)
+            .collect();
+        let here = (0..line.len())
+            .min_by(|&a, &b| apart(line[a], at).total_cmp(&apart(line[b], at)))
+            .unwrap_or(0);
+        let ahead = |p: [f32; 2]| (p[0] - at[0]) * way[0] + (p[1] - at[1]) * way[1];
+        if ahead(line[line.len() - 1]) >= ahead(line[0]) {
+            line.drain(..here);
+        } else {
+            line.truncate(here + 1);
+            line.reverse();
+        }
+        WayIn {
+            line,
+            width: road.width,
+        }
+    }
+
+    /// Sets out what is near a visitor who sees the place from outside, or
+    /// from a bare spot in the midst of it (#2123): lights beside the way in,
+    /// so that a line leads the eye from their feet to the first houses; and
+    /// where the gate is behind them, something of the people's own and a tree
+    /// at the picture's edge, or the half of it below the roofs would be bare
+    /// ground.
+    pub(super) fn welcome(&mut self, arrival: &Arrival, leads: &WayIn) {
+        let way = arrival.way();
+        let stands = arrival
+            .layout
+            .stands(arrival.at, way, arrival.gate_right, &self.style.court)
+            .all();
+        // In none of them, nor between one and the eye.
+        let clear = |at: [f32; 2], room: f32| {
+            let mut stands = stands.iter();
+            stands.all(|&(stand, clear)| {
+                apart(stand, at) > clear + room + 0.6
+                    && off_segment(at, arrival.at, stand) > room + 0.3
+            })
+        };
+        // On the gate's side of the view, or across from it.
+        let spot = |ahead: f32, aside: f32| {
+            let aside = if arrival.gate_right { aside } else { -aside };
+            [
+                arrival.at[0] + way[0] * ahead - way[1] * aside,
+                arrival.at[1] + way[1] * ahead + way[0] * aside,
+            ]
+        };
+        let open = matches!(arrival.layout, Layout::Rise | Layout::Foot);
+        let (leafy, far, wide, size) = (
+            self.roll.chance(0.65),
+            self.roll.between(8.0, 14.0),
+            self.roll.between(10.5, 13.0),
+            self.roll.between(0.75, 1.0),
+        );
+        if open {
+            // Turned to the visitor, as they were left there.
+            let things = [
+                (spot(9.0, 6.4), 2.2, Use::Yard),
+                (spot(13.5, 5.6), 1.0, Use::Seat),
+            ];
+            for (at, room, used) in things {
+                if clear(at, room) {
+                    let to = [arrival.at[0] - at[0], arrival.at[1] - at[1]];
+                    self.thing_at(Frame::new(at, to), room, used);
+                }
+            }
+        }
+        let landmark = self.shown_landmark();
+        let edge = spot(far, if open { wide } else { -wide });
+        if leafy
+            && arrival.layout != Layout::Shore
+            && clear(edge, 2.5)
+            && off_segment(edge, arrival.at, landmark) > 7.0
+        {
+            self.tree(edge, size);
+        }
+        let pairs = !self.in_the_country();
+        let (stride, most) = if pairs { LIGHTS } else { FEW_LIGHTS };
+        let end = length(&leads.line);
+        let (mut out, mut left) = (FIRST_LIGHT, most);
+        let mut side = Side::BOTH[usize::from(arrival.gate_right != open)];
+        while out < end - 2.0 && left > 0 {
+            let (at, run) = along(&leads.line, out);
+            let sides = [side, side.other()];
+            for side in &sides[..if pairs { 2 } else { 1 }] {
+                let aside = side.out(run);
+                let off = leads.width * 0.5 + 1.0;
+                let at = [at[0] + aside[0] * off, at[1] + aside[1] * off];
+                // Nor in the midst of a broad street that crosses or joins.
+                let on_a_street = self.streets.iter().any(|street| {
+                    let mut runs = street.line.windows(2);
+                    runs.any(|run| off_segment(at, run[0], run[1]) < street.width * 0.5 + 0.6)
+                });
+                if clear(at, 0.9) && !on_a_street && left > 0 {
+                    self.thing_at(Frame::new(at, [-aside[0], -aside[1]]), 0.9, Use::Light);
+                    left -= 1;
+                }
+            }
+            side = side.other();
+            out += stride;
+        }
     }
 
     /// Whether the place has more meadow than street.
@@ -344,10 +514,7 @@ impl Site<'_> {
     /// under trees.
     pub(super) fn opened(&mut self, arrival: Arrival) -> Arrival {
         let (says, kind) = (self.roll.unit(), self.roll.unit());
-        let way = unit([
-            arrival.toward[0] - arrival.at[0],
-            arrival.toward[1] - arrival.at[1],
-        ]);
+        let way = arrival.way();
         let layout = match kind {
             k if k < 0.45 && self.in_the_country() => Layout::Grove,
             k if k < 0.7 => Layout::Foot,
