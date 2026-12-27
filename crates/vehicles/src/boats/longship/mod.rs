@@ -35,9 +35,10 @@ mod stowage;
 use crate::parts::PartCtx;
 use crate::pds::generator::Generator;
 use crate::pds::texture::SovereignMaterialSettings;
-use crate::seeded::avatar::character::AvatarCharacter;
 use crate::seeded::scene::ThemeArchetype;
-use crate::seeded::{BoatBlueprint, LongshipVariant, OrnatenessTier, ParticleAura, WearTier};
+use crate::seeded::{
+    AvatarSeed, BoatBlueprint, LongshipVariant, OrnatenessTier, ParticleAura, WearTier,
+};
 
 use super::super::craftwork::planked::Skin;
 use super::super::craftwork::{Coat, Grain, Work, stock, thrift};
@@ -86,7 +87,7 @@ const FORM: FinlessForm = FinlessForm {
 pub(super) struct Longship;
 
 impl BoatCraft for Longship {
-    fn profile(&self, bp: &BoatBlueprint, _seed: u64) -> HullProfile {
+    fn profile(&self, bp: &BoatBlueprint, _seed: AvatarSeed) -> HullProfile {
         profile_of(bp)
     }
 
@@ -123,7 +124,7 @@ impl BoatCraft for Longship {
         }
     }
 
-    fn fx_mount(&self, aura: ParticleAura, hull: &HullProfile, _seed: u64) -> [f32; 3] {
+    fn fx_mount(&self, aura: ParticleAura, hull: &HullProfile, _seed: AvatarSeed) -> [f32; 3] {
         match aura {
             // The sloop's rule, and 59 of her 75 seeds carry it: the after
             // end of the wetted length, just under the surface.
@@ -150,7 +151,7 @@ impl BoatCraft for Longship {
         Propulsion::Sail
     }
 
-    fn overall_beam(&self, hull: &HullProfile, seed: u64) -> f32 {
+    fn overall_beam(&self, hull: &HullProfile, seed: AvatarSeed) -> f32 {
         overall_beam_of(hull, LongshipVariant::for_seed(seed))
     }
 }
@@ -205,8 +206,8 @@ pub(super) struct LongshipKind {
 }
 
 impl LongshipKind {
-    pub(super) fn for_seed(seed: u64) -> Self {
-        let folk = Folk::of(AvatarCharacter::for_seed(seed).style);
+    pub(super) fn for_seed(seed: AvatarSeed) -> Self {
+        let folk = Folk::of(seed.character.style);
         Self {
             folk,
             voyage: Voyage::for_folk(folk, seed),
@@ -351,7 +352,7 @@ struct Fit<'a> {
     kind: LongshipKind,
     ornateness: OrnatenessTier,
     wear: WearTier,
-    seed: u64,
+    seed: AvatarSeed,
 }
 
 /// The longship dressed for the tiers `ctx` carries, as `kind` says - what

@@ -74,6 +74,8 @@ use overlands_records::{basis, making, measure, mesher, pds, seeded};
 pub static BODIES: overlands_records::bodies::SeededBodies =
     overlands_records::bodies::SeededBodies {
         avatar_for_seed,
+        avatar_for_recipe,
+        words_for,
         build_humanoid_for_seed,
         #[cfg(not(target_arch = "wasm32"))]
         build_in_livery,
@@ -82,7 +84,7 @@ pub static BODIES: overlands_records::bodies::SeededBodies =
         #[cfg(not(target_arch = "wasm32"))]
         ground_ride_height,
         #[cfg(not(target_arch = "wasm32"))]
-        livery_name: livery::name_for_seed,
+        livery_name: livery_name_for_seed,
         #[cfg(not(target_arch = "wasm32"))]
         voice_label,
     };
@@ -102,6 +104,8 @@ mod lights;
 pub mod livery;
 pub mod parts;
 #[cfg(test)]
+mod recipe_tests;
+#[cfg(test)]
 mod record_tests;
 mod skiffs;
 
@@ -120,11 +124,12 @@ pub const CRAFT_RECORD_SHARE: usize = 59_000;
 use crate::pds::AVATAR_COLLECTION;
 use crate::pds::avatar::AvatarRecord;
 use crate::pds::avatar::body::AvatarBody as RecordBody;
+use crate::pds::avatar::words::AvatarWords;
 use crate::pds::types::{Fp, Fp3};
 use crate::seeded::{
-    AirshipBlueprint, AvatarFx, AvatarGait, AvatarPalette, ChassisFamily, NOMINAL_AIRSHIP_LEN,
-    NOMINAL_BODY_LEN, NOMINAL_FUSELAGE_LEN, NOMINAL_HULL_LEN, ParticleAura, VehicleBlueprint,
-    fnv1a_64,
+    AirshipBlueprint, AvatarFx, AvatarGait, AvatarKind, AvatarPalette, AvatarRecipe, AvatarSeed,
+    ChassisFamily, NOMINAL_AIRSHIP_LEN, NOMINAL_BODY_LEN, NOMINAL_FUSELAGE_LEN, NOMINAL_HULL_LEN,
+    ParticleAura, VehicleBlueprint, fnv1a_64,
 };
 
 use crate::pds::avatar::gait::GaitParams;
@@ -418,6 +423,59 @@ pub fn avatar_for_seed(seed: u64) -> AvatarRecord {
     }
 }
 
+/// The avatar a recipe says (#2121), the seed's own where the recipe is a seed's:
+/// `avatar_for_recipe(&AvatarRecipe::for_seed(seed))` is [`avatar_for_seed`].
+pub fn avatar_for_recipe(recipe: &AvatarRecipe) -> AvatarRecord {
+    let parts = recipe.vehicle();
+    let (body, locomotion) = match RecordBody::rolled(recipe) {
+        Some(body) => {
+            let locomotion = on_foot(&body, parts);
+            (body, locomotion)
+        }
+        None => build_craft(parts, None),
+    };
+    AvatarRecord {
+        lex_type: AVATAR_COLLECTION.into(),
+        body,
+        locomotion,
+        gait: Some(gait_of(parts)),
+        saved: Default::default(),
+    }
+}
+
+/// The locomotion of a rigged body, fitted to it as a seeded one's is; a person
+/// travels at the pace of the walk.
+fn on_foot(body: &RecordBody, parts: AvatarSeed) -> LocomotionConfig {
+    let mut fitted = HumanoidParams::default();
+    if let RecordBody::Rigged(rigged) = body
+        && let Some(resolved) = &rigged.resolved
+    {
+        fitted = crate::pds::avatar::fit_on_foot(&resolved.body, &fitted);
+    }
+    if parts.character.chassis == ChassisFamily::Humanoid {
+        fitted.walk_speed = Fp(seeded_travel_speed(
+            AvatarGait::for_seed(parts.walk).step_cadence,
+        ));
+    }
+    fitted.into_config()
+}
+
+/// What `avatar`, made by [`avatar_for_recipe`] of `recipe`, is called and what is
+/// said of it.
+pub fn words_for(recipe: &AvatarRecipe, avatar: &AvatarRecord) -> AvatarWords {
+    if let AvatarKind::Craft(craft) = recipe.kind {
+        let livery = livery::name_for_seed(recipe.vehicle());
+        return AvatarWords::of_craft(recipe, craft, livery, &avatar.locomotion);
+    }
+    match (&avatar.body, &avatar.gait) {
+        (RecordBody::Rigged(rigged), Some(gait)) => match &rigged.resolved {
+            Some(resolved) => AvatarWords::of_body(&resolved.body, gait, &avatar.locomotion),
+            None => AvatarWords::default(),
+        },
+        _ => AvatarWords::default(),
+    }
+}
+
 /// Build the full seeded default avatar (body + locomotion) for a
 /// DID. Deterministic: every peer derives the identical record.
 pub fn build_for_did(did: &str) -> (RecordBody, LocomotionConfig) {
@@ -478,6 +536,13 @@ fn build_seeded(seed: u64, livery: Option<usize>) -> (RecordBody, LocomotionConf
     if family == ChassisFamily::Winged {
         return (RecordBody::winged_seeded(seed), winged_locomotion(seed));
     }
+    build_craft(seed.into(), livery)
+}
+
+/// A vehicle, whole: the drawing of its craft type, its aura and its voice, and the drive that goes with it. What a seed
+/// alone says and what a recipe says ([`avatar_for_recipe`]) both come through here, as an [`AvatarSeed`].
+fn build_craft(seed: AvatarSeed, livery: Option<usize>) -> (RecordBody, LocomotionConfig) {
+    let family = seed.character.chassis;
     // No visual-root scale: the airship-class bridge of #1361 carried a
     // uniform factor here (and a matching one into the FX, because a particle
     // sprite is sized in world metres rather than in its emitter's frame)
@@ -494,10 +559,10 @@ fn build_seeded(seed: u64, livery: Option<usize>) -> (RecordBody, LocomotionConf
             helicopter_locomotion(seed),
         ),
         ChassisFamily::Airplane => (airplanes::build(seed, livery), airplane_locomotion(seed)),
-        // Handled above; a family added later lands here loudly rather
-        // than silently assembling nothing.
+        // The rigged families never come here ([`build_seeded`]); a family added
+        // later lands here loudly rather than silently assembling nothing.
         ChassisFamily::Humanoid | ChassisFamily::Beast | ChassisFamily::Winged => {
-            unreachable!("the rigged families return above")
+            unreachable!("a rigged body is not a craft")
         }
     };
     // Seeded FX: hang the style's signature particle aura (floored to the
@@ -509,12 +574,12 @@ fn build_seeded(seed: u64, livery: Option<usize>) -> (RecordBody, LocomotionConf
     // turns the wake floor into steam from her funnel (#1370), and an
     // air-cooled engine has no radiator to steam, so a dune buggy's picked
     // steam is her exhaust (#1374).
-    let fx = AvatarFx::for_seed(seed);
+    let fx = AvatarFx::for_character(&seed.character);
     let fx = AvatarFx {
         aura: fx::drawn_aura(fx.aura, fx::drive_of(family, seed)),
         ..fx
     };
-    let accent = AvatarPalette::for_seed(seed).primary_accent;
+    let accent = AvatarPalette::for_character(&seed.character).primary_accent;
     fx::attach(
         &mut visuals,
         &fx,
@@ -524,6 +589,12 @@ fn build_seeded(seed: u64, livery: Option<usize>) -> (RecordBody, LocomotionConf
         seed,
     );
     (RecordBody::generator(visuals), loco)
+}
+
+/// The scheme the craft of `seed` is painted in ([`livery::name_for_seed`]).
+#[cfg(not(target_arch = "wasm32"))]
+fn livery_name_for_seed(seed: u64) -> Option<&'static str> {
+    livery::name_for_seed(seed)
 }
 
 /// What the seeded avatar for `seed` sounds like, in one line: its voice, the
@@ -571,7 +642,7 @@ fn engine_stature(seed: u64) -> f32 {
 ///
 /// Vehicles author their stern at local `-Z`, so an aft mount rides behind the
 /// craft once the 180° travel-facing yaw is applied.
-fn fx_mount(aura: ParticleAura, family: ChassisFamily, seed: u64) -> [f32; 3] {
+fn fx_mount(aura: ParticleAura, family: ChassisFamily, seed: AvatarSeed) -> [f32; 3] {
     match family {
         // A tight aura around the torso (chest height), not floating overhead.
         ChassisFamily::Humanoid | ChassisFamily::Beast | ChassisFamily::Winged => [0.0, 0.45, 0.0],
@@ -762,7 +833,8 @@ pub(crate) fn ground_ride_height(loco: &LocomotionConfig) -> Option<f32> {
 /// drive is the one validated with the scale bridge. The suspension spring,
 /// buoyancy and lateral grip scale with the derived mass so the hull keeps her
 /// hover ride height whatever she weighs.
-fn boat_locomotion(seed: u64) -> LocomotionConfig {
+fn boat_locomotion(seed: impl Into<AvatarSeed>) -> LocomotionConfig {
+    let seed = seed.into();
     let bp = VehicleBlueprint::from_seed(seed);
     let b = bp.as_ref().and_then(VehicleBlueprint::boat);
     let (feel, draft, drawn_beam) = boats::feel_and_draft(seed);
@@ -869,7 +941,8 @@ const AIRSHIP_REF_GIRTH: f32 =
 /// everything she draws, her airscrews' discs swept whole
 /// (`airships::build`): a landed airship rests on her lowest point rather
 /// than on air under it (#1612).
-fn airship_locomotion(seed: u64) -> LocomotionConfig {
+fn airship_locomotion(seed: impl Into<AvatarSeed>) -> LocomotionConfig {
+    let seed = seed.into();
     let (feel, half_extents, (length, girth)) = airships::feel_and_box(seed);
     let mut p = HelicopterParams::default();
     let mass = AIRSHIP_REF_MASS
@@ -911,7 +984,8 @@ const HELICOPTER_REF_MASS: f32 = 120.0;
 /// scale with her box's inertia ([`rotor_torques`]), so she turns and rights
 /// as a default body with her numbers would, whatever her size; and the
 /// hover thrust cancels her weight, the preset's invariant.
-fn helicopter_locomotion(seed: u64) -> LocomotionConfig {
+fn helicopter_locomotion(seed: impl Into<AvatarSeed>) -> LocomotionConfig {
+    let seed = seed.into();
     let (feel, half_extents, length) = helicopters::feel_and_box(seed);
     let mut p = HelicopterParams::default();
     let mass = (HELICOPTER_REF_MASS * feel.mass_factor * (length / NOMINAL_FUSELAGE_LEN))
@@ -950,7 +1024,8 @@ const AIRPLANE_REF_LEN: f32 = 3.0;
 /// stands where she draws it ([`airplanes::AirplaneLayout`]) - the mains,
 /// the shorter tail wheel that sits her tail-down, her centre of mass over
 /// her wing.
-fn airplane_locomotion(seed: u64) -> LocomotionConfig {
+fn airplane_locomotion(seed: impl Into<AvatarSeed>) -> LocomotionConfig {
+    let seed = seed.into();
     let (feel, layout, length) = airplanes::feel_and_layout(seed);
     let mut p = AirplaneParams::default();
     let mass =
@@ -993,7 +1068,8 @@ fn airplane_locomotion(seed: u64) -> LocomotionConfig {
 /// chassis's and the drive is the one validated with the scale bridge. The
 /// suspension and grip scale with the derived mass so the machine keeps its
 /// ride height whatever it weighs.
-fn skiff_locomotion(seed: u64) -> LocomotionConfig {
+fn skiff_locomotion(seed: impl Into<AvatarSeed>) -> LocomotionConfig {
+    let seed = seed.into();
     let s = VehicleBlueprint::from_seed(seed).and_then(|b| b.skiff().copied());
     let (feel, half_extents) = skiffs::feel_and_box(seed);
     // TRUE metres throughout since #1364: the blueprint IS the drawn machine,
@@ -1079,8 +1155,13 @@ fn skiff_locomotion(seed: u64) -> LocomotionConfig {
 /// lintel. That is accepted, with the arithmetic, beside [`AIR_DRAFT_CAP`]
 /// (#1382).
 pub fn seeded_gait(seed: u64) -> GaitParams {
-    let mut g = GaitParams::for_seed(seed);
-    match ChassisFamily::for_seed(seed) {
+    gait_of(seed.into())
+}
+
+/// [`seeded_gait`] for a body put together of parts: the walk from its own number, the craft's idle from the craft.
+fn gait_of(seed: AvatarSeed) -> GaitParams {
+    let mut g = GaitParams::for_seed(seed.walk);
+    match seed.character.chassis {
         ChassisFamily::Boat => {
             let idle = boats::idle_for(seed);
             let amp = g.idle_sway_amplitude.0;
@@ -1929,7 +2010,7 @@ mod tests {
             // utility's 9, the trainer's 10 - so a turn of that over d_yaw
             // rad/s2 on her own, whatever her box.
             let turn = p.yaw_torque.0 / (p.mass.0 * yaw);
-            let want = helicopters::feel_and_box(s).0.yaw_accel / d_yaw;
+            let want = helicopters::feel_and_box(s.into()).0.yaw_accel / d_yaw;
             assert!(
                 (turn - want).abs() < want * 1e-3,
                 "helicopter seed {s} turns at {turn:.3} rad/s2 against {want:.3}"
@@ -1950,7 +2031,7 @@ mod tests {
             // default body (#1657, #1658-#1663) - the balloon's 3.5 to the
             // blimp's 8 - whatever her box.
             let turn = p.yaw_torque.0 / (p.mass.0 * yaw);
-            let want = airships::feel_and_box(s).0.yaw_accel / d_yaw;
+            let want = airships::feel_and_box(s.into()).0.yaw_accel / d_yaw;
             assert!(
                 (turn - want).abs() < want * 1e-3,
                 "airship seed {s} turns at {turn:.3} rad/s2 against {want:.3}"
@@ -2198,7 +2279,7 @@ mod tests {
             // The datum floats `ride - drop` over the ground, and the plan says
             // how far under the datum the ground is meant to be.
             let datum = ride - drop;
-            let want = skiffs::datum_height_for_seed(s).expect("a skiff has a body plan");
+            let want = skiffs::datum_height_for_seed(s.into()).expect("a skiff has a body plan");
             assert!(
                 (datum - want).abs() < 1e-4,
                 "seed {s}: the tyres sit {} m off the ground line",
@@ -2248,7 +2329,7 @@ mod tests {
             );
             // The DRAWN hull's draft: the blueprint's fin draft on a sloop,
             // and on a runabout her own canoe body plus a skeg (#1372).
-            let (_, draft, _) = boats::feel_and_draft(s);
+            let (_, draft, _) = boats::feel_and_draft(s.into());
             let want = boats::land_ride_height(draft);
             assert!(
                 (ride - want).abs() < 1e-4,
@@ -2295,7 +2376,7 @@ mod tests {
             let bp = VehicleBlueprint::from_seed(s)
                 .and_then(|b| b.boat().copied())
                 .expect("a boat has a blueprint");
-            let wake = fx_mount(ParticleAura::Wake, ChassisFamily::Boat, s);
+            let wake = fx_mount(ParticleAura::Wake, ChassisFamily::Boat, s.into());
             assert!(
                 wake[2] < 0.0 && wake[2] >= -bp.hull_len * 0.5 - 1e-3,
                 "seed {s}: a wake at z {} is not abaft amidships and within the \
@@ -2307,7 +2388,7 @@ mod tests {
                 "seed {s}: a wake at y {} is not just under the waterline",
                 wake[1]
             );
-            let motes = fx_mount(ParticleAura::ArcaneMotes, ChassisFamily::Boat, s);
+            let motes = fx_mount(ParticleAura::ArcaneMotes, ChassisFamily::Boat, s.into());
             assert!(
                 motes[1] > bp.freeboard,
                 "seed {s}: decorative motes at y {} are not over the deck",
@@ -2865,7 +2946,10 @@ mod tests {
             }
             assert_eq!(gait.idle_sway_amplitude, Fp::ZERO, "seed {s}");
             assert_eq!(gait.head_turn_variance_degrees, Fp::ZERO, "seed {s}");
-            assert_eq!(gait.lean_degrees, Fp(helicopters::idle_for(s).lean_degrees));
+            assert_eq!(
+                gait.lean_degrees,
+                Fp(helicopters::idle_for(s.into()).lean_degrees)
+            );
             assert!((6.0..=18.0).contains(&gait.lean_degrees.0), "seed {s}");
             seen += 1;
         }

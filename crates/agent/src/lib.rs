@@ -32,11 +32,11 @@
 use symbios_overlands::{
     ClientShell, basis, boot_params, build_client_app, camera, catalogue, crossing, diagnostics,
     editor_gizmo, faults, grass, interaction, listing, measure, network, notify, oauth, offscreen,
-    pds, play, player, prefs, protocol, state, terrain, ui, water, world_builder, worlds,
+    pds, play, player, prefs, protocol, seeded, state, terrain, ui, water, world_builder, worlds,
 };
 
 #[cfg(test)]
-use symbios_overlands::{for_tests, seeded, vehicles};
+use symbios_overlands::{for_tests, vehicles};
 
 #[cfg(test)]
 inventory::submit! { symbios_overlands::vehicles::ForTests(&overlands_vehicles::BODIES) }
@@ -66,8 +66,8 @@ use control::protocol::Request;
 use lifecycle::{list_accounts, run_daemon, run_login, start_daemon};
 use requests::{
     JsonRecord, ask, catalogue, detach, drive, face, follow, gift, lay, load, look, move_placement,
-    openings, place, placements, play, record_json, remove, renew_fire, save, shape, through,
-    travel, ui, walk_to, watch_events,
+    new_world, openings, place, placements, play, record_json, remove, renew_fire, save, shape,
+    through, travel, ui, walk_to, watch_events,
 };
 
 /// Run the agent command line, returning the process's exit code.
@@ -147,6 +147,7 @@ fn execute(command: Command) -> Result<ExitCode, String> {
             Request::StashWorld { name: args.name },
         ),
         Command::Load(args) => load(args),
+        Command::World(args) => new_world(args),
         Command::Unstash(args) => ask(
             args.account.name.as_deref(),
             Request::Unstash { name: args.item },

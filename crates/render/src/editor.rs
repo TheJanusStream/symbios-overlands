@@ -88,7 +88,7 @@ pub(super) struct EditorOpening {
 }
 
 /// Every managed window, so `--editor-window` can name any of them.
-const WINDOWS: [UiWindow; 10] = [
+const WINDOWS: [UiWindow; 11] = [
     UiWindow::Chat,
     UiWindow::People,
     UiWindow::Avatar,
@@ -99,6 +99,7 @@ const WINDOWS: [UiWindow; 10] = [
     UiWindow::AudioEditor,
     UiWindow::Controls,
     UiWindow::Settings,
+    UiWindow::NewWorld,
 ];
 
 /// Parse `--editor-tab` by the tab's visible label.
@@ -233,6 +234,7 @@ pub(super) fn register(
         .init_resource::<crate::interaction::audio::AudioClipCache>()
         .init_resource::<bevy_symbios_audio::ui::AudioMonitor>()
         .init_resource::<ui::catalogue::CatalogueBrowser>()
+        .init_resource::<ui::new_world::NewWorld>()
         .init_resource::<ui::inventory::PendingGeneratorDrop>()
         .init_resource::<crate::state::PendingOutgoingOffers>()
         .init_resource::<crate::network::chunk::OutboundChunkSeq>()
@@ -272,6 +274,11 @@ pub(super) fn register(
             Update,
             (
                 ui::undo::apply_undo_shortcut,
+                (
+                    ui::new_world::follow_new_world,
+                    ui::new_world::land_new_world,
+                )
+                    .chain(),
                 ui::inventory::handle_generator_drop,
                 ui::inventory::preview_generator_drop,
             )
@@ -289,6 +296,7 @@ pub(super) fn register(
                 ui::toolbar::toolbar_ui,
                 ui::room::room_admin_ui,
                 ui::catalogue::catalogue_ui,
+                ui::new_world::new_world_ui,
                 ui::avatar::avatar_ui,
                 ui::toast::toast_ui,
                 script::paint_cursor,
@@ -502,7 +510,8 @@ mod tests {
                 | UiWindow::Diagnostics
                 | UiWindow::AudioEditor
                 | UiWindow::Controls
-                | UiWindow::Settings => WINDOWS.contains(&window),
+                | UiWindow::Settings
+                | UiWindow::NewWorld => WINDOWS.contains(&window),
             }
         }
         for window in WINDOWS {

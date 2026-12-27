@@ -221,7 +221,7 @@ fn every_airplane_seed_resolves_to_a_built_craft() {
         if !picked.contains(&t) {
             picked.push(t);
         }
-        let (_, plan) = body_for(s).expect("an airplane seed has a body");
+        let (_, plan) = body_for(s.into()).expect("an airplane seed has a body");
         assert!(plan.airframe_len() > 2.5, "seed {s}: degenerate airframe");
         total += 1;
     }
@@ -272,11 +272,15 @@ fn an_airplane_survives_sanitize_unchanged_at_her_blueprint_extremes() {
 fn a_seeded_airplane_builds_deterministically() {
     for s in airplane_seeds(300) {
         assert_eq!(
-            build(s, None),
-            build(s, None),
+            build(s.into(), None),
+            build(s.into(), None),
             "seed {s} is not deterministic"
         );
-        assert_eq!(feel_and_layout(s), feel_and_layout(s), "seed {s}");
+        assert_eq!(
+            feel_and_layout(s.into()),
+            feel_and_layout(s.into()),
+            "seed {s}"
+        );
     }
 }
 
@@ -436,7 +440,7 @@ fn her_drawn_wheels_stand_where_her_record_stands_them() {
         let LocomotionConfig::Airplane(p) = loco else {
             panic!("seed {s}: an airplane flies the Airplane preset");
         };
-        let (craft, plan) = body_for(s).expect("an airplane seed has a body");
+        let (craft, plan) = body_for(s.into()).expect("an airplane seed has a body");
         let wheels = rolling_wheels(&craft.build(&PartCtx::for_seed(s), &plan));
         let [hx, _, hz] = p.chassis_half_extents.0;
         assert_eq!(wheels.len(), 3, "seed {s}: {} rolling wheels", wheels.len());
@@ -646,7 +650,7 @@ fn an_airplanes_aura_leaves_her_exhaust_stack() {
     let mut burning = vec![0usize; AirplaneType::ALL.len()];
     for s in airplane_seeds(1200) {
         let t = AirplaneType::for_seed(s);
-        assert_eq!(propulsion(s), drive(t), "seed {s}");
+        assert_eq!(propulsion(s.into()), drive(t), "seed {s}");
         let aura = AvatarFx::for_seed(s).aura;
         if !matches!(
             aura,
@@ -679,7 +683,7 @@ fn an_airplanes_aura_leaves_her_exhaust_stack() {
                             .translation
                             .0,
                     );
-                    let (_, plan) = body_for(s).expect("an airplane seed has a body");
+                    let (_, plan) = body_for(s.into()).expect("an airplane seed has a body");
                     let mouth = Vec3::from(racer::Racer.fx_mount(aura, &plan));
                     assert!(
                         at.distance(mouth) < 2e-3,
@@ -751,7 +755,7 @@ fn a_seeded_airplanes_record_stays_well_inside_the_budget() {
     for s in airplane_seeds(400) {
         let saved =
             serialized_record_bytes(&crate::avatar_for_seed(s)).expect("a record serializes");
-        let built = build(s, None);
+        let built = build(s.into(), None);
         worst_seed = worst_seed.max(saved);
         overhead = overhead.max(saved.saturating_sub(bytes(&built)));
         rules(&built, &mut books);
@@ -865,10 +869,10 @@ fn probe_which_seeds_fly_what() {
     for t in AirplaneType::ALL {
         for flight in super::flight::Flight::of(t) {
             let seeds: Vec<String> = seeds_of(t, 1500)
-                .filter(|&s| Orders::for_seed(s, t).flight == flight)
+                .filter(|&s| Orders::for_seed(s.into(), t).flight == flight)
                 .map(|s| {
                     let ctx = PartCtx::for_seed(s);
-                    let mood = Orders::for_seed(s, t).mood;
+                    let mood = Orders::for_seed(s.into(), t).mood;
                     let [o, w] = [ctx.ornateness.label(), ctx.wear.label()].map(|l| &l[..2]);
                     format!("{s}:{mood:?}/{o}/{w}")
                 })
@@ -1821,7 +1825,11 @@ fn no_figure_of_hers_is_in_the_colours_of_a_flag() {
                 let c = $c;
                 let surfaces = [&c.body, &c.trim, &c.stripe, &c.metal, &c.dark, &c.lamp];
                 (
-                    Paints::new(surfaces, Orders::for_seed(seed, t).mood, ctx.ornateness),
+                    Paints::new(
+                        surfaces,
+                        Orders::for_seed(seed.into(), t).mood,
+                        ctx.ornateness,
+                    ),
                     Coat::like(&c.trim),
                 )
             }};

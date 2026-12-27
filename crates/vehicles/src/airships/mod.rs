@@ -66,7 +66,7 @@ use crate::pds::generator::{Generator, GeneratorKind};
 use crate::pds::swell::axis_factors;
 use crate::pds::texture::SovereignMaterialSettings;
 use crate::pds::types::Fp3;
-use crate::seeded::{AirshipBlueprint, AirshipType, ParticleAura};
+use crate::seeded::{AirshipBlueprint, AirshipType, AvatarSeed, ParticleAura};
 
 /// The airship family's colours, which live in the fleet's one livery home
 /// (#1365) rather than beside its geometry.
@@ -200,7 +200,7 @@ fn craft(t: AirshipType) -> &'static dyn AirshipCraft {
 }
 
 /// The builder a seed draws with - its own type's, always.
-fn craft_for(seed: u64) -> &'static dyn AirshipCraft {
+fn craft_for(seed: AvatarSeed) -> &'static dyn AirshipCraft {
     craft(AirshipType::for_seed(seed))
 }
 
@@ -478,7 +478,7 @@ fn swept_points(root: &Generator, keep: &dyn Fn(&Generator) -> bool) -> Vec<Vec3
 /// The seeded ship for `seed` as her type draws her, her own frame - and
 /// what she is drawn from, or `None` for a seed that is not an airship.
 fn drawn_for(
-    seed: u64,
+    seed: AvatarSeed,
     livery: Option<usize>,
 ) -> Option<(&'static dyn AirshipCraft, HullPlan, Generator)> {
     let bp = crate::seeded::VehicleBlueprint::from_seed(seed).and_then(|b| b.airship().copied())?;
@@ -500,7 +500,7 @@ fn chassis_box(root: &Generator) -> ([f32; 3], Vec3) {
 }
 
 /// A seed, and the hull, the half-extents and the middle of its ship.
-type Measured = (u64, HullPlan, [f32; 3], Vec3);
+type Measured = (AvatarSeed, HullPlan, [f32; 3], Vec3);
 
 thread_local! {
     /// The ship that was measured last. Her record asks for her box three
@@ -511,7 +511,7 @@ thread_local! {
 
 /// What the seeded ship for `seed` is drawn by, and her [`chassis_box`]:
 /// `None` for a seed that is not an airship.
-fn measured(seed: u64) -> Option<(&'static dyn AirshipCraft, HullPlan, [f32; 3], Vec3)> {
+fn measured(seed: AvatarSeed) -> Option<(&'static dyn AirshipCraft, HullPlan, [f32; 3], Vec3)> {
     if let Some((_, plan, half, mid)) = MEASURED.get().filter(|last| last.0 == seed) {
         return Some((craft_for(seed), plan, half, mid));
     }
@@ -523,7 +523,7 @@ fn measured(seed: u64) -> Option<(&'static dyn AirshipCraft, HullPlan, [f32; 3],
 
 /// Assemble the seeded airship for `seed`, posed for travel: centred fore
 /// and aft in her box, and dropped by its middle.
-pub(super) fn build(seed: u64, livery: Option<usize>) -> Generator {
+pub(super) fn build(seed: AvatarSeed, livery: Option<usize>) -> Generator {
     let (_, plan, mut root) =
         drawn_for(seed, livery).expect("an airship seed carries an airship blueprint");
     let (half, mid) = chassis_box(&root);
@@ -540,7 +540,7 @@ pub(super) fn build(seed: u64, livery: Option<usize>) -> Generator {
 /// How the seeded airship for `seed` flies, the box she flies in and her
 /// hull (m) - what the locomotion scales her mass by: its length and its
 /// greatest radius.
-pub(super) fn feel_and_box(seed: u64) -> (AirshipFeel, [f32; 3], (f32, f32)) {
+pub(super) fn feel_and_box(seed: AvatarSeed) -> (AirshipFeel, [f32; 3], (f32, f32)) {
     // Defensive: an airship seed always has a blueprint. Falling back to the
     // nominal ship's own numbers keeps a locomotion query total, as the
     // helicopters' does.
@@ -556,14 +556,14 @@ pub(super) fn feel_and_box(seed: u64) -> (AirshipFeel, [f32; 3], (f32, f32)) {
 
 /// How the airship `seed` draws is driven - any seed answers, as the boats'
 /// and skiffs' do: the voice asks before it knows the family.
-pub(super) fn propulsion(seed: u64) -> Propulsion {
+pub(super) fn propulsion(seed: AvatarSeed) -> Propulsion {
     craft_for(seed).propulsion()
 }
 
 /// Where a seeded airship's particle aura issues from (root-local, before
 /// the travel pose's yaw and drop) - read off her own hull by the type that
 /// drew her, and moved as [`build`] centres her fore and aft.
-pub(super) fn fx_mount(seed: u64, aura: ParticleAura) -> Option<[f32; 3]> {
+pub(super) fn fx_mount(seed: AvatarSeed, aura: ParticleAura) -> Option<[f32; 3]> {
     let (craft, plan, _, mid) = measured(seed)?;
     let [x, y, z] = craft.fx_mount(aura, &plan);
     Some([x, y, z - mid.z])

@@ -84,7 +84,7 @@ use crate::livery::{ArmouredColours, armoured_colours};
 use crate::parts::PartCtx;
 use crate::pds::generator::Generator;
 use crate::seeded::{
-    ArmouredVariant, AvatarCharacter, OrnatenessTier, ParticleAura, SkiffBlueprint, ThemeArchetype,
+    ArmouredVariant, AvatarSeed, OrnatenessTier, ParticleAura, SkiffBlueprint, ThemeArchetype,
     WearTier,
 };
 
@@ -318,7 +318,7 @@ pub(super) fn pipe_mouth(plan: &ArmouredPlan) -> [f32; 3] {
 pub(super) struct Armoured;
 
 impl SkiffCraft for Armoured {
-    fn plan(&self, bp: &SkiffBlueprint, seed: u64) -> BodyPlan {
+    fn plan(&self, bp: &SkiffBlueprint, seed: AvatarSeed) -> BodyPlan {
         plan_of(bp, ArmouredVariant::for_seed(seed)).plan
     }
 
@@ -377,13 +377,13 @@ impl SkiffCraft for Armoured {
         }
     }
 
-    fn overall_width(&self, plan: &BodyPlan, seed: u64) -> f32 {
+    fn overall_width(&self, plan: &BodyPlan, seed: AvatarSeed) -> f32 {
         // The boxy arches, which stand outboard of the tyres.
         let plan = with_variant(*plan, ArmouredVariant::for_seed(seed));
         plan.track + 2.0 * plan.axle(true).w * ARCH_OUT
     }
 
-    fn fx_mount(&self, _aura: ParticleAura, plan: &BodyPlan, seed: u64) -> [f32; 3] {
+    fn fx_mount(&self, _aura: ParticleAura, plan: &BodyPlan, seed: AvatarSeed) -> [f32; 3] {
         // Every aura she can pick leaves the pipe's mouth, and there is no
         // fold in `fx::drawn_aura` for her: a diesel has a radiator, so
         // unlike the buggy's air-cooled flat four there is nothing to justify
@@ -409,8 +409,8 @@ pub(super) struct ArmouredKit {
 }
 
 impl ArmouredKit {
-    pub(super) fn for_seed(seed: u64) -> Self {
-        let style = AvatarCharacter::for_seed(seed).style;
+    pub(super) fn for_seed(seed: AvatarSeed) -> Self {
+        let style = seed.character.style;
         Self {
             style,
             errand: ArmouredErrand::for_style(style, seed),

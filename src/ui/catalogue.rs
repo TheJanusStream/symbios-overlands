@@ -33,11 +33,11 @@
 //! square of real Berlin per borough. A world places nothing either, and is
 //! never built to be looked at: its detail is a text card read off the
 //! entry's pins, and the world is built - the whole procedural pipeline,
-//! the re-roll's stall, said in a toast before it - only on a click.
+//! a frame's stall, said in a toast before it - only on a click.
 //! **Load into my world** asks first with the Inventory's own confirmation
 //! and lands the built world through the Inventory's own landing
 //! ([`crate::ui::inventory::world::land_loaded_world`], so through
-//! [`crate::ui::room::replace_world`], the re-roll's path): one undo step,
+//! [`crate::ui::room::replace_world`]): one undo step,
 //! unsaved until the World Editor's Save, only in your own world.
 //! **Copy to inventory** stashes the built world as a world item through
 //! the World Editor's snapshot path
@@ -738,6 +738,7 @@ pub struct WorldSurface<'w, 's> {
     live_room: Option<ResMut<'w, crate::state::LiveRoomRecord>>,
     room_editor: Option<ResMut<'w, crate::ui::room::RoomEditorState>>,
     loads: Query<'w, 's, (), With<crate::ui::inventory::LoadWorldTask>>,
+    new_world: Option<ResMut<'w, crate::ui::new_world::NewWorld>>,
     commands: Commands<'w, 's>,
 }
 
@@ -799,6 +800,8 @@ pub fn catalogue_ui(
     // A world entry's Load click (#1841), carried out of the detail panel
     // to the confirmation drawn after it.
     let mut load_request: Option<&'static WorldEntry> = None;
+    // The world to be shown in the window for new worlds (#2119).
+    let mut look_request: Option<&'static WorldEntry> = None;
     // The slug whose Place button was clicked (#2081).
     let mut place_request: Option<&'static str> = None;
     // Why nothing can be placed here, for the button's hover and the line
@@ -1048,6 +1051,7 @@ pub fn catalogue_ui(
                                 );
                                 match click {
                                     Some(DetailClick::Load(entry)) => load_request = Some(entry),
+                                    Some(DetailClick::LookAt(entry)) => look_request = Some(entry),
                                     Some(DetailClick::Place(slug)) => place_request = Some(slug),
                                     None => {}
                                 }
@@ -1107,6 +1111,12 @@ pub fn catalogue_ui(
         if ctx.content_rect().width() < PLACE_KEEPS_WINDOW {
             open = false;
         }
+    }
+    if let Some(blueprint) = look_request.and_then(WorldEntry::blueprint)
+        && let (Some(new_world), Some(player)) = (worlds.new_world.as_mut(), session.as_deref())
+    {
+        new_world.open_on(blueprint, &player.did, time.elapsed_secs_f64(), &mut panels);
+        open = false;
     }
     if panels.catalogue && !open {
         panels.catalogue = false;
@@ -1242,6 +1252,8 @@ const PLACE_KEEPS_WINDOW: f32 = 900.0;
 enum DetailClick {
     /// Load this world into mine, after asking.
     Load(&'static WorldEntry),
+    /// Show this world in the window for new worlds (#2119).
+    LookAt(&'static WorldEntry),
     /// Take this item in hand, to be set down with a click in the world.
     Place(&'static str),
 }
@@ -1274,8 +1286,7 @@ fn detail_panel(
             guest,
             room_did,
             now,
-        )
-        .map(DetailClick::Load);
+        );
     }
     if let Some(entry) = selected.and_then(by_slug) {
         return item_detail(
@@ -2009,6 +2020,8 @@ pub(crate) enum WorldClick {
     Load,
     /// Copy to inventory.
     Copy,
+    /// Look at it in the window for new worlds (#2119).
+    LookAt,
 }
 
 /// A world entry's detail (#1841): a text card, no picture - the sentence
@@ -2075,13 +2088,23 @@ pub(crate) fn world_detail(
                 egui::Button::new("Load into my world"),
             )
             .on_hover_text(
-                "Replace everything in your world with this one, as a re-roll does - it asks \
+                "Replace everything in your world with this one, as a new world does - it asks \
                  first, can be undone, and stays unsaved until you Save in the World Editor",
             )
             .on_disabled_hover_text(load_blocked.unwrap_or_default())
             .clicked()
         {
             click = Some(WorldClick::Load);
+        }
+        // In the window for new worlds it is a small model whose every line
+        // can be changed (#2119); a world of one's own is needed, as to load.
+        if ui
+            .add_enabled(load_blocked.is_none(), egui::Button::new("Look at it"))
+            .on_hover_text("See it as a small model, change it, walk through it")
+            .on_disabled_hover_text(load_blocked.unwrap_or_default())
+            .clicked()
+        {
+            click = Some(WorldClick::LookAt);
         }
         if ui
             .add_enabled(
@@ -2126,7 +2149,7 @@ fn world_detail_panel(
     guest: bool,
     room_did: Option<&str>,
     now: f64,
-) -> Option<&'static WorldEntry> {
+) -> Option<DetailClick> {
     let did = session.map(|s| s.did.as_str());
     let owns_world = did.is_some() && did == room_did;
     // A guest is told they have no world (#1968), not "go home first".
@@ -2149,7 +2172,8 @@ fn world_detail_panel(
         .map(|inventory| inventory.free_name(entry.name))
         .unwrap_or_else(|| entry.name.to_string());
     match world_detail(ui, entry, load_blocked, copy_blocked.as_deref(), &copy_name)? {
-        WorldClick::Load => Some(entry),
+        WorldClick::Load => Some(DetailClick::Load(entry)),
+        WorldClick::LookAt => Some(DetailClick::LookAt(entry)),
         WorldClick::Copy => {
             if let (Some(inventory), Some(session)) = (live_inventory, session) {
                 // A `ResMut`'s `deref_mut` stamps the stash's tick: on the
@@ -3422,6 +3446,8 @@ mod tests {
                 "the card says {text}: {painted:?}"
             );
         }
+        let (click, _) = click_on("Look at it", None, None);
+        assert_eq!(click, Some(WorldClick::LookAt));
         let (click, _) = click_on("Copy to inventory", None, None);
         assert_eq!(click, Some(WorldClick::Copy));
 

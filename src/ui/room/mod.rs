@@ -43,7 +43,7 @@
 //! grant a world item's parts need, and while the world cannot be copied
 //! whole or is past what an item holds. The way back is the Inventory row's
 //! Load into my world, which replaces the world through [`replace_world`] -
-//! the path a re-roll takes, so the World Editor's open state never goes
+//! the path a new world takes, so the World Editor's open state never goes
 //! stale under it.
 //!
 //! Sub-module map: each [`EditorTab`] variant has a dedicated file so the
@@ -71,7 +71,6 @@ pub use placements::new_absolute_placement;
 mod publish;
 pub(crate) use publish::stale_result;
 mod raw;
-mod seed_source;
 mod shape;
 pub mod stash;
 mod terrain;
@@ -90,9 +89,7 @@ use crate::state::{
     PublishStatus, RoomRecordRecovery, StoredRoomRecord,
 };
 use crate::ui::avatar::AvatarEditorState;
-use crate::ui::editable::{
-    RecordAction, SeedAction, pin_axis_row, publish_status_line, save_load_reset_row, seed_row,
-};
+use crate::ui::editable::{RecordAction, publish_status_line, save_load_reset_row};
 use crate::ui::room::generators::GeneratorTreeSource;
 
 use publish::spawn_reset_task;
@@ -254,13 +251,6 @@ pub struct RoomEditorState {
     /// here so the editor's layout/selection persists across frames and
     /// survives tab switches. See [`audio::AudioEditorState`].
     pub audio_editor: audio::AudioEditorState,
-    /// The manual re-roll block (#1005): the seed row's buffer, the pinned
-    /// axes and the memoized hunt over the two. See
-    /// [`crate::ui::editable::ReRollState`].
-    reroll: crate::ui::editable::ReRollState<crate::seeded::ScenePins>,
-    /// The seed row's source rows and square lock (#1589). See
-    /// [`seed_source::SourceRow`].
-    seed_source: seed_source::SourceRow,
     /// Pending recovery-banner "Reset PDS to default" confirmation
     /// (#840): the button hard-overwrites the stored record, and a
     /// stale banner (pre-#840) could offer it against a healthy one.
@@ -331,7 +321,7 @@ pub struct RoomEditorState {
 /// has staged for the record's slots - and the Raw JSON mirror of it
 /// (#1839). Lent to
 /// [`replace_world`], which re-seeds all of it when the whole record is
-/// replaced, so a re-roll and a world loaded from the Inventory leave the
+/// replaced, so a new world and a world loaded from the Inventory leave the
 /// same editor behind - open or closed.
 pub(crate) struct WorldView<'a> {
     raw: &'a mut raw::RawJsonBuffer,
@@ -370,7 +360,7 @@ impl WorldView<'_> {
 }
 
 /// Replace the whole world the owner is editing with `with` (#1839): the
-/// one path a re-roll and a world loaded from the Inventory share. The
+/// one path a new world and a world loaded from the Inventory share. The
 /// record is written once - the caller's one change tick, so one undo step
 /// under `label` - and the editor's view of it re-seeded ([`WorldView`]).
 /// The caller arms the rebuild: the World Editor through its broadcast
@@ -714,6 +704,8 @@ pub struct RoomEditorExtras<'w, 's> {
     hidden_pieces: Option<Res<'w, crate::play::rules::HiddenPieces>>,
     /// The openings of other worlds, for the far side of one (#2101).
     over_there: Option<Res<'w, crate::crossing::over_there::OverThere>>,
+    /// The window for new worlds (#2119), which a button here opens.
+    new_world: Option<ResMut<'w, crate::ui::new_world::NewWorld>>,
 }
 
 /// The footer line while a terrain rebuild is in flight (#1249 f63).
@@ -1113,6 +1105,7 @@ pub fn room_admin_ui(
         mut drawn_lakes,
         hidden_pieces,
         over_there,
+        new_world,
     } = extras;
     let (Some(session), Some(refresh_ctx), Some(room_did), Some(record)) =
         (session, refresh_ctx, room_did, room_record.as_mut())
@@ -1162,8 +1155,6 @@ pub fn room_admin_ui(
         raw,
         pending_flush_secs,
         audio_editor,
-        reroll,
-        seed_source,
         picked_copy,
         recovery_reset_confirm,
         placement_bulk_delete,
@@ -1173,7 +1164,6 @@ pub fn room_admin_ui(
         live_baseline,
         size_readout_generation,
         live_sync_bytes,
-        preferred_pick,
         body_was_drawn,
         world_stash,
         ..
@@ -1201,6 +1191,7 @@ pub fn room_admin_ui(
     // its request here, because it is this level that holds the record's
     // placements, the player's pose and the tab/selection state.
     let mut place_root: Option<String> = None;
+    let mut open_new_world = false;
     // The room's default as a Berlin square seeds it (#1647), where it is
     // this room's: what Reset to default restores.
     let default_tick = seeded_default
@@ -1456,199 +1447,29 @@ pub fn room_admin_ui(
                 });
                 ui.separator();
 
-                // --- Manual re-roll -------------------------------------
-                // The same DID-seeded engine that builds the defaults, but
-                // with an owner-chosen master seed. Re-rolling replaces the
-                // whole working record exactly like "Reset to default"
-                // (which is this with seed = fnv1a_64(did)) - clear
-                // selections, refresh the raw-JSON mirror, and arm a
-                // broadcast/recompile.
-                //
-                // Laid out in the window's normal flow rather than inside
-                // the footer panel (#1048). A `TopBottomPanel` reserves the
-                // height it measured LAST frame, so on the frame the
-                // collapsible section below opens, the taller content
-                // overflowed that reserve and egui grew the window to
-                // contain it - and a `Window`'s desired size never shrinks
-                // again, so collapsing handed the freed height to the
-                // greedy tab body instead of giving it back. Toggling
-                // therefore ratcheted the window taller every cycle. Here
-                // the tab body measures what is left AFTER this block is
-                // laid out, so the body absorbs the change in the same
-                // frame and the window height never moves.
-                let did_seed = crate::seeded::fnv1a_64(&room_did.0);
-                // Collapsible (#1047): the seed field plus five pin rows is
-                // the tallest fixed furniture in this window, and an owner
-                // who has settled on a world rarely re-rolls it again.
-                // Collapsed, the whole block folds to one header row and the
-                // tab body takes back the space.
-                let (action, start, effective) = crate::ui::editable::reroll_section(
-                    ui,
-                    "world_reroll",
-                    "Seed & re-roll",
-                    |ui| {
-                        let action = seed_row(
-                            ui,
-                            &mut reroll.seed_row,
-                            did_seed,
-                            time.elapsed_secs_f64(),
-                            "world",
-                        );
-
-                        // Pinned re-roll readout (#1005): what "Re-roll" will
-                        // roll for each top-level scene axis, each lockable.
-                        // The preview derives from the hunted seed - the one
-                        // a click will actually build from - not the typed
-                        // one, so 🎲 previews exactly what Apply then
-                        // delivers. Memoized: the hunt only reruns when the
-                        // seed text or the pins change.
-                        let start = reroll.start_seed(did_seed);
-                        let effective = reroll.effective_seed(start);
-                        use crate::seeded::{
-                            BiomeArchetype, EscalationTier, LandformArchetype, ProsperityTier,
-                            SceneCharacter, ThemeArchetype,
-                        };
-                        let rolled = SceneCharacter::for_seed(effective.unwrap_or(start));
-                        egui::Grid::new("scene_pin_axes")
-                            .num_columns(3)
-                            .show(ui, |ui| {
-                                pin_axis_row(
-                                    ui,
-                                    "Landform",
-                                    &LandformArchetype::ALL,
-                                    LandformArchetype::label,
-                                    &mut reroll.pins.landform,
-                                    rolled.landform,
-                                );
-                                pin_axis_row(
-                                    ui,
-                                    "Biome",
-                                    &BiomeArchetype::ALL,
-                                    BiomeArchetype::label,
-                                    &mut reroll.pins.biome,
-                                    rolled.biome,
-                                );
-                                pin_axis_row(
-                                    ui,
-                                    "Theme",
-                                    &ThemeArchetype::ALL,
-                                    ThemeArchetype::label,
-                                    &mut reroll.pins.theme,
-                                    rolled.theme,
-                                );
-                                pin_axis_row(
-                                    ui,
-                                    "Prosperity",
-                                    &ProsperityTier::ALL,
-                                    ProsperityTier::label,
-                                    &mut reroll.pins.prosperity,
-                                    rolled.prosperity_tier(),
-                                );
-                                pin_axis_row(
-                                    ui,
-                                    "Escalation",
-                                    &EscalationTier::ALL,
-                                    EscalationTier::label,
-                                    &mut reroll.pins.escalation,
-                                    rolled.escalation_tier(),
-                                );
-                                // Where the ground comes from (#1589).
-                                seed_source.rows(
-                                    ui,
-                                    &mut reroll.pins,
-                                    effective.unwrap_or(start),
-                                    record_mut,
-                                );
-                            });
-                        crate::ui::editable::hunt_disclosure_line(ui, start, effective);
-                        seed_source.shapes_tick(ui, record_mut);
-                        (action, start, effective)
-                    },
-                )
-                // Collapsed: no Re-roll button was drawn, so there is
-                // nothing to act on this frame.
-                .unwrap_or((SeedAction::None, did_seed, None));
-
-                if let SeedAction::Reroll(_) = action {
-                    // Build from the same hunted seed the readout previewed
-                    // - never the raw typed one.
-                    if let Some(seed) = effective {
-                        // Said BEFORE the build, because the build is the
-                        // stall (#1249 f270): `build_room` runs the
-                        // whole procedural pipeline inside this frame, and
-                        // a toast queued after it would appear on the far
-                        // side of the freeze it was meant to explain.
-                        let clicked_at = time.elapsed_secs_f64();
-                        toasts.info(
-                            format!("Re-rolling your world from seed {seed}…"),
-                            clicked_at,
-                        );
-                        commands.insert_resource(crate::world_builder::RebuildAnnounce {
-                            what: format!("Re-rolled from seed {seed}"),
-                            since_secs: clicked_at,
-                        });
-                        reroll.seed_row.set_seed(seed);
-                        // On the ground the seed draws, or the room's own
-                        // where its square is locked (#1589).
-                        let ground = seed_source.reroll_source(seed, record_mut);
-                        let mut rolled =
-                            crate::worlds::build_room_with_source(seed, &room_did.0, ground.berlin);
-                        if let Some(kept) = ground.kept {
-                            rolled.geo_source = kept;
-                        }
-                        seed_source.carry_shapes(record_mut, &mut rolled);
-                        // The path a world loaded from the Inventory takes
-                        // too (#1839).
-                        replace_world(
-                            record_mut,
-                            rolled,
-                            WorldView {
-                                raw: &mut *raw,
-                                tree: &mut *tree,
-                                selected_placement: &mut *selected_placement,
-                                extra_placements: &mut *extra_placements,
-                                picked_copy: &mut *picked_copy,
-                                preferred_pick: &mut *preferred_pick,
-                                placement_bulk_delete: &mut *placement_bulk_delete,
-                                pending_flush_secs: &mut *pending_flush_secs,
-                                audio_editor: &mut *audio_editor,
-                            },
-                            &mut undo_labels,
-                            format!("seed re-roll ({seed})"),
-                        );
-                        needs_broadcast = true;
-                    } else {
-                        // Rare: the cap misses only a set the seeds all but
-                        // never roll - every scene axis locked with all three
-                        // source axes (#1589); keep the record untouched
-                        // rather than violate the locks.
-                        bevy::log::warn!(
-                            "pinned re-roll found no seed matching {:?} from {start}",
-                            reroll.pins
-                        );
-                        // Said out loud, not only logged (#1268 f69): the
-                        // click otherwise does literally nothing, with the
-                        // axis readout still previewing a world it will
-                        // not build. The line under the seed row says the
-                        // same thing; the toast is for the click.
-                        toasts.error(
-                            "No seed matches these locks - unlock an axis and try again.",
-                            time.elapsed_secs_f64(),
-                        );
-                    }
-                }
+                // Another world altogether has a window of its own (#2119).
+                ui.horizontal(|ui| {
+                    let new_world = ui.button("New world...");
+                    open_new_world = new_world
+                        .on_hover_text("Nothing changes until you pick one")
+                        .clicked();
+                    let weak = crate::ui::theme::current(ui.ctx()).text_weak;
+                    let what = "Look at other worlds, roll new ones, walk through them";
+                    let what = egui::RichText::new(what).small().color(weak);
+                    ui.add(egui::Label::new(what).truncate());
+                });
                 ui.separator();
 
                 // --- Footer as a real bottom panel (#830 idiom) ---------
                 // The old code reserved a fixed FOOTER_RESERVE below the
-                // tab body; the pinned re-roll readout (#1005) made the
+                // tab body; the re-roll readout there was (#1005) made the
                 // real footer taller than the guess, so the window grew by
                 // the overflow every frame until it spanned the screen.
                 // Declared BEFORE the tab body (egui's panels-before-
                 // content rule) but rendered pinned to the window's bottom
                 // edge; the tab body then fills exactly what remains.
                 // Everything in here is fixed-height, which is what keeps
-                // the panel's reserve honest (see the re-roll block above).
+                // the panel's reserve honest (see `layout::footer`).
                 egui::Panel::bottom("world_editor_footer")
                     .resizable(false)
                     .show(ui, |ui| {
@@ -2045,11 +1866,15 @@ pub fn room_admin_ui(
                                             source.dataset == pds::geo_source::BERLIN
                                         });
                                     // A name and banner suggested for the
-                                    // world's own land (#1783): its seed as
-                                    // the row last rolled it, a Berlin
-                                    // square's borough.
-                                    let seed =
-                                        reroll.start_seed(crate::seeded::fnv1a_64(&room_did.0));
+                                    // world's own land (#1783): by the seed
+                                    // it was made with, a Berlin square's
+                                    // borough.
+                                    let made = record_mut.grown.as_ref();
+                                    let made = made.and_then(|grown| grown.blueprint());
+                                    let seed = made.map_or_else(
+                                        || crate::seeded::fnv1a_64(&room_did.0),
+                                        |made| made.seed(),
+                                    );
                                     let suggestions = identity::Suggestions {
                                         seed,
                                         scene: record_mut.scene_of(seed),
@@ -2170,6 +1995,9 @@ pub fn room_admin_ui(
                 crate::ui::layout::UiWindow::WorldEditor,
                 response.response.rect,
             );
+        }
+        if open_new_world && let Some(mut new_world) = new_world {
+            new_world.open(&mut panels);
         }
         if panels.world_editor && !open {
             panels.world_editor = false;

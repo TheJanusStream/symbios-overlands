@@ -521,6 +521,7 @@ pub fn build_client_app(app: &mut App, boot: boot_params::BootParams, shell: Cli
         .init_resource::<boot_params::ClipboardQueue>()
         .init_resource::<world_builder::grammar_diag::GrammarDiagnostics>()
         .init_resource::<ui::catalogue::CatalogueBrowser>()
+        .init_resource::<ui::new_world::NewWorld>()
         .init_resource::<ui::inventory::InventoryBrowser>()
         .init_resource::<ui::inventory::PendingGeneratorDrop>()
         .init_resource::<state::PendingOutgoingOffers>()
@@ -895,6 +896,8 @@ pub fn build_client_app(app: &mut App, boot: boot_params::BootParams, shell: Cli
                 ui::inventory::inventory_ui
                     .run_if(ui::toolbar::panel_allowed(ui::layout::UiWindow::Inventory)),
                 ui::catalogue::catalogue_ui,
+                ui::new_world::new_world_ui
+                    .run_if(ui::toolbar::panel_allowed(ui::layout::UiWindow::NewWorld)),
                 ui::settings::settings_ui,
                 ui::toolbar::controls_hint_ui,
                 // Travel visibility (#842): the in-flight overlay and the
@@ -1133,6 +1136,11 @@ pub fn build_client_app(app: &mut App, boot: boot_params::BootParams, shell: Cli
                 ui::avatar::poll_wardrobe_list_tasks,
                 ui::inventory::poll_publish_inventory_tasks,
                 ui::inventory::poll_world_load_tasks,
+                (
+                    ui::new_world::follow_new_world,
+                    ui::new_world::land_new_world,
+                )
+                    .chain(),
                 ui::inventory::poll_gift_world_tasks,
                 ui::inventory::handle_generator_drop,
                 ui::inventory::preview_generator_drop,

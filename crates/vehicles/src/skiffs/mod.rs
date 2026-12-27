@@ -60,7 +60,7 @@ pub(crate) use plan::BodyPlan;
 use crate::parts::PartCtx;
 use crate::pds::avatar::locomotion::CarParams;
 use crate::pds::generator::Generator;
-use crate::seeded::{ParticleAura, SkiffBlueprint, SkiffType};
+use crate::seeded::{AvatarSeed, ParticleAura, SkiffBlueprint, SkiffType};
 
 /// The skiff family's colours, which live in the fleet's one livery home
 /// (#1365) rather than beside its geometry - the roadster and every type after
@@ -252,7 +252,7 @@ pub(super) trait SkiffCraft {
     /// wheel, and both are properties of the seed that the plan must carry -
     /// the roadster's boat-tail, bobtail and tourer, and the balloon tyre that
     /// raises its axle line (#1367).
-    fn plan(&self, bp: &SkiffBlueprint, seed: u64) -> BodyPlan;
+    fn plan(&self, bp: &SkiffBlueprint, seed: AvatarSeed) -> BodyPlan;
 
     /// Draw it, at the origin, nose `+Z`, in true metres. The caller owns the
     /// root pose.
@@ -272,12 +272,12 @@ pub(super) trait SkiffCraft {
     /// the plan's, because a guard is the type's choice. It takes the seed
     /// because what stands outermost can be the seed's own pick: a wagon's
     /// naves, bigger on an ox-cart (#1377).
-    fn overall_width(&self, plan: &BodyPlan, seed: u64) -> f32;
+    fn overall_width(&self, plan: &BodyPlan, seed: AvatarSeed) -> f32;
 
     /// Where a seeded particle aura issues from, read off the body - and off
     /// the seed's own picks, because a flourish that hovers over an open
     /// cockpit would hover inside a closed one (#1367).
-    fn fx_mount(&self, aura: ParticleAura, plan: &BodyPlan, seed: u64) -> [f32; 3];
+    fn fx_mount(&self, aura: ParticleAura, plan: &BodyPlan, seed: AvatarSeed) -> [f32; 3];
 
     /// How it is driven, and so what it sounds like and whether it trails an
     /// exhaust (#1377). Required, with no default - the boat's rule (#1383):
@@ -314,13 +314,13 @@ fn craft(t: SkiffType) -> &'static dyn SkiffCraft {
 }
 
 /// The builder a seed draws with - its own type's, always.
-fn craft_for(seed: u64) -> &'static dyn SkiffCraft {
+fn craft_for(seed: AvatarSeed) -> &'static dyn SkiffCraft {
     craft(SkiffType::for_seed(seed))
 }
 
 /// The idle of the type a seed actually draws with (#1381) - what
 /// `super::seeded_gait` folds into the seeded gait section.
-pub(super) fn idle_for(seed: u64) -> SkiffIdle {
+pub(super) fn idle_for(seed: AvatarSeed) -> SkiffIdle {
     craft_for(seed).idle()
 }
 
@@ -348,7 +348,7 @@ pub(super) fn every_feel() -> Vec<(&'static str, SkiffFeel)> {
 }
 
 /// The seeded body for `seed`, or `None` for a seed that is not a skiff.
-fn body_for(seed: u64) -> Option<(&'static dyn SkiffCraft, BodyPlan)> {
+fn body_for(seed: AvatarSeed) -> Option<(&'static dyn SkiffCraft, BodyPlan)> {
     let bp = crate::seeded::VehicleBlueprint::from_seed(seed).and_then(|b| b.skiff().copied())?;
     let craft = craft_for(seed);
     Some((craft, craft.plan(&bp, seed)))
@@ -368,7 +368,11 @@ fn body_for(seed: u64) -> Option<(&'static dyn SkiffCraft, BodyPlan)> {
 /// because what a player collides with is the wheels: this era's body is far
 /// narrower than its track, and a collider cut to the tub would let the guards
 /// pass through a wall.
-pub(super) fn chassis_half_extents(craft: &dyn SkiffCraft, plan: &BodyPlan, seed: u64) -> [f32; 3] {
+pub(super) fn chassis_half_extents(
+    craft: &dyn SkiffCraft,
+    plan: &BodyPlan,
+    seed: AvatarSeed,
+) -> [f32; 3] {
     [
         craft.overall_width(plan, seed) * 0.5,
         plan.depth(),
@@ -385,7 +389,7 @@ pub(super) fn chassis_half_extents(craft: &dyn SkiffCraft, plan: &BodyPlan, seed
 /// the ground. Its compression term is seed-invariant and its `half_y` is not,
 /// which is why [`travel_drop`] has to be derived per craft rather than
 /// written down once.
-fn chassis_ride_height(craft: &dyn SkiffCraft, plan: &BodyPlan, seed: u64) -> f32 {
+fn chassis_ride_height(craft: &dyn SkiffCraft, plan: &BodyPlan, seed: AvatarSeed) -> f32 {
     let p = CarParams::default();
     chassis_half_extents(craft, plan, seed)[1] + p.suspension_rest_length.0
         - super::static_suspension_compression(super::SKIFF_REF_MASS, p.suspension_stiffness.0)
@@ -400,12 +404,12 @@ fn chassis_ride_height(craft: &dyn SkiffCraft, plan: &BodyPlan, seed: u64) -> f3
 /// ground line - for the wheels THIS seed rolls on, not a nominal pair. The
 /// hand-set 0.55 this replaced assumed one nominal wheel and floated or sank
 /// them by centimetres across the seeded radius band.
-pub(super) fn travel_drop(craft: &dyn SkiffCraft, plan: &BodyPlan, seed: u64) -> f32 {
+pub(super) fn travel_drop(craft: &dyn SkiffCraft, plan: &BodyPlan, seed: AvatarSeed) -> f32 {
     chassis_ride_height(craft, plan, seed) - plan.datum_height()
 }
 
 /// Assemble the seeded skiff for `seed`, posed for travel.
-pub(super) fn build(seed: u64, livery: Option<usize>) -> Generator {
+pub(super) fn build(seed: AvatarSeed, livery: Option<usize>) -> Generator {
     let mut ctx = PartCtx::for_seed(seed);
     ctx.livery = livery;
     let (craft, plan) = body_for(seed).expect("a skiff seed carries a skiff blueprint");
@@ -418,7 +422,7 @@ pub(super) fn build(seed: u64, livery: Option<usize>) -> Generator {
 }
 
 /// How the seeded skiff for `seed` drives, and the collider box it drives in.
-pub(super) fn feel_and_box(seed: u64) -> (SkiffFeel, [f32; 3]) {
+pub(super) fn feel_and_box(seed: AvatarSeed) -> (SkiffFeel, [f32; 3]) {
     match body_for(seed) {
         Some((craft, plan)) => (craft.feel(), chassis_half_extents(craft, &plan, seed)),
         // Defensive: a skiff seed always has a blueprint. Falling back to the
@@ -433,21 +437,21 @@ pub(super) fn feel_and_box(seed: u64) -> (SkiffFeel, [f32; 3]) {
 /// a seed that is not a skiff - the number [`travel_drop`] places against, and
 /// what the family's pose test checks the assembled tree against.
 #[cfg(test)]
-pub(super) fn datum_height_for_seed(seed: u64) -> Option<f32> {
+pub(super) fn datum_height_for_seed(seed: AvatarSeed) -> Option<f32> {
     body_for(seed).map(|(_, plan)| plan.datum_height())
 }
 
 /// How the skiff `seed` DRAWS is driven (#1377) - asked of the DRAWN craft,
 /// which since #1378 is her own type's. Any seed answers, as the boats' does:
 /// the voice asks before it knows the family is a skiff's.
-pub(super) fn propulsion(seed: u64) -> Propulsion {
+pub(super) fn propulsion(seed: AvatarSeed) -> Propulsion {
     craft_for(seed).propulsion()
 }
 
 /// Where a seeded skiff's particle aura issues from (root-local, before the
 /// travel pose) - read off its own body by the craft type that drew it, so an
 /// exhaust wisp leaves the pipe mouth of the machine that is actually there.
-pub(super) fn fx_mount(seed: u64, aura: ParticleAura) -> Option<[f32; 3]> {
+pub(super) fn fx_mount(seed: AvatarSeed, aura: ParticleAura) -> Option<[f32; 3]> {
     let (craft, plan) = body_for(seed)?;
     Some(craft.fx_mount(aura, &plan, seed))
 }
@@ -510,7 +514,7 @@ mod tests {
                 picked.push(t);
             }
             total += 1;
-            let (_, plan) = body_for(s).expect("a skiff seed has a body");
+            let (_, plan) = body_for(s.into()).expect("a skiff seed has a body");
             assert!(plan.length > 1.0, "seed {s}: degenerate body");
         }
         assert!(total > 50, "too few skiffs sampled: {total}");
@@ -866,7 +870,7 @@ mod tests {
             // body, because `overall_width` reads `WagonBody::for_seed` and
             // this sweep is over bodies rather than over seeds: the widest
             // nave is what the mouth has to clear whichever body wears it.
-            let wide = wagon::Wagon.overall_width(&plan, a_skiff_seed());
+            let wide = wagon::Wagon.overall_width(&plan, a_skiff_seed().into());
             assert!(
                 wide < GATEWAY_MOUTH,
                 "{what}: {wide} m wide, past the {GATEWAY_MOUTH} m mouth"
@@ -1023,7 +1027,7 @@ mod tests {
                 top <= AIR_DRAFT_CAP,
                 "{what}: she stands {top} m over the ground, past the {AIR_DRAFT_CAP} m air draft"
             );
-            let wide = buggy::Buggy.overall_width(&plan, 0);
+            let wide = buggy::Buggy.overall_width(&plan, 0u64.into());
             assert!(
                 wide < GATEWAY_MOUTH,
                 "{what}: {wide} m wide, past the {GATEWAY_MOUTH} m mouth"
@@ -1044,11 +1048,11 @@ mod tests {
         for s in (0u64..3000).filter(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Skiff) {
             let buggy = SkiffType::for_seed(s) == SkiffType::DuneBuggy;
             assert_eq!(
-                propulsion(s) == Propulsion::AirCooled,
+                propulsion(s.into()) == Propulsion::AirCooled,
                 buggy,
                 "seed {s}: {:?} drives {:?}",
                 SkiffType::for_seed(s),
-                propulsion(s)
+                propulsion(s.into())
             );
             if !buggy {
                 continue;
@@ -1057,7 +1061,7 @@ mod tests {
             if !seen.contains(&v) {
                 seen.push(v);
             }
-            let (_, plan) = body_for(s).expect("a buggy seed has a body");
+            let (_, plan) = body_for(s.into()).expect("a buggy seed has a body");
             let (record, _) = super::super::build_for_seed(s);
             let emitter = record
                 .visuals()
@@ -1211,7 +1215,7 @@ mod tests {
                 top <= AIR_DRAFT_CAP,
                 "{what}: she stands {top} m over the ground, past the {AIR_DRAFT_CAP} m air draft"
             );
-            let wide = cyclecar::Cyclecar.overall_width(&plan, 0);
+            let wide = cyclecar::Cyclecar.overall_width(&plan, 0u64.into());
             assert!(
                 wide < GATEWAY_MOUTH,
                 "{what}: {wide} m wide, past the {GATEWAY_MOUTH} m mouth"
@@ -1232,11 +1236,11 @@ mod tests {
         for s in (0u64..3000).filter(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Skiff) {
             let cyclecar = SkiffType::for_seed(s) == SkiffType::Cyclecar;
             assert_eq!(
-                propulsion(s) == Propulsion::Electric,
+                propulsion(s.into()) == Propulsion::Electric,
                 cyclecar,
                 "seed {s}: {:?} drives {:?}",
                 SkiffType::for_seed(s),
-                propulsion(s)
+                propulsion(s.into())
             );
             if !cyclecar {
                 continue;
@@ -1254,7 +1258,7 @@ mod tests {
                     assert_eq!(emitters.len(), 1, "seed {s}: no neon haze");
                     assert_eq!(
                         Some(emitters[0].transform.translation.0),
-                        fx_mount(s, ParticleAura::NeonHaze),
+                        fx_mount(s.into(), ParticleAura::NeonHaze),
                         "seed {s}: her haze is not over her roof"
                     );
                     hazy += 1;
@@ -1432,7 +1436,7 @@ mod tests {
                 top <= AIR_DRAFT_CAP,
                 "{what}: she stands {top} m over the ground, past the {AIR_DRAFT_CAP} m air draft"
             );
-            let wide = armoured::Armoured.overall_width(&plan, 0);
+            let wide = armoured::Armoured.overall_width(&plan, 0u64.into());
             assert!(
                 wide < GATEWAY_MOUTH,
                 "{what}: {wide} m wide, past the {GATEWAY_MOUTH} m mouth"
@@ -1611,11 +1615,11 @@ mod tests {
         for s in (0u64..3000).filter(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Skiff) {
             let car = SkiffType::for_seed(s) == SkiffType::ArmouredCar;
             assert_eq!(
-                propulsion(s) == Propulsion::Diesel,
+                propulsion(s.into()) == Propulsion::Diesel,
                 car,
                 "seed {s}: {:?} drives {:?}",
                 SkiffType::for_seed(s),
-                propulsion(s)
+                propulsion(s.into())
             );
             if !car {
                 continue;
@@ -1624,7 +1628,7 @@ mod tests {
             if !seen.contains(&v) {
                 seen.push(v);
             }
-            let (_, plan) = body_for(s).expect("an armoured-car seed has a body");
+            let (_, plan) = body_for(s.into()).expect("an armoured-car seed has a body");
             let (record, _) = super::super::build_for_seed(s);
             let emitter = record
                 .visuals()
@@ -1821,7 +1825,7 @@ mod tests {
                 top <= AIR_DRAFT_CAP,
                 "{what}: she stands {top} m over the ground, past the {AIR_DRAFT_CAP} m air draft"
             );
-            let wide = rover::Rover.overall_width(&plan, 0);
+            let wide = rover::Rover.overall_width(&plan, 0u64.into());
             assert!(
                 wide < GATEWAY_MOUTH,
                 "{what}: {wide} m wide, past the {GATEWAY_MOUTH} m mouth"
@@ -1849,11 +1853,11 @@ mod tests {
         for s in (0u64..3000).filter(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Skiff) {
             let rover = SkiffType::for_seed(s) == SkiffType::Rover;
             assert_eq!(
-                propulsion(s) == Propulsion::Servo,
+                propulsion(s.into()) == Propulsion::Servo,
                 rover,
                 "seed {s}: {:?} drives {:?}",
                 SkiffType::for_seed(s),
-                propulsion(s)
+                propulsion(s.into())
             );
             if !rover {
                 continue;
@@ -1886,7 +1890,7 @@ mod tests {
             assert_eq!(emitters.len(), 1, "seed {s}: no flourish over her deck");
             assert_eq!(
                 Some(emitters[0].transform.translation.0),
-                fx_mount(s, aura),
+                fx_mount(s.into(), aura),
                 "seed {s}: her flourish is not over her deck"
             );
             flourish += 1;
@@ -2029,7 +2033,7 @@ mod tests {
                 "{what}: she stands {top} m over the ground, past the \
                  {AIR_DRAFT_CAP} m air draft"
             );
-            let wide = roadster::Roadster.overall_width(&plan, 0);
+            let wide = roadster::Roadster.overall_width(&plan, 0u64.into());
             assert!(
                 wide < GATEWAY_MOUTH,
                 "{what}: {wide} m wide, past the {GATEWAY_MOUTH} m mouth"
@@ -2073,11 +2077,11 @@ mod tests {
         for s in (0u64..3000).filter(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Skiff) {
             let roadster = SkiffType::for_seed(s) == SkiffType::Roadster;
             assert_eq!(
-                propulsion(s) == Propulsion::Engine,
+                propulsion(s.into()) == Propulsion::Engine,
                 roadster,
                 "seed {s}: {:?} drives {:?}",
                 SkiffType::for_seed(s),
-                propulsion(s)
+                propulsion(s.into())
             );
             if !roadster {
                 continue;
@@ -2109,7 +2113,7 @@ mod tests {
                 crate::seeded::AvatarFx::for_seed(s).aura,
                 Propulsion::Engine,
             );
-            let Some(want) = fx_mount(s, aura) else {
+            let Some(want) = fx_mount(s.into(), aura) else {
                 bare += 1;
                 assert!(emitters.is_empty(), "seed {s}: an aura with no mount");
                 continue;
@@ -2188,11 +2192,11 @@ mod tests {
         for s in (0u64..3000).filter(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Skiff) {
             let wagon = SkiffType::for_seed(s) == SkiffType::Wagon;
             assert_eq!(
-                propulsion(s) == Propulsion::Rolling,
+                propulsion(s.into()) == Propulsion::Rolling,
                 wagon,
                 "seed {s}: {:?} drives {:?}",
                 SkiffType::for_seed(s),
-                propulsion(s)
+                propulsion(s.into())
             );
             if !wagon {
                 continue;
@@ -2225,7 +2229,7 @@ mod tests {
             // published, not a constant.
             assert_eq!(
                 Some(at),
-                fx_mount(s, aura),
+                fx_mount(s.into(), aura),
                 "seed {s}: her {aura:?} is not where her body publishes it"
             );
             // (b) THE GEOMETRY. Weaker than the roadster's pipe pin, because a
@@ -2239,7 +2243,7 @@ mod tests {
             // A tight per-slot pin for her lantern is not built here.
             let tree = record.visuals().expect("a skiff is a tree");
             let (lo, hi) = origin_bounds(tree);
-            let (_, plan) = body_for(s).expect("a wagon seed has a body");
+            let (_, plan) = body_for(s.into()).expect("a wagon seed has a body");
             // ACROSS and ALONG against the drawn node origins: a machine's
             // parts are spread over her whole plan, so origins bound these two
             // axes closely enough to catch a mount that has left her.
@@ -2312,8 +2316,8 @@ mod tests {
     fn a_seeded_skiff_builds_deterministically() {
         for s in (0u64..200).filter(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Skiff) {
             assert_eq!(
-                build(s, None),
-                build(s, None),
+                build(s.into(), None),
+                build(s.into(), None),
                 "seed {s} is not deterministic"
             );
         }
@@ -2367,7 +2371,7 @@ mod tests {
             let saved =
                 serialized_record_bytes(&crate::avatar_for_seed(s)).expect("a record serializes");
             worst_seed = worst_seed.max(saved);
-            overhead = overhead.max(saved.saturating_sub(bytes(&build(s, None))));
+            overhead = overhead.max(saved.saturating_sub(bytes(&build(s.into(), None))));
         }
         assert!(worst_seed > 0 && overhead > 0, "nothing was measured");
         let mut ctx = PartCtx::for_seed(a_skiff_seed());
@@ -2388,7 +2392,10 @@ mod tests {
                         }
                         let kit = roadster_kit(n);
                         let mut built = roadster::build_dressed(&ctx, &plan, top, rolls, kit);
-                        apply_travel_pose(&mut built, travel_drop(&roadster::Roadster, &plan, 0));
+                        apply_travel_pose(
+                            &mut built,
+                            travel_drop(&roadster::Roadster, &plan, 0u64.into()),
+                        );
                         worst_corner = worst_corner.max(bytes(&built) + overhead);
                     }
                 }
@@ -2402,7 +2409,7 @@ mod tests {
                 let plan = wagon::plan_of(&bp, body);
                 for n in 0..56 {
                     let mut built = wagon::build_dressed(&ctx, &plan, wagon_kit(body, n));
-                    apply_travel_pose(&mut built, travel_drop(&wagon::Wagon, &plan, 0));
+                    apply_travel_pose(&mut built, travel_drop(&wagon::Wagon, &plan, 0u64.into()));
                     worst_wagon = worst_wagon.max(bytes(&built) + overhead);
                 }
             }
@@ -2415,7 +2422,7 @@ mod tests {
                 let plan = buggy::plan_of(&bp, variant);
                 for n in 0..20 {
                     let mut built = buggy::build_dressed(&ctx, &plan, buggy_kit(variant, n));
-                    apply_travel_pose(&mut built, travel_drop(&buggy::Buggy, &plan, 0));
+                    apply_travel_pose(&mut built, travel_drop(&buggy::Buggy, &plan, 0u64.into()));
                     worst_buggy = worst_buggy.max(bytes(&built) + overhead);
                 }
             }
@@ -2435,7 +2442,10 @@ mod tests {
                 ctx.livery = Some(livery);
                 for kit in cyclecar_kits() {
                     let mut built = cyclecar::build_dressed(&ctx, &plan, kit);
-                    apply_travel_pose(&mut built, travel_drop(&cyclecar::Cyclecar, &plan, 0));
+                    apply_travel_pose(
+                        &mut built,
+                        travel_drop(&cyclecar::Cyclecar, &plan, 0u64.into()),
+                    );
                     worst_cyclecar = worst_cyclecar.max(bytes(&built) + overhead);
                 }
             }
@@ -2448,7 +2458,10 @@ mod tests {
                 let plan = armoured::plan_of(&bp, variant);
                 for n in 0..18 {
                     let mut built = armoured::build_dressed(&ctx, &plan, armoured_kit(variant, n));
-                    apply_travel_pose(&mut built, travel_drop(&armoured::Armoured, &plan, 0));
+                    apply_travel_pose(
+                        &mut built,
+                        travel_drop(&armoured::Armoured, &plan, 0u64.into()),
+                    );
                     worst_armoured = worst_armoured.max(bytes(&built) + overhead);
                 }
             }
@@ -2462,7 +2475,7 @@ mod tests {
                 let plan = rover::plan_of(&bp, variant);
                 for n in 0..5 {
                     let mut built = rover::build_dressed(&ctx, &plan, rover_kit(n));
-                    apply_travel_pose(&mut built, travel_drop(&rover::Rover, &plan, 0));
+                    apply_travel_pose(&mut built, travel_drop(&rover::Rover, &plan, 0u64.into()));
                     worst_rover = worst_rover.max(bytes(&built) + overhead);
                 }
             }
@@ -2564,9 +2577,9 @@ mod tests {
         }
         let mut checked = 0;
         for s in (0u64..400).filter(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Skiff) {
-            let (_, plan) = body_for(s).expect("a skiff seed has a body");
+            let (_, plan) = body_for(s.into()).expect("a skiff seed has a body");
             let mut found = Vec::new();
-            spins(&build(s, None), &mut found);
+            spins(&build(s.into(), None), &mut found);
             let mut rolled: Vec<f32> = found
                 .iter()
                 .filter_map(|(term, axis)| match term {
@@ -2666,7 +2679,7 @@ mod tests {
                 })
                 .expect("a seed of every type");
             let slug = t.label().to_lowercase().replace(' ', "-");
-            let straight = build(seed, None);
+            let straight = build(seed.into(), None);
             let mut locked = straight.clone();
             lock(&mut locked);
             for (name, tree) in [("straight", &straight), ("lock", &locked)] {
@@ -2691,8 +2704,8 @@ mod tests {
         let mut worst: f32 = 0.0;
         let mut checked = 0;
         for s in (0u64..900).filter(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Skiff) {
-            let (craft, plan) = body_for(s).expect("a skiff seed has a body");
-            let w = craft.overall_width(&plan, s);
+            let (craft, plan) = body_for(s.into()).expect("a skiff seed has a body");
+            let w = craft.overall_width(&plan, s.into());
             assert!(
                 w < GATEWAY_MOUTH,
                 "seed {s} is {w} m wide, past the {GATEWAY_MOUTH} m mouth"

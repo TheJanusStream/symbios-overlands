@@ -564,6 +564,7 @@ pub fn window_title(window: UiWindow) -> &'static str {
         UiWindow::AudioEditor => "Audio Editor",
         UiWindow::Controls => "Controls",
         UiWindow::Settings => "Settings",
+        UiWindow::NewWorld => "New world",
     }
 }
 
@@ -743,6 +744,7 @@ pub fn global_shortcuts(
                     (UiWindow::Diagnostics, panels.diagnostics),
                     (UiWindow::Controls, panels.controls),
                     (UiWindow::Settings, panels.settings),
+                    (UiWindow::NewWorld, panels.new_world),
                 ]
                 .into_iter()
                 .filter(|(_, open)| *open)
@@ -758,6 +760,7 @@ pub fn global_shortcuts(
                     Some(UiWindow::Diagnostics) => panels.diagnostics = false,
                     Some(UiWindow::Controls) => panels.controls = false,
                     Some(UiWindow::Settings) => panels.settings = false,
+                    Some(UiWindow::NewWorld) => panels.new_world = false,
                     Some(UiWindow::AudioEditor) | None => {}
                 }
             }

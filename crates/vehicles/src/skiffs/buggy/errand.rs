@@ -8,8 +8,8 @@
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::SeedableRng;
 
-use crate::seeded::BuggyVariant;
 use crate::seeded::scene::{ThemeArchetype, pick_weighted};
+use crate::seeded::{AvatarSeed, BuggyVariant};
 
 /// Sub-stream salt of the draw.
 const BUGGY_ERRAND_SALT: u64 = 0xD0_2E51_AA17_44C9;
@@ -55,10 +55,10 @@ impl BuggyErrand {
     }
 
     /// The errand of a seed whose theme is `style`.
-    pub(crate) fn for_style(style: ThemeArchetype, seed: u64) -> Self {
+    pub(crate) fn for_style(style: ThemeArchetype, seed: AvatarSeed) -> Self {
         let variant = BuggyVariant::for_style(style);
         let weight = |e: Self| FLOOR + if e.at_home(variant) { AT_HOME } else { 0 };
-        let mut rng = ChaCha8Rng::seed_from_u64(seed ^ BUGGY_ERRAND_SALT);
+        let mut rng = ChaCha8Rng::seed_from_u64(seed.shape() ^ BUGGY_ERRAND_SALT);
         pick_weighted(&Self::ALL, weight, &mut rng).unwrap_or(Self::Kept)
     }
 }
@@ -74,8 +74,8 @@ mod tests {
         for style in ThemeArchetype::ALL {
             let mut seen = Vec::new();
             for seed in 0u64..400 {
-                let errand = BuggyErrand::for_style(style, seed);
-                assert_eq!(errand, BuggyErrand::for_style(style, seed));
+                let errand = BuggyErrand::for_style(style, seed.into());
+                assert_eq!(errand, BuggyErrand::for_style(style, seed.into()));
                 if !seen.contains(&errand) {
                     seen.push(errand);
                 }

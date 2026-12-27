@@ -81,6 +81,10 @@
 //!   decimal comma most of Europe and Latin America types.
 //! * [`affordances`]  - shared affordance idioms (#859): one add wording,
 //!   one danger idiom, one checkmark, one status dot.
+//! * [`new_world`]    - the window for new worlds (#2119): six candidates at
+//!   a time, what each is made of as lines to choose, roll or lock, and a
+//!   walk through any of them. `rolling` holds the pieces of it that are not
+//!   about worlds.
 //! * [`undo`]         - bounded whole-record undo/redo rings for the room
 //!   and avatar editors (#862), captured off the editors' existing commit
 //!   ticks in `PostUpdate`.
@@ -118,6 +122,7 @@ pub mod login;
 pub mod logout;
 pub mod modes;
 pub mod nametag;
+pub mod new_world;
 pub mod num;
 pub mod openings;
 pub mod other_session;
@@ -128,6 +133,7 @@ pub mod photo;
 pub mod places;
 pub mod play_panel;
 pub mod reauth;
+pub(crate) mod rolling;
 pub mod room;
 pub mod save_question;
 pub mod settings;

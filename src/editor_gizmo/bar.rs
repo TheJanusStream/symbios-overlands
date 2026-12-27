@@ -189,6 +189,7 @@ pub(super) fn placed_bar_ui(
     let windows: Vec<(egui::Id, egui::Rect)> = [
         (UiWindow::WorldEditor, panels.world_editor),
         (UiWindow::Catalogue, panels.catalogue),
+        (UiWindow::NewWorld, panels.new_world),
     ]
     .into_iter()
     .filter(|(_, open)| *open)

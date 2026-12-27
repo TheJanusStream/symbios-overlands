@@ -8,12 +8,16 @@ use crate::pds::avatar::AvatarRecord;
 use crate::pds::avatar::body::AvatarBody;
 use crate::pds::avatar::gait::GaitParams;
 use crate::pds::avatar::locomotion::LocomotionConfig;
+use crate::pds::avatar::words::AvatarWords;
+use crate::seeded::AvatarRecipe;
 
 /// One function for each thing the game asks of the seeded bodies. What each answers is said where it is written. Four are
 /// asked at a desk only, by the drawing tool and the agent, and the browser's build does without them.
 #[derive(Clone, Copy)]
 pub struct SeededBodies {
     pub avatar_for_seed: fn(u64) -> AvatarRecord,
+    pub avatar_for_recipe: fn(&AvatarRecipe) -> AvatarRecord,
+    pub words_for: fn(&AvatarRecipe, &AvatarRecord) -> AvatarWords,
     pub build_humanoid_for_seed: fn(u64) -> (AvatarBody, LocomotionConfig),
     #[cfg(not(target_arch = "wasm32"))]
     pub build_in_livery: fn(u64, Option<usize>) -> (AvatarBody, LocomotionConfig),

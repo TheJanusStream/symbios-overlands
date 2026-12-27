@@ -728,7 +728,9 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   record, item names unique across every kind; see
   [`inventory.rs`](../crates/records/src/pds/inventory.rs),
   [`inventory/avatar.rs`](../crates/records/src/pds/inventory/avatar.rs) and
-  [`inventory/world.rs`](../crates/records/src/pds/inventory/world.rs)); the rigged body's own three collections
+  [`inventory/world.rs`](../crates/records/src/pds/inventory/world.rs)); what an owner placed themself
+  in a seeded world and how it moves to another
+  ([`kept.rs`](../crates/records/src/pds/kept.rs), #2119); the rigged body's own three collections
   ([`avatar/wardrobe.rs`](../crates/records/src/pds/avatar/wardrobe.rs), two of them under the
   cross-app `network.symbios.avatar.*` lexicons); plus the `Generator` /
   `Placement` / `LocomotionConfig` / `AvatarBody` open unions, fixed-point
@@ -747,7 +749,9 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   character the derivers read off it. A rolled world's record keeps the
   blueprint and a mark of each thing the roll set down
   ([`grown.rs`](../crates/records/src/pds/grown.rs)), so another roll can tell
-  what its owner added. Beside them stand an avatar's character, the colour
+  what its owner added. Beside them stand an avatar's character, its
+  [`AvatarRecipe`](../crates/records/src/seeded/avatar/recipe.rs) (what it is, its style and make, and
+  a number for each part, so that one part is drawn anew and the rest stay), the colour
   arithmetic, the names of the pieces a seeded world is known by, and which part of the record a world
   was built from.
 - [`crates/records/src/mesher/`](../crates/records/src/mesher/) - the shapes of the primitives as meshes, with
@@ -1015,7 +1019,7 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   avatar into the stash), [inventory](../src/ui/inventory/) (items, whole
   avatars and whole worlds; an avatar row's Wear puts it back on, unsaved
   until the Avatar editor's Save, and a world row's Load into my world
-  replaces the owner's world as a re-roll does - confirmed, one undo step,
+  replaces the owner's world as a new one does - confirmed, one undo step,
   unsaved until the World Editor's Save; an avatar row, and a world row once
   the Inventory is saved, drag onto a person in the People list to give a
   copy, #1844),
@@ -1049,7 +1053,17 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   Placements / Effects / Raw JSON tabs, a footer Save to Inventory that
   copies the live world into the stash, plus a pop-out
   [audio editor](../src/ui/room/audio.rs) hosting the crate's audition strip
-  above its node-graph and sequence canvases). Around them sits the shell: the [toolbar](../src/ui/toolbar.rs) that
+  above its node-graph and sequence canvases), and beside it the window for
+  [new worlds](../src/ui/new_world/) (#2119: six candidates as small models,
+  the recipe of the picked one line by line, each with a die and a lock; one
+  can be walked through before it is taken, and what the owner placed comes
+  along). What is not about worlds in it stands in
+  [`rolling/`](../src/ui/rolling/), for whatever else is chosen by rolling:
+  the candidates' grid, the history, the line with its lock, the sliders, the
+  bar while one is tried out, and the making of pictures off the frame. The
+  models themselves are drawn on the processor by the worlds crate
+  ([`sketch.rs`](../crates/worlds/src/room/sketch.rs)), a share a frame in the
+  browser. Around them sits the shell: the [toolbar](../src/ui/toolbar.rs) that
   owns every panel's open flag, [computed non-overlapping window
   geometry](../src/ui/layout.rs), [global shortcuts](../src/ui/shortcuts.rs)
   (the Esc back-out ladder, Enter-to-chat, Ctrl+S publish), the
@@ -1165,8 +1179,8 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   an animal's: the collar and the ear bow for a beast or a winged body, the
   saddle pad for a beast, and the leg band (#1879) for a winged body.
   [`worlds.rs`](../src/listing/worlds.rs) lists its worlds (#1841) the
-  same way: each a slug, a name, its `ScenePins` and a start seed, built by
-  the World Editor re-roll's hunt and `build_room_with_source` for the
+  same way: each a slug, a name, and the lines of its recipe or, in Berlin,
+  its borough, its style and a start seed, built for the
   signed-in owner - never cached, and never built to be looked at. One
   procedural entry per theme on a landform and biome it suits (together
   every landform and every biome), and one Berlin entry per borough; a

@@ -61,7 +61,7 @@ pub struct GeoSource {
     /// dataset, the square and the scene's seed, hashed
     /// (`terrain::derived::seed::mark`). A record whose mark is its
     /// own is never seeded again, whatever its owner did to what was seeded;
-    /// any other mark - a square moved, a re-roll - has its seeded content
+    /// any other mark - a square moved, a new world - has its seeded content
     /// replaced. A quoted decimal on the wire, left out while unseeded.
     #[serde(
         default,
@@ -106,17 +106,6 @@ impl GeoSource {
             min_e: square.min_e,
             min_n: square.min_n,
             size_m: square.size_m,
-            ..self.clone()
-        }
-    }
-
-    /// This source with nothing seeded under it: what a re-roll keeps under
-    /// the square lock, which replaces everything else the world holds, its
-    /// seeded content with it - so the square is seeded anew, even for a
-    /// scene the re-roll left as it was.
-    pub fn unseeded(&self) -> Self {
-        GeoSource {
-            seeded: None,
             ..self.clone()
         }
     }
@@ -266,10 +255,9 @@ mod tests {
     }
 
     /// #1647: a moved square keeps its mark, which names the square it was
-    /// seeded for; a re-roll's kept source has none, as the re-roll
-    /// replaces what was seeded.
+    /// seeded for.
     #[test]
-    fn a_moved_square_keeps_its_mark_and_a_rerolled_one_drops_it() {
+    fn a_moved_square_keeps_its_mark() {
         let mut source = berlin(391_000, 5_819_500, 1_000);
         source.seeded = Some(42);
         let square = GeoSquare {
@@ -280,8 +268,5 @@ mod tests {
         let moved = source.moved_to(square);
         assert_eq!(moved.square(), square);
         assert_eq!(moved.seeded, Some(42));
-        let rerolled = source.unseeded();
-        assert_eq!(rerolled.seeded, None);
-        assert_eq!(rerolled.square(), source.square());
     }
 }

@@ -11,6 +11,7 @@
 //! colours, its bands and its water are the world's own.
 
 use super::build::Outline;
+use super::hour::Mood;
 use super::terrain::SplatRule;
 use super::town::{Lot, Stand};
 use crate::catalogue::StreetKind;
@@ -27,6 +28,10 @@ pub struct Look {
     pub reach: f32,
     /// The point of the ground in the picture's middle, world XZ.
     pub middle: [f32; 2],
+    /// Whether it is a place in the land that is looked at: it is held in the
+    /// picture's middle, whatever its height, and of the model's side only a
+    /// strip is shown.
+    pub near: bool,
 }
 
 impl Look {
@@ -37,34 +42,40 @@ impl Look {
             height: width * 2 / 3,
             reach: 440.0,
             middle: [0.0, 0.0],
+            near: false,
         }
     }
 
     /// The place itself in a picture of `width`.
     pub fn place(outline: &Outline, width: usize) -> Self {
         let town = &outline.town;
-        let middle = {
-            let (at, to) = (town.arrival.at, town.landmark.frame.at);
-            [(at[0] + to[0]) * 0.5, (at[1] + to[1]) * 0.5]
-        };
+        let axes = Axes::of(outline);
+        let plots = town.plots.iter().chain(&town.broken);
+        let houses = plots.map(|plot| plot.lot.frame.at);
+        let ends = [town.landmark.frame.at, town.arrival.at];
+        let mut spread = [[f32::INFINITY, f32::NEG_INFINITY]; 2];
+        for p in houses.chain(ends) {
+            for (way, [from, to]) in [axes.right, axes.ahead].into_iter().zip(&mut spread) {
+                let along = p[0] * way[0] + p[1] * way[1];
+                (*from, *to) = (from.min(along), to.max(along));
+            }
+        }
+        let [across, deep] = spread.map(|[from, to]| (from + to) * 0.5);
+        let [half_across, half_deep] = spread.map(|[from, to]| (to - from) * 0.5);
         Self {
             width,
             height: width * 2 / 3,
-            reach: 190.0,
-            middle,
+            // Deep ground is drawn shorter than it is.
+            reach: (half_across.max(half_deep) * 1.15 + 12.0).clamp(80.0, 200.0),
+            middle: axes.at([0.0, 0.0], across, deep),
+            near: true,
         }
     }
 }
 
-/// A picture: rows of `[r, g, b, a]` from the top, clear where nothing is.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Picture {
-    pub width: usize,
-    pub height: usize,
-    pub rgba: Vec<u8>,
-}
+pub use overlands_records::worlds::Picture;
 
-type Rgb = [f32; 3];
+pub(super) type Rgb = [f32; 3];
 
 /// How steep the table is looked down on: the sine and the cosine of 36
 /// degrees.
@@ -74,8 +85,6 @@ const DOWN: [f32; 2] = [0.588, 0.809];
 const SKY: f32 = 0.24;
 /// How much higher its heights are drawn than they are.
 const RAISED: f32 = 1.15;
-/// How thick the table is under its lowest ground (m).
-const SLAB: f32 = 16.0;
 /// Pixels drawn for each one shown, both ways: the mean of them is taken.
 const FINE: usize = 2;
 /// The light, to the right, up and ahead: from the left over the shoulder.
@@ -91,7 +100,7 @@ const EARTH: Rgb = [0.13, 0.085, 0.052];
 const TRODDEN: Rgb = [0.36, 0.27, 0.17];
 const PAVED: Rgb = [0.42, 0.39, 0.34];
 
-fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
+pub(super) fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
 }
 
@@ -99,15 +108,57 @@ fn times(a: Rgb, by: f32) -> Rgb {
     a.map(|c| c * by)
 }
 
+/// How a world's hour looks round its model.
+struct Air {
+    /// The sky just over the far edge, and high up.
+    sky: [Rgb; 2],
+    /// What is left of the light, and its colour.
+    light: Rgb,
+    /// How much of their windows' light the houses give.
+    lamps: f32,
+}
+
+/// A picture is chosen by at a glance and among others: the night in it is
+/// one the land can still be read in.
+fn air(mood: Mood) -> Air {
+    let (sky, light, lamps) = match mood {
+        Mood::Day => ([[0.50, 0.63, 0.74], [0.16, 0.31, 0.52]], [1.0; 3], 0.0),
+        Mood::Low => (
+            [[0.62, 0.57, 0.46], [0.22, 0.31, 0.44]],
+            [1.02, 0.96, 0.86],
+            0.0,
+        ),
+        Mood::Golden => (
+            [[0.78, 0.46, 0.22], [0.22, 0.21, 0.32]],
+            [1.02, 0.86, 0.66],
+            0.12,
+        ),
+        Mood::Blue => (
+            [[0.34, 0.22, 0.24], [0.035, 0.06, 0.16]],
+            [0.46, 0.52, 0.74],
+            0.6,
+        ),
+        Mood::Night => (
+            [[0.035, 0.06, 0.12], [0.006, 0.01, 0.028]],
+            [0.24, 0.31, 0.48],
+            0.7,
+        ),
+    };
+    Air { sky, light, lamps }
+}
+
+/// The light in a window at night.
+const LAMP: Rgb = [1.0, 0.62, 0.26];
+
 /// Linear light as a byte of a picture: near enough to sRGB's curve, by one
 /// square root and a line.
-fn shown(c: f32) -> u8 {
+pub(super) fn shown(c: f32) -> u8 {
     let c = c.clamp(0.0, 1.0);
     ((1.13 * c.sqrt() - 0.13 * c) * 255.0 + 0.5) as u8
 }
 
 /// The walls and the roofs of a theme's houses, as one sees them from afar.
-fn built(theme: ThemeArchetype) -> [Rgb; 2] {
+pub(super) fn built(theme: ThemeArchetype) -> [Rgb; 2] {
     use ThemeArchetype as T;
     let hex = |n: u32| {
         [16, 8, 0].map(|by| {
@@ -173,6 +224,8 @@ struct Thing {
     top: f32,
     roof: Rgb,
     wall: Rgb,
+    /// How much of the light at night comes out of its windows.
+    lived_in: f32,
 }
 
 /// A world's outline with what stands on it written into cells.
@@ -285,6 +338,7 @@ impl<'a> Table<'a> {
                     top: eaves + rise * (1.0 - z.abs()).max(0.0),
                     roof,
                     wall,
+                    lived_in: 1.0,
                 });
             });
         }
@@ -306,7 +360,12 @@ impl<'a> Table<'a> {
             let off = super::land::apart(at, p) / radius.max(0.1);
             if off <= 1.0 {
                 let top = floor + high * (1.0 - 0.18 * off * off);
-                self.things[cell] = Some(Thing { top, roof, wall });
+                self.things[cell] = Some(Thing {
+                    top,
+                    roof,
+                    wall,
+                    lived_in: 0.4,
+                });
             }
         }
     }
@@ -359,6 +418,7 @@ impl<'a> Table<'a> {
                         top: floor + (3.0 + 6.0 * (1.0 - off * off)) * size,
                         roof: green,
                         wall: times(green, 0.7),
+                        lived_in: 0.0,
                     });
                 }
             }
@@ -433,6 +493,19 @@ struct Axes {
 }
 
 impl Axes {
+    /// As the visitor arrives: ahead of them is up in the picture.
+    fn of(outline: &Outline) -> Self {
+        let arrival = &outline.town.arrival;
+        let ahead = super::land::unit([
+            arrival.toward[0] - arrival.at[0],
+            arrival.toward[1] - arrival.at[1],
+        ]);
+        Self {
+            right: [-ahead[1], ahead[0]],
+            ahead,
+        }
+    }
+
     fn at(&self, from: [f32; 2], right: f32, ahead: f32) -> [f32; 2] {
         [0, 1].map(|i| from[i] + self.right[i] * right + self.ahead[i] * ahead)
     }
@@ -447,15 +520,7 @@ pub fn picture(outline: &Outline, look: Look) -> Picture {
 pub async fn picture_in_steps(outline: &Outline, look: Look, pace: &mut Pace) -> Picture {
     let table = Table::laid(outline);
     pace.rest().await;
-    let arrival = &outline.town.arrival;
-    let ahead = super::land::unit([
-        arrival.toward[0] - arrival.at[0],
-        arrival.toward[1] - arrival.at[1],
-    ]);
-    let axes = Axes {
-        right: [-ahead[1], ahead[0]],
-        ahead,
-    };
+    let axes = Axes::of(outline);
     let (width, height) = (look.width * FINE, look.height * FINE);
     let scale = width as f32 / (2.0 * look.reach);
     // The breadth of the picture deep, but no deeper than its height shows.
@@ -468,14 +533,24 @@ pub async fn picture_in_steps(outline: &Outline, look: Look, pace: &mut Pace) ->
             let x = (i as f32 / 40.0 - 0.5) * 2.0 * look.reach;
             probe.height_between(axes.at(look.middle, x, -deep * 0.5))
         };
-        let lowest = (0..=40).map(front).fold(f32::INFINITY, f32::min);
-        lowest.min(water) - SLAB
+        let mut heights: Vec<f32> = (0..=40).map(|i| front(i).max(water)).collect();
+        heights.sort_by(f32::total_cmp);
+        // One deep cut in the front edge must not make a cliff of all of it.
+        let (deepest, slab) = if look.near { (3.0, 4.0) } else { (24.0, 16.0) };
+        let front = heights[0].max(heights[20] - deepest) - slab;
+        // Where the place stands high over the front, less of what is under it.
+        let shown = height as f32 / scale;
+        let place = probe.height_between(look.middle).max(water);
+        let aimed = place - (shown * 0.45 - deep * 0.5 * DOWN[0]) / (DOWN[1] * RAISED);
+        if look.near { front.max(aimed) } else { front }
     };
+    let air = air(outline.hour.mood);
+    let lit_by = |c: Rgb| -> Rgb { std::array::from_fn(|i| c[i] * air.light[i]) };
     let haze = {
         let [r, g, b, _] = outline.palette.fog_color;
-        [r, g, b]
+        lit_by([r, g, b])
     };
-    let sun = mix([1.0; 3], outline.palette.sun_color, 0.35);
+    let sun = lit_by(mix([1.0; 3], outline.palette.sun_color, 0.35));
     let mut fine = vec![[0.0f32; 4]; width * height];
     for column in 0..width {
         if column % 8 == 0 {
@@ -531,18 +606,19 @@ pub async fn picture_in_steps(outline: &Outline, look: Look, pace: &mut Pace) ->
                         let here = low + r as f32 / (scale * DOWN[1] * RAISED);
                         if here > bare && wet {
                             let c = outline.palette.water_deep;
-                            times([c[0], c[1], c[2]], 0.8)
+                            lit_by(times([c[0], c[1], c[2]], 0.8))
                         } else if here > ground - 2.0 {
                             times(top, 0.8)
                         } else {
                             let band = ((here / 3.5).floor() as i32).rem_euclid(2);
-                            times(EARTH, 0.74 + 0.12 * band as f32)
+                            lit_by(times(EARTH, 0.74 + 0.12 * band as f32))
                         }
                     } else if let Some(thing) = thing
                         && up - before > 1.5
                         && r + 1 < upto
                     {
-                        shade(thing.wall, [0.0, 0.25, -0.97])
+                        let wall = shade(thing.wall, [0.0, 0.25, -0.97]);
+                        mix(wall, LAMP, air.lamps * thing.lived_in)
                     } else {
                         top
                     };
@@ -557,7 +633,11 @@ pub async fn picture_in_steps(outline: &Outline, look: Look, pace: &mut Pace) ->
     }
     let share = 1.0 / (FINE * FINE) as f32;
     let mut rgba = Vec::with_capacity(look.width * look.height * 4);
+    // The sky begins where flat land would end.
+    let edge = 1.0 - deep * DOWN[0] * scale / height as f32;
     for y in 0..look.height {
+        let high = 1.0 - (y as f32 + 0.5) / look.height as f32 / edge.max(0.01);
+        let sky = mix(air.sky[0], air.sky[1], high.clamp(0.0, 1.0));
         for x in 0..look.width {
             let mut sum = [0.0f32; 4];
             for j in 0..FINE {
@@ -568,14 +648,105 @@ pub async fn picture_in_steps(outline: &Outline, look: Look, pace: &mut Pace) ->
                     }
                 }
             }
-            let over = if sum[3] > 0.0 { 1.0 / sum[3] } else { 0.0 };
-            rgba.extend([0, 1, 2].map(|c| shown(sum[c] * over)));
-            rgba.push((sum[3] * 255.0 + 0.5) as u8);
+            rgba.extend([0, 1, 2].map(|c| shown(sum[c] + sky[c] * (1.0 - sum[3]))));
+            rgba.push(255);
         }
     }
     Picture {
         width: look.width,
         height: look.height,
         rgba,
+    }
+}
+
+/// The land from straight above in a picture of `width`, square, ahead of the
+/// visitor up, with the spot marked where they arrive.
+pub async fn map_in_steps(outline: &Outline, width: usize, pace: &mut Pace) -> Picture {
+    let table = Table::laid(outline);
+    pace.rest().await;
+    let axes = Axes::of(outline);
+    let probe = &outline.probe;
+    let water = probe.water_y();
+    let reach = Look::whole(width).reach;
+    let metres = 2.0 * reach / width as f32;
+    let air = air(outline.hour.mood);
+    let along = |way: [f32; 2]| {
+        let at = outline.town.arrival.at;
+        (at[0] * way[0] + at[1] * way[1]) / metres
+    };
+    let arrival = [along(axes.right), along(axes.ahead)];
+    let mut rgba = Vec::with_capacity(width * width * 4);
+    for y in 0..width {
+        if y % 8 == 0 {
+            pace.rest().await;
+        }
+        for x in 0..width {
+            // Pixels from the middle, right and up.
+            let from =
+                [x as f32 + 0.5, width as f32 - y as f32 - 0.5].map(|c| c - width as f32 * 0.5);
+            let at = axes.at([0.0, 0.0], from[0] * metres, from[1] * metres);
+            let size = width as f32 / 400.0;
+            let off = [0, 1].map(|i| (from[i] - arrival[i]) / size);
+            let colour = arrow(off).unwrap_or_else(|| {
+                let bare = probe.height_between(at);
+                let up = table.top(at);
+                let cell = table.cell(at);
+                let thing = cell
+                    .and_then(|cell| table.things[cell])
+                    .filter(|thing| thing.top >= up);
+                let slope = |right: f32, ahead: f32| {
+                    let p = axes.at(at, right, ahead);
+                    let q = axes.at(at, -right, -ahead);
+                    (table.top(p) - table.top(q)) / 6.0
+                };
+                let (colour, normal) = if let Some(thing) = thing {
+                    (thing.roof, [0.0, 1.0, 0.0])
+                } else if bare < water {
+                    let depth = ((water - bare) / 9.0).min(1.0);
+                    let palette = &outline.palette;
+                    let [near, deep] =
+                        [palette.water_shallow, palette.water_deep].map(|c| [c[0], c[1], c[2]]);
+                    (mix(near, deep, depth), [0.0, 1.0, 0.0])
+                } else {
+                    let (gx, gz) = (slope(3.0, 0.0), slope(0.0, 3.0));
+                    let long = (1.0 + gx * gx + gz * gz).sqrt();
+                    let ground = cell
+                        .and_then(|cell| table.ways[cell])
+                        .unwrap_or_else(|| table.ground(at));
+                    (ground, [-gx / long, 1.0 / long, -gz / long])
+                };
+                let light = table.light(at, up, normal, axes);
+                // A map is read: its colours are a printed one's, paler than
+                // the land's, and its night is a bright one.
+                let printed = mix(colour, PAPER, 0.22);
+                std::array::from_fn(|i| printed[i] * light * (0.4 + 0.6 * air.light[i]))
+            });
+            rgba.extend(colour.map(shown));
+            rgba.push(255);
+        }
+    }
+    Picture {
+        width,
+        height: width,
+        rgba,
+    }
+}
+
+/// What shows through the colours of the map from above.
+const PAPER: Rgb = [0.62, 0.6, 0.52];
+
+/// The colour of the arrow that marks an arrival, `off` it by so many pixels
+/// to the right and up; none beside it.
+fn arrow([right, up]: [f32; 2]) -> Option<Rgb> {
+    // A tip ahead, two ends behind, and a notch between them.
+    let within = |grown: f32| {
+        let side = (13.0 + grown - up) * 0.42;
+        let notch = -7.0 + right.abs() * -0.4 - grown;
+        up < 13.0 + grown && right.abs() < side && up > notch
+    };
+    if within(0.0) {
+        Some([1.0; 3])
+    } else {
+        within(3.5).then_some([0.01; 3])
     }
 }

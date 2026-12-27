@@ -8,6 +8,8 @@
 
 mod blocks;
 mod buildings;
+mod built;
+mod built_table;
 mod coverage;
 mod coverage_table;
 mod furniture;
@@ -18,6 +20,7 @@ pub use blocks::{BLOCK_PAGE, BLOCK_PROPERTIES, Block, BlockPage, Development, pa
 pub use buildings::{
     BUILDING_PAGE, BUILDING_PROPERTIES, Building, BuildingPage, BuildingUse, parse_buildings,
 };
+pub use built::Built;
 pub use coverage::Coverage;
 pub use furniture::{
     FURNITURE_PAGE, FurnitureItem, FurnitureKind, FurniturePage, is_lamp, parse_furniture,

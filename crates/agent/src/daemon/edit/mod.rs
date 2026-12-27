@@ -31,6 +31,7 @@
 mod avatar;
 mod inventory;
 mod json;
+mod new_world;
 mod placements;
 mod save;
 mod shapes;
@@ -167,6 +168,10 @@ pub(super) fn answer(world: &mut World, request: EditRequest) -> Result<Value, S
         EditRequest::StashAvatar { name } => stash::stash_avatar(world, name.as_deref()),
         EditRequest::StashWorld { name } => stash::stash_world(world, name.as_deref()),
         EditRequest::Load { name } => stash::load(world, &name),
+        EditRequest::WorldRoll { like, keep } => new_world::roll(world, like.as_deref(), &keep),
+        EditRequest::WorldUse { recipe, leave_mine } => {
+            new_world::have(world, &recipe, !leave_mine)
+        }
     }
 }
 

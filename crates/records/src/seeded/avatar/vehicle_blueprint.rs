@@ -30,6 +30,7 @@ use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::{RngCore, SeedableRng};
 
 use super::body::AvatarBody;
+use super::character::AvatarSeed;
 use super::chassis::ChassisFamily;
 use crate::seeded::scene::range_f32;
 
@@ -632,11 +633,12 @@ pub enum VehicleBlueprint {
 impl VehicleBlueprint {
     /// Derive the blueprint for a seed's chassis, or `None` if that chassis
     /// has no vehicle blueprint (humanoid, or a family not yet wired).
-    pub fn from_seed(seed: u64) -> Option<Self> {
+    pub fn from_seed(seed: impl Into<AvatarSeed>) -> Option<Self> {
+        let seed = seed.into();
         Self::from_body(
-            &AvatarBody::for_seed(seed),
-            ChassisFamily::for_seed(seed),
-            seed,
+            &AvatarBody::for_seed(seed.shape()),
+            seed.character.chassis,
+            seed.shape(),
         )
     }
 

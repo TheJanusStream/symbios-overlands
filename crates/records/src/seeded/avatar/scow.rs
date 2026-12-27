@@ -12,7 +12,7 @@
 //! stream to keep apart from the others. The owner agreed this table on the
 //! phase-1 renders of #1373 (session 805).
 
-use super::character::AvatarCharacter;
+use super::character::AvatarSeed;
 use crate::seeded::scene::ThemeArchetype;
 
 /// What a scow carries.
@@ -57,8 +57,8 @@ impl ScowLoad {
     }
 
     /// The load for a seed.
-    pub fn for_seed(seed: u64) -> Self {
-        Self::for_style(AvatarCharacter::for_seed(seed).style)
+    pub fn for_seed(seed: impl Into<AvatarSeed>) -> Self {
+        Self::for_style(seed.into().character.style)
     }
 
     /// Whether she steers with a stern wheel rather than a sweep.

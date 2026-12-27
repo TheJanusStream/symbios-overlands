@@ -1,0 +1,368 @@
+//! The candidates as tiles, and the strip of earlier rolls.
+//!
+//! One tile has the keyboard for all of them: the arrows walk over them and
+//! pick, and while one is in focus the window's own keys are heard
+//! ([`has_keyboard`]) - never else, as the same keys walk the visitor about.
+
+use bevy_egui::egui;
+
+use crate::ui::theme;
+
+/// What a tile shows.
+pub(crate) struct Tile<'a> {
+    /// `None` while it is being made.
+    pub name: Option<&'a str>,
+    pub picture: Option<&'a egui::TextureHandle>,
+    /// The picture is of a moment ago.
+    pub old: bool,
+    /// A word in the corner of its picture.
+    pub mark: Option<&'a str>,
+}
+
+/// What a person did to the tiles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GridAct {
+    Pick(usize),
+    /// Asked for more than a look: twice clicked, or Enter on the picked one.
+    Open(usize),
+    /// Esc. A tile has the keyboard from the start, so that the first press
+    /// has to mean the window and not the focus.
+    Leave,
+}
+
+/// The room between two tiles, and the height of a name (points).
+const GAP: f32 = 8.0;
+const NAME: f32 = 20.0;
+/// How high a picture is for its width.
+pub(crate) const SHAPE: f32 = 2.0 / 3.0;
+
+/// How many tiles stand beside each other in `room`, and how wide each is:
+/// as makes them largest.
+fn layout(count: usize, room: egui::Vec2) -> (usize, f32) {
+    let wide = |columns: usize| {
+        let rows = count.div_ceil(columns) as f32;
+        let by_width = (room.x - GAP * (columns as f32 - 1.0)) / columns as f32;
+        let by_height = ((room.y - GAP * (rows - 1.0)) / rows - NAME) / SHAPE;
+        by_width.min(by_height)
+    };
+    (1..=count.max(1))
+        .map(|columns| (columns, wide(columns)))
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(columns, wide)| (columns, wide.max(24.0)))
+        .unwrap_or((1, 24.0))
+}
+
+/// How broad `count` tiles stand in `room`.
+pub(crate) fn breadth(count: usize, room: egui::Vec2) -> f32 {
+    let (columns, wide) = layout(count, room);
+    columns as f32 * (wide + GAP) - GAP
+}
+
+/// Where the arrows lead from `at`, of `count` tiles in `columns`.
+fn step(at: usize, count: usize, columns: usize, right: i32, down: i32) -> usize {
+    let to = at as i32 + right + down * columns as i32;
+    if (0..count as i32).contains(&to) {
+        to as usize
+    } else {
+        at
+    }
+}
+
+/// The id of the tile that has the keyboard: a window gives it the focus as
+/// it opens, and asks whether its own keys are meant.
+pub(crate) fn tile_id(grid: egui::Id, tile: usize) -> egui::Id {
+    grid.with(("tile", tile))
+}
+
+/// Whether a tile of `grid` has the keyboard.
+pub(crate) fn has_keyboard(ctx: &egui::Context, grid: egui::Id, count: usize) -> bool {
+    let focus = ctx.memory(|memory| memory.focused());
+    focus.is_some_and(|id| (0..count).any(|tile| tile_id(grid, tile) == id))
+}
+
+/// Draw the tiles in all the room there is. `hint` is a tile's hover text.
+pub(crate) fn tiles(
+    ui: &mut egui::Ui,
+    grid: egui::Id,
+    tiles: &[Tile<'_>],
+    picked: usize,
+    hint: &str,
+) -> Option<GridAct> {
+    let mut act = None;
+    let room = ui.available_size();
+    let (columns, wide) = layout(tiles.len(), room);
+    let size = egui::vec2(wide, wide * SHAPE + NAME);
+    let across = columns as f32 * (wide + GAP) - GAP;
+    let origin = ui.min_rect().min + egui::vec2(((room.x - across) * 0.5).max(0.0), 0.0);
+    // Read once: an arrow gives the keyboard to a tile further on in the loop,
+    // which would take the same press again.
+    let keyboard = ui.memory(|memory| memory.focused());
+    for (at, tile) in tiles.iter().enumerate() {
+        let cell = egui::vec2((at % columns) as f32, (at / columns) as f32);
+        let corner = origin + cell * (size + egui::Vec2::splat(GAP));
+        let rect = egui::Rect::from_min_size(corner, size);
+        let response = ui.interact(rect, tile_id(grid, at), egui::Sense::click());
+        response.widget_info(|| {
+            let name = tile.name.unwrap_or("Coming");
+            egui::WidgetInfo::selected(egui::WidgetType::Button, true, at == picked, name)
+        });
+        draw(ui, rect, tile, at == picked, &response);
+        if keyboard == Some(response.id) {
+            // The arrows and Esc are the tiles' own; Tab leads out of them.
+            ui.memory_mut(|memory| {
+                let filter = egui::EventFilter {
+                    horizontal_arrows: true,
+                    vertical_arrows: true,
+                    escape: true,
+                    ..Default::default()
+                };
+                memory.set_focus_lock_filter(response.id, filter);
+            });
+            let pressed = |key| ui.input(|input| input.key_pressed(key));
+            let way = |more, less| i32::from(pressed(more)) - i32::from(pressed(less));
+            let right = way(egui::Key::ArrowRight, egui::Key::ArrowLeft);
+            let down = way(egui::Key::ArrowDown, egui::Key::ArrowUp);
+            let to = step(at, tiles.len(), columns, right, down);
+            if to != at {
+                ui.memory_mut(|memory| memory.request_focus(tile_id(grid, to)));
+                act = Some(GridAct::Pick(to));
+            } else if pressed(egui::Key::Enter) && at == picked {
+                act = Some(GridAct::Open(at));
+            } else if pressed(egui::Key::Escape) {
+                act = Some(GridAct::Leave);
+            }
+        }
+        if response.double_clicked() {
+            act = Some(GridAct::Open(at));
+        } else if response.clicked() && act.is_none() {
+            response.request_focus();
+            if at != picked {
+                act = Some(GridAct::Pick(at));
+            }
+        }
+        response.on_hover_text(hint);
+    }
+    ui.advance_cursor_after_rect(egui::Rect::from_min_size(ui.min_rect().min, room));
+    act
+}
+
+fn draw(ui: &egui::Ui, rect: egui::Rect, tile: &Tile<'_>, picked: bool, response: &egui::Response) {
+    let theme = theme::current(ui.ctx());
+    let high = rect.width() * SHAPE;
+    let frame = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), high));
+    picture(ui, frame, tile.picture, tile.old);
+    if tile.picture.is_none() {
+        coming(ui, frame);
+    }
+    if let Some(mark) = tile.mark {
+        let font = egui::TextStyle::Small.resolve(ui.style());
+        let color = theme.accent_fill_text;
+        let text = ui.painter().layout_no_wrap(mark.to_owned(), font, color);
+        let corner = frame.min + egui::vec2(6.0, 6.0);
+        let behind = egui::Rect::from_min_size(corner, text.size() + egui::vec2(8.0, 4.0));
+        ui.painter().rect_filled(behind, 4.0, theme.accent_fill);
+        ui.painter()
+            .galley(corner + egui::vec2(4.0, 2.0), text, color);
+    }
+    let edge = if picked {
+        Some(egui::Stroke::new(2.0, theme.accent))
+    } else if response.hovered() || response.has_focus() {
+        Some(egui::Stroke::new(1.0, theme.text_weak))
+    } else {
+        None
+    };
+    if let Some(edge) = edge {
+        ui.painter()
+            .rect_stroke(frame, 6.0, edge, egui::StrokeKind::Inside);
+    }
+    if picked && response.has_focus() {
+        // The keyboard is here: a second line round it.
+        let out = frame.expand(2.5);
+        let faint = egui::Stroke::new(1.0, theme.text_weak);
+        ui.painter()
+            .rect_stroke(out, 8.0, faint, egui::StrokeKind::Inside);
+    }
+    if let Some(name) = tile.name {
+        let color = if tile.old {
+            theme.text_weak
+        } else if picked {
+            theme.accent
+        } else {
+            theme.text_strong
+        };
+        let below = egui::pos2(frame.center().x, frame.bottom() + 3.0);
+        elided(ui, below, rect.width(), name, color);
+    }
+}
+
+/// `text` in one row under `top`, in the middle, cut where it does not fit.
+fn elided(ui: &egui::Ui, top: egui::Pos2, wide: f32, text: &str, color: egui::Color32) {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(wide);
+    let galley = ui.painter().layout_job(job);
+    let left = top.x - galley.size().x * 0.5;
+    ui.painter().galley(egui::pos2(left, top.y), galley, color);
+}
+
+/// `texture` filling `rect` on a plain ground, fainter while it is `old`.
+pub(crate) fn picture(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    texture: Option<&egui::TextureHandle>,
+    old: bool,
+) {
+    let theme = theme::current(ui.ctx());
+    ui.painter().rect_filled(rect, 6.0, theme.chart_fill);
+    let Some(texture) = texture else { return };
+    let tint = if old {
+        egui::Color32::from_white_alpha(170)
+    } else {
+        egui::Color32::WHITE
+    };
+    let all = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
+    ui.painter()
+        .add(egui::epaint::RectShape::filled(rect, 6.0, tint).with_texture(texture.id(), all));
+}
+
+/// Three dots that come and go: something is being made here.
+pub(crate) fn coming(ui: &egui::Ui, rect: egui::Rect) {
+    let color = theme::current(ui.ctx()).text_weak;
+    let time = ui.input(|input| input.time);
+    for dot in 0..3 {
+        let swell = ((time * 4.0 - f64::from(dot) * 0.9).sin() * 0.5 + 0.5) as f32;
+        let at = rect.center() + egui::vec2((dot as f32 - 1.0) * 10.0, 0.0);
+        ui.painter().circle_filled(
+            at,
+            1.5 + 1.5 * swell,
+            color.gamma_multiply(0.4 + 0.6 * swell),
+        );
+    }
+}
+
+/// The strip of earlier rolls: a small picture for each, the open one marked
+/// and kept in sight. The one that was clicked.
+pub(crate) fn strip(
+    ui: &mut egui::Ui,
+    rolls: &[(Option<&egui::TextureHandle>, Option<&str>, bool)],
+    high: f32,
+) -> Option<usize> {
+    let mut clicked = None;
+    let size = egui::vec2(high / SHAPE, high);
+    egui::ScrollArea::horizontal()
+        .id_salt("earlier rolls")
+        .auto_shrink([false, true])
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 5.0;
+                for (at, (texture, name, open)) in rolls.iter().enumerate() {
+                    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+                    let name = name.unwrap_or("An earlier roll");
+                    response.widget_info(|| {
+                        let kind = egui::WidgetType::Button;
+                        egui::WidgetInfo::selected(kind, true, *open, format!("Roll {}", at + 1))
+                    });
+                    picture(ui, rect, *texture, false);
+                    let theme = theme::current(ui.ctx());
+                    let edge = if *open {
+                        egui::Stroke::new(2.0, theme.accent)
+                    } else if response.hovered() || response.has_focus() {
+                        egui::Stroke::new(1.0, theme.text_strong)
+                    } else {
+                        egui::Stroke::new(1.0, theme.border)
+                    };
+                    ui.painter()
+                        .rect_stroke(rect, 4.0, edge, egui::StrokeKind::Inside);
+                    let seen = ui.clip_rect().x_range();
+                    if *open && !(seen.contains(rect.left()) && seen.contains(rect.right())) {
+                        response.scroll_to_me(None);
+                    }
+                    if response.clicked() {
+                        clicked = Some(at);
+                    }
+                    response.on_hover_text(name);
+                }
+            });
+        });
+    clicked
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// In any room the tiles are as large as they can be and all in it.
+    #[test]
+    fn the_tiles_fill_the_room() {
+        for (room, columns) in [
+            ([620.0, 330.0], 3),
+            ([300.0, 420.0], 2),
+            ([200.0, 800.0], 1),
+            ([1200.0, 150.0], 6),
+        ] {
+            let (met, wide) = layout(6, room.into());
+            assert_eq!(met, columns, "{room:?}");
+            let rows = 6usize.div_ceil(met) as f32;
+            assert!(met as f32 * (wide + GAP) - GAP <= room[0] + 0.1);
+            assert!(rows * (wide * SHAPE + NAME + GAP) - GAP <= room[1] + 0.1);
+        }
+    }
+
+    #[test]
+    fn the_arrows_stay_on_the_tiles() {
+        assert_eq!(step(0, 6, 3, 1, 0), 1);
+        assert_eq!(step(1, 6, 3, 0, 1), 4);
+        assert_eq!(step(5, 6, 3, 1, 0), 5);
+        assert_eq!(step(4, 6, 3, 0, 1), 4);
+        assert_eq!(step(0, 6, 3, 0, -1), 0);
+    }
+
+    /// What the keys do while a tile has the keyboard: egui would take Esc and
+    /// the arrows for itself.
+    #[test]
+    fn a_tile_with_the_keyboard_is_told_of_its_keys() {
+        use crate::ui::headless::Headless as _;
+        let ctx = egui::Context::default();
+        let grid = egui::Id::new("tiles");
+        let six: [Tile<'_>; 6] = std::array::from_fn(|_| Tile {
+            name: None,
+            picture: None,
+            old: false,
+            mark: None,
+        });
+        let mut acts = Vec::new();
+        let keys = [
+            None,
+            None,
+            Some(egui::Key::ArrowRight),
+            Some(egui::Key::Enter),
+            Some(egui::Key::Escape),
+        ];
+        for (frame, key) in keys.into_iter().enumerate() {
+            let events = key.map(|key| egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            });
+            let size = egui::vec2(900.0, 600.0);
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                events: events.into_iter().collect(),
+                ..Default::default()
+            };
+            // The arrow has picked the second one.
+            let picked = usize::from(!acts.is_empty());
+            ctx.run_headless(input, |ui| {
+                acts.extend(tiles(ui, grid, &six, picked, "A tile"));
+                if frame == 0 {
+                    ui.memory_mut(|memory| memory.request_focus(tile_id(grid, 0)));
+                }
+            });
+        }
+        assert_eq!(acts, [GridAct::Pick(1), GridAct::Open(1), GridAct::Leave]);
+        assert!(has_keyboard(&ctx, grid, 6));
+    }
+}

@@ -55,6 +55,10 @@ pub struct UiPanels {
     /// doing as the person's, and would put it over their arrival again.
     #[serde(rename = "controls_sheet")]
     pub controls: bool,
+    /// The window for new worlds (#2119). It opens from the World Editor
+    /// and never by itself, so it is not kept with the others.
+    #[serde(skip)]
+    pub new_world: bool,
 }
 
 /// Why `panel` will not open, or `None` when it may (#1968): the one policy
@@ -91,6 +95,9 @@ pub(crate) fn panel_refusal(
         UiWindow::Inventory => Some("A guest owns no items - sign in to keep an inventory."),
         UiWindow::WorldEditor => {
             Some("Only this world's owner can edit it - sign in to build a world of your own.")
+        }
+        UiWindow::NewWorld => {
+            Some("A guest has no world to fill with a new one - sign in to look for yours.")
         }
         UiWindow::Catalogue
         | UiWindow::Diagnostics
@@ -3362,6 +3369,7 @@ mod tests {
             UiWindow::Avatar,
             UiWindow::Inventory,
             UiWindow::WorldEditor,
+            UiWindow::NewWorld,
         ];
         let mut reasons = Vec::new();
         for panel in all {
@@ -3435,7 +3443,7 @@ mod tests {
     /// Every [`UiWindow`](crate::ui::layout::UiWindow). The match in
     /// [`window_system`] is exhaustive, so a window added to the enum does
     /// not compile until it is placed there - and this list sits beside it.
-    const EVERY_WINDOW: [crate::ui::layout::UiWindow; 10] = {
+    const EVERY_WINDOW: [crate::ui::layout::UiWindow; 11] = {
         use crate::ui::layout::UiWindow::*;
         [
             Chat,
@@ -3448,6 +3456,7 @@ mod tests {
             AudioEditor,
             Controls,
             Settings,
+            NewWorld,
         ]
     };
 
@@ -3468,6 +3477,7 @@ mod tests {
             UiWindow::AudioEditor => None,
             UiWindow::Controls => Some("ui::toolbar::controls_hint_ui"),
             UiWindow::Settings => Some("ui::settings::settings_ui"),
+            UiWindow::NewWorld => Some("ui::new_world::new_world_ui"),
         }
     }
 

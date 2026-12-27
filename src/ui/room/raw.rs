@@ -23,7 +23,7 @@ pub(super) struct RawJsonBuffer {
     /// is exactly "there are unparsed edits".
     seeded_from: String,
     /// The record changed underneath unparsed edits (a Revert, Reset,
-    /// re-roll or undo restore) - said in the tab, since Parse would apply
+    /// new world or undo restore) - said in the tab, since Parse would apply
     /// the old text over the new record.
     stale: bool,
     error: Option<String>,
@@ -50,7 +50,7 @@ impl RawJsonBuffer {
         self.initialised = true;
     }
 
-    /// The record changed (tab arrival, Revert, Reset, re-roll, undo): show
+    /// The record changed (tab arrival, Revert, Reset, new world, undo): show
     /// it - unless the owner has unparsed edits, which are kept and flagged
     /// stale instead of being overwritten.
     pub(super) fn sync_to(&mut self, record: &RoomRecord) {
@@ -174,7 +174,7 @@ pub(super) fn draw_raw_tab(
             theme.status.warn,
             if raw.stale {
                 "Unparsed edits - and the record changed underneath them (a revert, reset, \
-                 re-roll or undo). Parse applies this text over the current record; Discard \
+                 new world or undo). Parse applies this text over the current record; Discard \
                  shows the current record."
             } else {
                 "Unparsed edits - not in the record until you Parse. Switching tabs keeps them."

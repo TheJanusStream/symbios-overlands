@@ -1148,8 +1148,7 @@ impl<P> Default for PinHuntCache<P> {
 
 impl<P: Copy + PartialEq> PinHuntCache<P> {
     /// The seed a re-roll from `start` under `pins` will build from -
-    /// `ScenePins::find_seed` / `AvatarPins::find_seed` passed as
-    /// `hunt` - or `None` if the set cannot be met or the hunt capped out
+    /// `AvatarPins::find_seed` passed as `hunt` - or `None` if the set cannot be met or the hunt capped out
     /// (rare: a set the seeds all but never roll). Both the readout and the
     /// "Re-roll" handler read this, so the preview and the applied record
     /// can never disagree.
@@ -1171,11 +1170,9 @@ impl<P: Copy + PartialEq> PinHuntCache<P> {
 /// editing, the axes they have pinned, and the memoized hunt that turns the
 /// pair into the seed "Re-roll" will actually build from.
 ///
-/// The room editor and the avatar editor each carried these three as loose
-/// sibling fields, differing only in the pin type - a shape that reads as
-/// three unrelated caches until you notice the third is keyed on the other
-/// two. Naming it makes the coupling explicit and gives the derivation one
-/// home: `hunt` is only ever valid for `(seed_row`'s seed, `pins)`, and
+/// Three loose fields read as unrelated caches until one notices the third
+/// is keyed on the other two. Naming it makes the coupling explicit and
+/// gives the derivation one home: `hunt` is only ever valid for `(seed_row`'s seed, `pins)`, and
 /// [`Self::effective_seed`] is the only thing that reads it.
 #[derive(Default)]
 pub struct ReRollState<P> {
@@ -1200,8 +1197,7 @@ impl<P: crate::seeded::SeedPins> ReRollState<P> {
     /// The seed a re-roll from `start` will *actually* build from - with
     /// locks engaged the hunt may walk past the typed seed. `None` where the
     /// set cannot be met, or the hunt capped out - rare, a set the seeds all
-    /// but never roll (every scene and source axis of a room locked at once,
-    /// #1589). Both the readout and the "Re-roll" handler read this, so the
+    /// but never roll. Both the readout and the "Re-roll" handler read this, so the
     /// preview and the applied record can never disagree.
     pub fn effective_seed(&mut self, start: u64) -> Option<u64> {
         let pins = self.pins;
@@ -1212,9 +1208,9 @@ impl<P: crate::seeded::SeedPins> ReRollState<P> {
 /// Wrap an editor's re-roll block - a [`seed_row`] plus its
 /// [`pin_axis_row`] readout - in a collapsible section (#1047).
 ///
-/// The block is the tallest thing in either editor's footer (a seed
-/// field over five or six pin rows), and an owner who has settled on a
-/// world or an avatar rarely re-rolls it again; collapsed it costs one
+/// The block is the tallest thing in the editor's footer (a seed
+/// field over five or six pin rows), and an owner who has settled on an
+/// avatar rarely re-rolls it again; collapsed it costs one
 /// header row and hands the rest back to the tab body above. Collapsed by
 /// default (#1632, the owner's call: it first opened, so its pinned
 /// readout would be found, and then stood in the way of every edit after
@@ -1240,13 +1236,11 @@ pub fn reroll_section<R>(
     egui::CollapsingHeader::new(title)
         .id_salt(id_salt)
         .default_open(false)
-        .open(crate::ui::own_land::opened_by_the_card(ui.ctx(), id_salt))
         .show(ui, body)
         .body_returned
 }
 
-/// Render the "Random seed" re-roll row shared by the World and Avatar
-/// editors.
+/// Render the Avatar editor's "Random seed" re-roll row.
 ///
 /// The field shows `did_seed` - the master seed the DID-derived defaults
 /// are built from - by default. The owner can type any `u64`, roll a
@@ -1342,12 +1336,8 @@ pub fn seed_row(
 /// `None` when the typed seed is the one being used, which is every
 /// unpinned re-roll.
 ///
-/// The miss arm is a rare state - a room's every scene and source axis
-/// locked at once misses `PIN_HUNT_CAP` (#1589); the scene axes alone miss
-/// with probability ~e⁻⁶³ since themes suit the land (#1772: the rarest set
-/// of the five scene axes - a surreal theme on its landform and biome, both
-/// tiers pinned too - is about 1 seed in 32,000) - and a click that does
-/// literally nothing needs a sentence more than a likely one does.
+/// The miss arm is a rare state, and a click that does literally nothing
+/// needs a sentence more than a likely one does.
 pub fn hunt_disclosure(start: u64, effective: Option<u64>) -> Option<(StatusTone, String)> {
     match effective {
         Some(seed) if seed == start => None,
@@ -1376,12 +1366,11 @@ pub fn hunt_disclosure_line(ui: &mut egui::Ui, start: u64, effective: Option<u64
 }
 
 /// One row of the pinned re-roll readout under [`seed_row`] (#1005),
-/// shared by the World and Avatar editors: what the seed in the row rolls
+/// of the Avatar editor: what the seed in the row rolls
 /// for one category axis, with a lock toggle. Locking captures the shown
 /// value into `pin`; a locked axis renders as a combo box so an explicit
 /// value can be picked. Pins apply on the next "Apply" click - the
-/// caller hunts a seed satisfying them (`ScenePins::find_seed` /
-/// `AvatarPins::find_seed`) - matching the seed field's own
+/// caller hunts a seed satisfying them (`AvatarPins::find_seed`) - matching the seed field's own
 /// edit-then-apply contract.
 ///
 /// Draws three cells (axis label, lock, value) and ends the row; call
@@ -1491,7 +1480,7 @@ pub fn pin_axis_row_gated<T: Copy + PartialEq>(
 /// `u64` for the 🎲 button. Not cryptographic - it only needs to look
 /// random and differ frame-to-frame. `SystemTime` is unavailable on
 /// wasm, so the entropy is the caller's elapsed-seconds clock.
-fn dice_seed(now_secs: f64, salt: u64) -> u64 {
+pub(crate) fn dice_seed(now_secs: f64, salt: u64) -> u64 {
     // splitmix64 over the time bits combined with the DID seed.
     let mut z = now_secs
         .to_bits()

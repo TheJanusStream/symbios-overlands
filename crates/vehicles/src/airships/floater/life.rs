@@ -16,7 +16,7 @@ use std::f32::consts::{PI, TAU};
 
 use bevy::math::{Quat, Vec3};
 
-use crate::seeded::WearTier;
+use crate::seeded::{AvatarSeed, WearTier};
 
 use super::super::super::craftwork::{Coat, UPRIGHT, Work, along, faced, fp4, ropework};
 use super::super::canvas::{Brush, Canvas, ngon};
@@ -46,8 +46,8 @@ pub(super) enum Skin {
 }
 
 impl Skin {
-    pub(super) fn of(seed: u64) -> Self {
-        [Self::Veined, Self::Eyed, Self::Banded, Self::Freckled][(seed / 7 % 4) as usize]
+    pub(super) fn of(seed: AvatarSeed) -> Self {
+        [Self::Veined, Self::Eyed, Self::Banded, Self::Freckled][(seed.shape() / 7 % 4) as usize]
     }
 }
 

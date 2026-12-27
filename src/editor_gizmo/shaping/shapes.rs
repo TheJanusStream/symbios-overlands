@@ -23,13 +23,6 @@ pub fn piece(record: &RoomRecord, index: usize) -> Option<&ShapedPiece> {
     shapes(record).get(index)?.piece()
 }
 
-/// The shapes a hand laid or changed: not the seeded land's own.
-pub fn by_hand(record: &RoomRecord) -> impl Iterator<Item = &LandShape> {
-    shapes(record)
-        .iter()
-        .filter(|shape| shape.piece().is_none_or(|piece| !piece.seeded))
-}
-
 /// Its name on the screen.
 pub fn name(piece: &ShapedPiece) -> &'static str {
     match piece.kind {
@@ -250,11 +243,12 @@ mod tests {
         own.seeded = true;
         let terrain = terrain_mut(&mut record).expect("a terrain");
         terrain.shapes = vec![own.clone().into(), own.into()];
-        assert_eq!(by_hand(&record).count(), 0);
+        let by_hand = |record: &RoomRecord| crate::pds::owners_count(record).shapes;
+        assert_eq!(by_hand(&record), 0);
         change(&mut record, 1, |piece| piece.height = Fp(9.0)).expect("higher");
-        assert_eq!(by_hand(&record).next(), shapes(&record).last());
+        assert_eq!(by_hand(&record), 1);
         add(&mut record, hill([50.0, 0.0])).expect("a hill");
-        assert_eq!(by_hand(&record).count(), 2);
+        assert_eq!(by_hand(&record), 2);
     }
 
     #[test]

@@ -300,7 +300,7 @@ pub(super) fn wear_entry(world: &mut World, entry: &AvatarEntry) -> Result<Value
 }
 
 /// Whether a world load is under way - the one-at-a-time rule.
-fn loading(world: &mut World) -> bool {
+pub(super) fn loading(world: &mut World) -> bool {
     world
         .query_filtered::<(), With<LoadWorldTask>>()
         .iter(world)

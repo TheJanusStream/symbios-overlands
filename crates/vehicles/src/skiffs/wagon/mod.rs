@@ -67,8 +67,7 @@ use crate::pds::texture::SovereignMaterialSettings;
 use crate::pds::types::Fp3;
 use crate::seeded::avatar::mood::Mood;
 use crate::seeded::{
-    AvatarCharacter, OrnatenessTier, ParticleAura, SkiffBlueprint, ThemeArchetype, WagonBody,
-    WearTier,
+    AvatarSeed, OrnatenessTier, ParticleAura, SkiffBlueprint, ThemeArchetype, WagonBody, WearTier,
 };
 
 use super::super::Propulsion;
@@ -236,7 +235,7 @@ fn with_body(plan: BodyPlan, body: WagonBody) -> WagonPlan {
 pub(super) struct Wagon;
 
 impl SkiffCraft for Wagon {
-    fn plan(&self, bp: &SkiffBlueprint, seed: u64) -> BodyPlan {
+    fn plan(&self, bp: &SkiffBlueprint, seed: AvatarSeed) -> BodyPlan {
         plan_of(bp, WagonBody::for_seed(seed)).plan
     }
 
@@ -303,14 +302,14 @@ impl SkiffCraft for Wagon {
         }
     }
 
-    fn overall_width(&self, plan: &BodyPlan, seed: u64) -> f32 {
+    fn overall_width(&self, plan: &BodyPlan, seed: AvatarSeed) -> f32 {
         // Wheels outboard of a narrow bed, and their naves proud of them: the
         // widest thing on a wagon is a rear nave.
         let biggest = plan.wheels().iter().map(|&(_, r)| r).fold(0.0f32, f32::max);
         plan.track + 2.0 * biggest * bodywork(WagonBody::for_seed(seed)).nave()
     }
 
-    fn fx_mount(&self, aura: ParticleAura, plan: &BodyPlan, seed: u64) -> [f32; 3] {
+    fn fx_mount(&self, aura: ParticleAura, plan: &BodyPlan, seed: AvatarSeed) -> [f32; 3] {
         let body = WagonBody::for_seed(seed);
         let plan = &with_body(*plan, body);
         let work = bodywork(body);
@@ -341,8 +340,8 @@ pub(super) struct WagonKit {
 }
 
 impl WagonKit {
-    pub(super) fn for_seed(seed: u64) -> Self {
-        let style = AvatarCharacter::for_seed(seed).style;
+    pub(super) fn for_seed(seed: AvatarSeed) -> Self {
+        let style = seed.character.style;
         Self {
             style,
             errand: WagonErrand::for_style(style, seed),

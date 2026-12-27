@@ -10,12 +10,15 @@ disagreement with a second reading rather than as a re-blessed pin:
 - the position: every whole-metre south-west corner at which the square
   lies on inside cells, counted per corner cell in two offset classes per
   axis, walked north class, east class, row, column; the draw scaled into
-  that count by the high half of a 128-bit product.
+  that count by the high half of a 128-bit product;
+- the houses: where less than a tenth of the ground is built within 250 m of
+  the middle, the next draw, eight in all (#2124).
 
 Run from the repository root (pure Python, no packages):
 
     python3 -I crates/geodata/tools/place_check.py \
-        crates/geodata/src/berlin/coverage_table.rs
+        crates/geodata/src/berlin/coverage_table.rs \
+        crates/geodata/src/berlin/built_table.rs
 
 It prints the squares and exits non-zero if any differs from the pins.
 """
@@ -29,7 +32,7 @@ SEEDED, STEP = 1_000, 10
 LARGEST = 19_000
 
 PINS = [
-    (0xFEDC_BA98_7654_3210, (394_562, 5_832_645, SEEDED)),
+    (0xFEDC_BA98_7654_3210, (396_226, 5_820_437, SEEDED)),
     (0x8000_0000_0000_0000, (385_176, 5_817_043, SEEDED)),
     (0x0BAD_C0DE_1234_5678, (401_077, 5_806_920, SEEDED)),
 ]
@@ -94,11 +97,49 @@ def place(walk, size, draw):
     raise AssertionError("target past the total")
 
 
+def load_built(path):
+    with open(path, encoding="utf-8") as f:
+        rows = re.findall(r'^    "([^"]+)",$', f.read(), re.M)
+    steps = {".": 0, "a": 5, "b": 12, "c": 21, "d": 32, "e": 48}
+    built = []
+    for row in rows:
+        cells = []
+        for symbol, count in re.findall(r"([.a-e])(\d*)", row):
+            cells += [steps[symbol]] * int(count or 1)
+        assert len(cells) == COLS, "built row width"
+        built.append(cells)
+    return built
+
+
+def has_houses(built, square):
+    """At least a tenth of the ground built within 250 m of the middle."""
+    e, n = square[0] + SEEDED // 2 - ORIGIN_E, square[1] + SEEDED // 2 - ORIGIN_N
+    total = 0
+    for y in range(n - 250, n + 250, 10):
+        for x in range(e - 250, e + 250, 10):
+            # Ten metres at a time, split where a cell ends within them.
+            for dy in range(10):
+                row = built[(y + dy) // CELL]
+                cut = min(10, CELL - x % CELL)
+                total += row[x // CELL] * cut + (row[(x + 9) // CELL] * (10 - cut))
+    return total // (500 * 500) >= 10
+
+
+def seeded(walk, built, draw):
+    for _ in range(8):
+        square = place(walk, SEEDED, draw)
+        if has_houses(built, square):
+            break
+        draw = (draw * 0x5851F42D4C957F2D + 0x14057B7EF767814F) % 2**64
+    return square
+
+
 def main():
     walk = walker(load(sys.argv[1]))
+    built = load_built(sys.argv[2])
     ok = True
     for place_draw, pinned in PINS:
-        got = place(walk, SEEDED, place_draw)
+        got = seeded(walk, built, place_draw)
         ok &= got == pinned
         print(f"{place_draw:#018x} -> {got} {'ok' if got == pinned else f'PINNED {pinned}'}")
     largest = sum(weight for *_, weight in walk(LARGEST))

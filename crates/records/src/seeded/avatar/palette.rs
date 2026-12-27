@@ -171,7 +171,7 @@ impl AvatarPalette {
         // Own salted sub-stream off the anchor's seed - the table picks and
         // accent maths vary per DID while staying independent of the other
         // derivers' streams.
-        let mut rng = ChaCha8Rng::seed_from_u64(c.seed ^ AVATAR_PALETTE_SALT);
+        let mut rng = ChaCha8Rng::seed_from_u64(c.paint ^ AVATAR_PALETTE_SALT);
 
         let skin_tone = pick(SKIN_TONES, &mut rng);
         let hair_color = pick(HAIR_COLORS, &mut rng);

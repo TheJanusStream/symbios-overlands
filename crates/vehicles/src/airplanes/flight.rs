@@ -13,7 +13,7 @@ use rand_chacha::rand_core::SeedableRng;
 
 use crate::seeded::avatar::mood::Mood;
 use crate::seeded::scene::pick_weighted;
-use crate::seeded::{AirplaneType, AvatarCharacter};
+use crate::seeded::{AirplaneType, AvatarSeed};
 
 /// Sub-stream salt of the draw - distinct from every avatar deriver's.
 const FLIGHT_SALT: u64 = 0xA1F7_3D0B_A1F7_3D0B;
@@ -128,9 +128,9 @@ pub(crate) struct Orders {
 }
 
 impl Orders {
-    pub(super) fn for_seed(seed: u64, t: AirplaneType) -> Self {
-        let mood = Mood::of(AvatarCharacter::for_seed(seed).style);
-        let mut rng = ChaCha8Rng::seed_from_u64(seed ^ FLIGHT_SALT);
+    pub(super) fn for_seed(seed: AvatarSeed, t: AirplaneType) -> Self {
+        let mood = Mood::of(seed.character.style);
+        let mut rng = ChaCha8Rng::seed_from_u64(seed.shape() ^ FLIGHT_SALT);
         let weight = |f: Flight| FLOOR + if f.at_home(mood) { AT_HOME } else { 0 };
         let flight = pick_weighted(&Flight::of(t), weight, &mut rng).unwrap_or(Flight::Kept);
         Self { mood, flight }
@@ -179,8 +179,8 @@ mod tests {
         for t in AirplaneType::ALL {
             let mut seen = Vec::new();
             for seed in 0u64..300 {
-                let orders = Orders::for_seed(seed, t);
-                assert_eq!(orders, Orders::for_seed(seed, t));
+                let orders = Orders::for_seed(seed.into(), t);
+                assert_eq!(orders, Orders::for_seed(seed.into(), t));
                 if !seen.contains(&orders.flight) {
                     seen.push(orders.flight);
                 }

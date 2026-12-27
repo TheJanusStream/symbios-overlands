@@ -10,7 +10,7 @@
 //! stream to keep apart from the others. The owner agreed this table on the
 //! phase-1 renders of #1370 (session 809).
 
-use super::character::AvatarCharacter;
+use super::character::AvatarSeed;
 use crate::seeded::scene::ThemeArchetype;
 
 /// What a steam tug works at.
@@ -46,8 +46,8 @@ impl TugVariant {
     }
 
     /// The variant for a seed.
-    pub fn for_seed(seed: u64) -> Self {
-        Self::for_style(AvatarCharacter::for_seed(seed).style)
+    pub fn for_seed(seed: impl Into<AvatarSeed>) -> Self {
+        Self::for_style(seed.into().character.style)
     }
 
     /// Whether she tows - the towing hook and arches, and on an Ornate tug

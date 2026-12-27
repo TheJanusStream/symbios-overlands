@@ -56,8 +56,8 @@ use crate::pds::types::Fp;
 use crate::seeded::avatar::errand::Errand;
 use crate::seeded::avatar::mood::{self, Mood};
 use crate::seeded::{
-    AvatarCharacter, BoatBlueprint, OrnatenessTier, ParticleAura, SloopHull, SloopRig,
-    ThemeArchetype, WearTier,
+    AvatarSeed, BoatBlueprint, OrnatenessTier, ParticleAura, SloopHull, SloopRig, ThemeArchetype,
+    WearTier,
 };
 
 use super::super::common::{cuboid, id_quat, prim};
@@ -170,9 +170,9 @@ pub(super) struct SloopKit {
 }
 
 impl SloopKit {
-    pub(super) fn for_seed(seed: u64) -> Self {
-        let style = AvatarCharacter::for_seed(seed).style;
-        Self::for_style(style, Errand::for_style(style, seed))
+    pub(super) fn for_seed(seed: AvatarSeed) -> Self {
+        let style = seed.character.style;
+        Self::for_style(style, Errand::for_style(style, seed.shape()))
     }
 
     /// Visible to the guards, which sweep EVERY theme rather than the
@@ -285,13 +285,13 @@ struct Fit<'a> {
     kit: SloopKit,
     ornateness: OrnatenessTier,
     wear: WearTier,
-    seed: u64,
+    seed: AvatarSeed,
 }
 
 pub(super) struct Sloop;
 
 impl BoatCraft for Sloop {
-    fn profile(&self, bp: &BoatBlueprint, seed: u64) -> HullProfile {
+    fn profile(&self, bp: &BoatBlueprint, seed: AvatarSeed) -> HullProfile {
         profile_of(bp, SloopHull::for_seed(seed))
     }
 
@@ -343,12 +343,12 @@ impl BoatCraft for Sloop {
         Propulsion::Sail
     }
 
-    fn overall_beam(&self, hull: &HullProfile, _seed: u64) -> f32 {
+    fn overall_beam(&self, hull: &HullProfile, _seed: AvatarSeed) -> f32 {
         // Her blueprint's beam: she is exactly as wide as her profile.
         hull.half_beam * 2.0
     }
 
-    fn fx_mount(&self, aura: ParticleAura, hull: &HullProfile, _seed: u64) -> [f32; 3] {
+    fn fx_mount(&self, aura: ParticleAura, hull: &HullProfile, _seed: AvatarSeed) -> [f32; 3] {
         match aura {
             // A sloop has no funnel, so steam and wake both leave at the
             // stern, low, where a hovering hull's spray would.

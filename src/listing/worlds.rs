@@ -6,11 +6,11 @@
 //! ([`crate::listing::avatars`]). A world on its own ground is a line of
 //! [`Recipe`]: a land, a place on it, a style and a climate, with a seed for
 //! everything those leave open. A world of Berlin is the first seed at or
-//! after a start whose scene and source draw hold the pinned borough and
-//! style ([`ScenePins`], through [`SeedPins`]), on the square
+//! after a start whose scene and source draw hold the entry's borough and
+//! style ([`find_matching_seed`]), on the square
 //! [`RegionSource::for_seed`] draws. Either is built for the signed-in
 //! owner's DID - the world's name, banner and monument follow the owner, as
-//! a re-roll's do. Nothing here draws a world of its own.
+//! those of any world made for them do. Nothing here draws a world of its own.
 //!
 //! **Never built on selection, and never cached.** A build is the whole
 //! procedural pipeline, a frame's stall and more, and a built world is up to
@@ -35,12 +35,13 @@ use geodata::berlin::Borough;
 use crate::pds::RoomRecord;
 use crate::seeded::recipe::{LandKind, PlaceKind, Recipe};
 use crate::seeded::{
-    BiomeArchetype, RegionSource, ScenePins, SeedPins, SourceKind, ThemeArchetype,
+    BiomeArchetype, Blueprint, Quarter, RegionSource, SceneCharacter, SourceKind, ThemeArchetype,
+    scene::find_matching_seed,
 };
 use crate::worlds::{build_room_of, build_room_with_source};
 
 /// How many trials past its start a Berlin entry's hunt may take. The
-/// pinned re-roll's own cap is two million trials, a safety net; an entry's
+/// hunt's own cap is two million trials, a safety net; an entry's
 /// hunt runs on the UI thread on a click, so its start is chosen to land at
 /// once, and this is the bound the drift test holds it to.
 pub const HUNT_BUDGET: u64 = 4_096;
@@ -143,16 +144,27 @@ impl WorldEntry {
     }
 
     /// The seed a Berlin entry builds from: the first at or after its start
-    /// that draws its borough and its style. `None` for a world on its own
+    /// that draws Berlin, its borough and its style. `None` for a world on its own
     /// ground, and when the hunt fails, which the drift test forbids.
     pub fn berlin_seed(&self) -> Option<u64> {
-        let pins = ScenePins {
-            theme: Some(self.theme),
-            source: Some(SourceKind::Berlin),
-            borough: Some(self.borough()?),
-            ..ScenePins::default()
-        };
-        SeedPins::find_seed(&pins, self.start)
+        let borough = self.borough()?;
+        find_matching_seed(self.start, |seed| {
+            // The style leaves one seed in twenty-four, so it is asked first.
+            let source = RegionSource::for_seed(seed);
+            SceneCharacter::for_seed(seed).theme == self.theme
+                && source.kind == SourceKind::Berlin
+                && source.borough() == Some(borough)
+        })
+    }
+
+    /// What it is made from, for the window for new worlds (#2119).
+    pub fn blueprint(&self) -> Option<Blueprint> {
+        if let Some(recipe) = self.recipe() {
+            return Some(Blueprint::Own(recipe));
+        }
+        let seed = self.berlin_seed()?;
+        let square = RegionSource::for_seed(seed).berlin_square()?;
+        Some(Blueprint::Berlin(Quarter { seed, square }))
     }
 
     /// The world this entry builds for the owner `did`, with the seed it
@@ -441,7 +453,7 @@ pub static WORLDS: [WorldEntry; 36] = [
         "A square kilometre of real Berlin in Pankow, dressed as a modern city.",
         Borough::Pankow,
         T::ModernCity,
-        1_841_400,
+        1_842_002,
     ),
     WorldEntry::berlin(
         "worlds_berlin_charlottenburg_wilmersdorf",
@@ -449,7 +461,7 @@ pub static WORLDS: [WorldEntry; 36] = [
         "A square kilometre of real Berlin in Charlottenburg-Wilmersdorf, dressed as a civic campus.",
         Borough::CharlottenburgWilmersdorf,
         T::CivicCampus,
-        1_842_938,
+        1_843_379,
     ),
     WorldEntry::berlin(
         "worlds_berlin_spandau",
@@ -457,7 +469,7 @@ pub static WORLDS: [WorldEntry; 36] = [
         "A square kilometre of real Berlin in Spandau, dressed as a suburb.",
         Borough::Spandau,
         T::Suburban,
-        1_841_659,
+        1_841_853,
     ),
     WorldEntry::berlin(
         "worlds_berlin_steglitz_zehlendorf",
@@ -497,7 +509,7 @@ pub static WORLDS: [WorldEntry; 36] = [
         "A square kilometre of real Berlin in Marzahn-Hellersdorf, dressed as a modern city.",
         Borough::MarzahnHellersdorf,
         T::ModernCity,
-        1_842_968,
+        1_843_117,
     ),
     WorldEntry::berlin(
         "worlds_berlin_lichtenberg",
@@ -513,7 +525,7 @@ pub static WORLDS: [WorldEntry; 36] = [
         "A square kilometre of real Berlin in Reinickendorf, dressed as a suburb.",
         Borough::Reinickendorf,
         T::Suburban,
-        1_841_180,
+        1_841_532,
     ),
 ];
 
@@ -547,6 +559,19 @@ mod tests {
     /// what says which entry moved.
     #[test]
     fn every_entry_draws_the_world_it_is_named_for() {
+        // The module's promise that a click hunts ONE trial on the UI thread
+        // (critic of #1841): a drifted entry would otherwise hunt up to the
+        // budget per click and this test stay green.
+        let moved: Vec<(&str, u64)> = WORLDS
+            .iter()
+            .filter_map(|entry| Some((entry, entry.berlin_seed()?)))
+            .filter(|(entry, seed)| *seed != entry.start)
+            .map(|(entry, seed)| (entry.slug, seed))
+            .collect();
+        assert!(
+            moved.is_empty(),
+            "their starts no longer draw them - set each to {moved:?}"
+        );
         for entry in &WORLDS {
             let slug = entry.slug;
             let (seed, world) = entry.build(DID).expect("builds");
@@ -564,13 +589,6 @@ mod tests {
                 "{slug}: found {seed}, {} trials past its start",
                 seed.wrapping_sub(entry.start)
             );
-            // The module's promise that a click hunts ONE trial on the UI
-            // thread (critic of #1841): a drifted entry would otherwise hunt
-            // up to the budget per click and this test stay green.
-            assert_eq!(
-                seed, entry.start,
-                "{slug}: its start no longer draws it - set the start to {seed}"
-            );
             assert_eq!(SceneCharacter::for_seed(seed).theme, entry.theme, "{slug}");
             assert!(suits_a_city(entry.theme), "{slug}");
             assert_eq!(
@@ -581,7 +599,7 @@ mod tests {
                  own choice and no Catalogue entry's)"
             );
             let source = RegionSource::for_seed(seed);
-            assert_eq!(source.kind, SourceKind::Berlin, "{slug}");
+            assert_eq!(source.kind, crate::seeded::SourceKind::Berlin, "{slug}");
             assert_eq!(source.borough(), Some(borough), "{slug}");
             let square = world
                 .geo_source

@@ -213,6 +213,7 @@ pub mod half;
 pub mod identity;
 pub mod instances;
 pub mod inventory;
+pub mod kept;
 pub mod land_shapes;
 pub mod light;
 pub mod line;
@@ -271,6 +272,7 @@ pub use instances::{GrammarParams, InstanceCopy, InstanceSolid, InstanceVariant}
 pub use inventory::{
     InventoryItemRecord, InventoryRecord, fetch_inventory_record, publish_inventory_record,
 };
+pub use kept::{Kept, Owners, owners_count};
 pub use land_shapes::{LandShape, LandShapeKind, ShapedPiece, TunnelEnd, TunnelMade};
 pub use light::{LightFlicker, LightShape, LightSource};
 pub use paths::{SovereignField, SovereignPathsConfig, SovereignTrack};

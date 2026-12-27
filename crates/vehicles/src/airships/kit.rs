@@ -13,7 +13,7 @@ use rand_chacha::rand_core::SeedableRng;
 
 use crate::seeded::avatar::mood::Mood;
 use crate::seeded::scene::pick_weighted;
-use crate::seeded::{AvatarCharacter, ThemeArchetype};
+use crate::seeded::{AvatarSeed, ThemeArchetype};
 
 /// Sub-stream salt of the draw - distinct from every sibling avatar deriver
 /// salt.
@@ -63,8 +63,8 @@ impl SkyErrand {
     }
 
     /// The errand of an already-resolved style.
-    fn for_style(style: ThemeArchetype, seed: u64) -> Self {
-        let mut rng = ChaCha8Rng::seed_from_u64(seed ^ SKY_ERRAND_SALT);
+    fn for_style(style: ThemeArchetype, seed: AvatarSeed) -> Self {
+        let mut rng = ChaCha8Rng::seed_from_u64(seed.shape() ^ SKY_ERRAND_SALT);
         let mood = Mood::of(style);
         pick_weighted(&Self::ALL, |e| e.weight(mood), &mut rng).unwrap_or(Self::Idle)
     }
@@ -83,8 +83,8 @@ pub(crate) struct SkyKit {
 }
 
 impl SkyKit {
-    pub(crate) fn for_seed(seed: u64) -> Self {
-        let style = AvatarCharacter::for_seed(seed).style;
+    pub(crate) fn for_seed(seed: AvatarSeed) -> Self {
+        let style = seed.character.style;
         Self::for_style(style, SkyErrand::for_style(style, seed))
     }
 
@@ -134,8 +134,8 @@ mod tests {
         for style in ThemeArchetype::ALL {
             let mut seen = Vec::new();
             for seed in 0u64..400 {
-                let errand = SkyErrand::for_style(style, seed);
-                assert_eq!(errand, SkyErrand::for_style(style, seed));
+                let errand = SkyErrand::for_style(style, seed.into());
+                assert_eq!(errand, SkyErrand::for_style(style, seed.into()));
                 if !seen.contains(&errand) {
                     seen.push(errand);
                 }

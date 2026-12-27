@@ -1,5 +1,5 @@
 //! Load into my world (#1839): a world item from the Inventory replaces the
-//! owner's world, as the World Editor's Seed & re-roll does.
+//! owner's world, as the window for new worlds does.
 //!
 //! The selected world row's Load asks first (`ui::confirm`): it replaces
 //! everything - the ground, the sky and everything placed - it can be
@@ -8,7 +8,7 @@
 //! holds them, else fetched - checks and sanitises them
 //! ([`crate::pds::inventory::world::load_world`]), and settles the result as
 //! every peer would hold it. [`poll_world_load_tasks`] lands it through
-//! [`crate::ui::room::replace_world`], the re-roll's own path, whether or
+//! [`crate::ui::room::replace_world`], a new world's own path, whether or
 //! not the World Editor is open: one write of `LiveRoomRecord`, so one undo
 //! step, and the editor's selections, parked confirms and Raw JSON mirror
 //! re-seeded so none of them names the world that was replaced. A failure
@@ -69,7 +69,7 @@ pub(crate) fn load_confirm_text(name: &str) -> (String, String) {
         format!("Load \"{name}\" into your world?"),
         format!(
             "This replaces everything in your world - the ground, the sky and everything \
-             placed - with \"{name}\", as a re-roll does. You can undo it, and nothing is kept \
+             placed - with \"{name}\", as a new world does. You can undo it, and nothing is kept \
              until you Save the world in the World Editor."
         ),
     )
@@ -123,7 +123,7 @@ pub fn spawn_world_load_task(
 }
 
 /// Land a loaded world (#1839): `result` replaces the live world through
-/// the re-roll's path ([`crate::ui::room::replace_world`]) - only while the
+/// a new world's path ([`crate::ui::room::replace_world`]) - only while the
 /// owner is still in the world the load was asked for - as one write, so
 /// one undo step labelled for the item. Anything else changes nothing and
 /// returns the sentence to show.
@@ -288,7 +288,7 @@ mod tests {
             .expect("the land runs")
     }
 
-    /// Load replaces `LiveRoomRecord` through the re-roll's own path: the
+    /// Load replaces `LiveRoomRecord` through a new world's own path: the
     /// loaded world, as one undo step that one undo takes back, with no
     /// World Editor selection left naming the world it replaced and the
     /// Raw JSON tab showing the new one.
@@ -396,7 +396,7 @@ mod tests {
             "replaces everything",
             "ground",
             "sky",
-            "re-roll",
+            "new world",
             "undo",
             "Save",
         ] {

@@ -26,7 +26,7 @@ use crate::pds::texture::{
 };
 use crate::pds::types::{Fp, Fp3};
 use crate::pds::{EmitterShape, ParticleBlendMode, SovereignAudioConfig};
-use crate::seeded::{AvatarFx, AvatarVoice, ChassisFamily, ParticleAura};
+use crate::seeded::{AvatarFx, AvatarSeed, AvatarVoice, ChassisFamily, ParticleAura};
 
 use super::Propulsion;
 
@@ -42,7 +42,7 @@ pub(super) fn attach(
     mount: [f32; 3],
     accent: [f32; 3],
     family: ChassisFamily,
-    seed: u64,
+    seed: AvatarSeed,
 ) {
     if let Some(emitter) = aura_emitter(fx.aura, mount, accent, family, fx.intensity, seed) {
         root.children.push(emitter);
@@ -105,7 +105,7 @@ fn aura_emitter(
     accent: [f32; 3],
     family: ChassisFamily,
     intensity: f32,
-    seed: u64,
+    seed: AvatarSeed,
 ) -> Option<Generator> {
     let rate = |base: f32| base * intensity;
     let pop = |base: u32| ((base as f32 * intensity) as u32).min(120);
@@ -137,7 +137,7 @@ fn aura_emitter(
             end_color: [0.82, 0.84, 0.86, 0.0],
             blend: ParticleBlendMode::Alpha,
             sprite: SovereignTextureConfig::Puff(SovereignPuffConfig {
-                seed: (seed ^ 0x0057_EA00) as u32,
+                seed: (seed.shape() ^ 0x0057_EA00) as u32,
                 color_base: Fp3([0.80, 0.82, 0.85]),
                 color_shadow: Fp3([0.55, 0.57, 0.60]),
                 ..Default::default()
@@ -161,7 +161,7 @@ fn aura_emitter(
             end_color: [accent[0], accent[1], accent[2], 0.0],
             blend: ParticleBlendMode::Additive,
             sprite: SovereignTextureConfig::SoftDisc(SovereignSoftDiscConfig {
-                seed: (seed ^ 0x0E0E_4A2E) as u32,
+                seed: (seed.shape() ^ 0x0E0E_4A2E) as u32,
                 color_core: Fp3(accent),
                 color_halo: Fp3(accent),
                 ..Default::default()
@@ -185,7 +185,7 @@ fn aura_emitter(
             end_color: [accent[0], accent[1], accent[2], 0.0],
             blend: ParticleBlendMode::Additive,
             sprite: SovereignTextureConfig::SoftDisc(SovereignSoftDiscConfig {
-                seed: (seed ^ 0x00A2_C0DE) as u32,
+                seed: (seed.shape() ^ 0x00A2_C0DE) as u32,
                 color_core: Fp3(accent),
                 color_halo: Fp3(accent),
                 ..Default::default()
@@ -207,7 +207,7 @@ fn aura_emitter(
             end_color: [0.2, 0.4, 0.9, 0.0],
             blend: ParticleBlendMode::Additive,
             sprite: SovereignTextureConfig::SoftDisc(SovereignSoftDiscConfig {
-                seed: (seed ^ 0x0741_05E7) as u32,
+                seed: (seed.shape() ^ 0x0741_05E7) as u32,
                 color_core: Fp3([0.85, 0.92, 1.0]),
                 color_halo: Fp3([0.35, 0.55, 1.0]),
                 ..Default::default()
@@ -229,7 +229,7 @@ fn aura_emitter(
             end_color: [0.8, 0.22, 0.06, 0.0],
             blend: ParticleBlendMode::Additive,
             sprite: SovereignTextureConfig::Spark(SovereignSparkConfig {
-                seed: (seed ^ 0x00E3_B005) as u32,
+                seed: (seed.shape() ^ 0x00E3_B005) as u32,
                 points: 4,
                 color_core: Fp3([1.0, 0.95, 0.7]),
                 color_tip: Fp3([1.0, 0.5, 0.12]),
@@ -257,7 +257,7 @@ fn aura_emitter(
             end_color: [0.94, 0.96, 0.98, 0.0],
             blend: ParticleBlendMode::Alpha,
             sprite: SovereignTextureConfig::Puff(SovereignPuffConfig {
-                seed: (seed ^ 0x00A7_E600) as u32,
+                seed: (seed.shape() ^ 0x00A7_E600) as u32,
                 color_base: Fp3([0.92, 0.95, 0.98]),
                 color_shadow: Fp3([0.66, 0.72, 0.8]),
                 ..Default::default()
@@ -283,7 +283,7 @@ fn aura_emitter(
             end_color: [0.85, 0.87, 0.9, 0.0],
             blend: ParticleBlendMode::Alpha,
             sprite: SovereignTextureConfig::Puff(SovereignPuffConfig {
-                seed: (seed ^ 0x0056_E070) as u32,
+                seed: (seed.shape() ^ 0x0056_E070) as u32,
                 color_base: Fp3([0.82, 0.84, 0.87]),
                 color_shadow: Fp3([0.56, 0.58, 0.62]),
                 ..Default::default()
@@ -310,14 +310,14 @@ fn aura_emitter(
             end_color: [0.55, 0.55, 0.57, 0.0],
             blend: ParticleBlendMode::Alpha,
             sprite: SovereignTextureConfig::Puff(SovereignPuffConfig {
-                seed: (seed ^ 0x00E8_0A57) as u32,
+                seed: (seed.shape() ^ 0x00E8_0A57) as u32,
                 color_base: Fp3([0.48, 0.47, 0.46]),
                 color_shadow: Fp3([0.28, 0.27, 0.26]),
                 ..Default::default()
             }),
         },
     };
-    let mut node = emitter.at(pos, seed);
+    let mut node = emitter.at(pos, seed.shape());
     // Motion auras inherit a fraction of the craft's velocity so the plume
     // streams aft under way (and the runtime thickens it with speed).
     let inherit = motion_inherit(aura, is_vehicle);
@@ -361,14 +361,19 @@ fn aura_emitter(
 fn voice_config(
     voice: AvatarVoice,
     family: ChassisFamily,
-    seed: u64,
+    seed: AvatarSeed,
 ) -> Option<SovereignAudioConfig> {
     voice_patch(voice, family, seed).map(|p| SovereignAudioConfig::from_patch(&p))
 }
 
 /// The raw [`AudioPatch`] for a voice on the craft `seed` draws. Split from
 /// [`voice_config`] so tests can bake it.
-fn voice_patch(voice: AvatarVoice, family: ChassisFamily, seed: u64) -> Option<AudioPatch> {
+fn voice_patch(
+    voice: AvatarVoice,
+    family: ChassisFamily,
+    seed: impl Into<AvatarSeed>,
+) -> Option<AudioPatch> {
+    let seed = seed.into();
     driven_voice_patch(voice, family, drive_of(family, seed), detune_bucket(seed))
 }
 
@@ -376,7 +381,8 @@ fn voice_patch(voice: AvatarVoice, family: ChassisFamily, seed: u64) -> Option<A
 /// for the craft it is DRAWN as (#1383, #1377, #1614, #1617, #1657) - the
 /// Zeppelin's engine cars are an engine, as every old airship's rotors were;
 /// a rigged body has none.
-pub(super) fn drive_of(family: ChassisFamily, seed: u64) -> Propulsion {
+pub(super) fn drive_of(family: ChassisFamily, seed: impl Into<AvatarSeed>) -> Propulsion {
+    let seed = seed.into();
     match family {
         ChassisFamily::Boat => super::boats::propulsion(seed),
         ChassisFamily::Skiff => super::skiffs::propulsion(seed),
@@ -488,13 +494,14 @@ fn driven_voice_patch(
 
 /// What the seeded avatar for `seed` sounds like, in words (#1383) - the
 /// render tool's `--outfit` line, so a survey can find a seed by its voice.
-pub(super) fn voice_label(seed: u64) -> String {
-    let family = ChassisFamily::for_seed(seed);
+pub(super) fn voice_label(seed: impl Into<AvatarSeed>) -> String {
+    let seed = seed.into();
+    let family = seed.character.chassis;
     if family.is_rigged() {
         // A rigged family returns before any FX is attached.
         return "silent (a rigged body carries no seeded voice)".to_string();
     }
-    let voice = AvatarFx::for_seed(seed).voice;
+    let voice = AvatarFx::for_character(&seed.character).voice;
     let drive = drive_of(family, seed);
     let under = match (drive, family) {
         (Propulsion::Sail, ChassisFamily::Airship) => "air rush and wind",
@@ -550,8 +557,8 @@ pub(super) fn voice_label(seed: u64) -> String {
 const DETUNE_BUCKETS: u32 = 7;
 
 /// A stable per-avatar detune bucket in `0..DETUNE_BUCKETS`.
-fn detune_bucket(seed: u64) -> u32 {
-    ((seed ^ 0xEA57_1CE5_1DE0_0001) % DETUNE_BUCKETS as u64) as u32
+fn detune_bucket(seed: impl Into<AvatarSeed>) -> u32 {
+    ((seed.into().shape() ^ 0xEA57_1CE5_1DE0_0001) % DETUNE_BUCKETS as u64) as u32
 }
 
 /// The pitch multiplier for a bucket: ±3 % across the buckets, centred on 1.0.
@@ -2549,10 +2556,17 @@ mod audio_tests {
             _ => None,
         };
         let of = |aura| {
-            aura_emitter(aura, [0.0; 3], [0.0; 3], ChassisFamily::Boat, 1.0, 0)
-                .as_ref()
-                .and_then(recipe)
-                .expect("a recipe")
+            aura_emitter(
+                aura,
+                [0.0; 3],
+                [0.0; 3],
+                ChassisFamily::Boat,
+                1.0,
+                0u64.into(),
+            )
+            .as_ref()
+            .and_then(recipe)
+            .expect("a recipe")
         };
         let (wake, steam, embers) = (
             of(ParticleAura::Wake),
@@ -2596,10 +2610,17 @@ mod audio_tests {
             _ => None,
         };
         let of = |aura| {
-            aura_emitter(aura, [0.0; 3], [0.0; 3], ChassisFamily::Skiff, 1.0, 0)
-                .as_ref()
-                .and_then(recipe)
-                .expect("a recipe")
+            aura_emitter(
+                aura,
+                [0.0; 3],
+                [0.0; 3],
+                ChassisFamily::Skiff,
+                1.0,
+                0u64.into(),
+            )
+            .as_ref()
+            .and_then(recipe)
+            .expect("a recipe")
         };
         let (steam, exhaust, embers) = (
             of(ParticleAura::Steam),

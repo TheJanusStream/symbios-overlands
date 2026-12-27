@@ -11,7 +11,8 @@ use super::cli::{
     CatalogueArgs, DetachArgs, DriveArgs, EventsArgs, FaceArgs, FollowArgs, GiftAction, GiftArgs,
     JsonAction, LayArgs, LoadArgs, LookArgs, MoveArgs, OpeningsArgs, PlaceArgs, PlacementsArgs,
     PlayAction, PlayArgs, RecordJsonArgs, RemoveArgs, RenewFireArgs, SaveArgs, ShapeAction,
-    ShapeArgs, ShapeNumberArgs, ThroughArgs, TravelArgs, UiAction, UiArgs, WalkToArgs,
+    ShapeArgs, ShapeNumberArgs, ThroughArgs, TravelArgs, UiAction, UiArgs, WalkToArgs, WorldAction,
+    WorldArgs,
 };
 use super::control::protocol::{
     DriveSegment, LookSpec, Request, Response, SaveAnswer, ShapeNumbers, ShapeRequest, UnsavedEdits,
@@ -690,15 +691,47 @@ fn save_ended(event: serde_json::Value) -> Response {
 pub(super) fn load(args: LoadArgs) -> Result<ExitCode, String> {
     let socket = socket_for(args.account.name.as_deref())?;
     let started = control::client::call(&socket, &Request::Load { name: args.item })?;
-    let Some(result) = started.result.as_ref().filter(|_| args.wait && started.ok) else {
-        return print_response(&started);
+    until_it_stands(&socket, &started, args.wait)
+}
+
+/// `world roll` and `world use` (#2119): six new worlds in words, and the
+/// one of a recipe over the agent's own, which lands as a load does.
+pub(super) fn new_world(args: WorldArgs) -> Result<ExitCode, String> {
+    match args.action {
+        WorldAction::Roll(args) => ask(
+            args.account.name.as_deref(),
+            Request::WorldRoll {
+                like: args.like,
+                keep: args.keep,
+            },
+        ),
+        WorldAction::Use(args) => {
+            let socket = socket_for(args.account.name.as_deref())?;
+            let request = Request::WorldUse {
+                recipe: args.recipe,
+                leave_mine: args.leave_mine,
+            };
+            let started = control::client::call(&socket, &request)?;
+            until_it_stands(&socket, &started, args.wait)
+        }
+    }
+}
+
+/// Print what a load answered - or, with `wait`, how it ended.
+fn until_it_stands(
+    socket: &std::path::Path,
+    started: &Response,
+    wait: bool,
+) -> Result<ExitCode, String> {
+    let Some(result) = started.result.as_ref().filter(|_| wait && started.ok) else {
+        return print_response(started);
     };
     // Landed already: a catalogue world is built and loaded in the frame.
     let (Some(name), Some(since)) = (result["loading"].as_str(), result["events_seq"].as_u64())
     else {
-        return print_response(&started);
+        return print_response(started);
     };
-    let landed = wait_for_event(&socket, since, config::LOAD_WAIT, |event| {
+    let landed = wait_for_event(socket, since, config::LOAD_WAIT, |event| {
         (event["kind"] == "world_loaded" || event["kind"] == "world_load_failed")
             && event["name"] == name
     })

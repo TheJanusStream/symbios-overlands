@@ -55,12 +55,13 @@ impl Refusal {
 }
 
 /// The toolbar windows the agent reads and works in.
-pub(super) const WINDOWS: [UiWindow; 7] = [
+pub(super) const WINDOWS: [UiWindow; 8] = [
     UiWindow::People,
     UiWindow::Avatar,
     UiWindow::Inventory,
     UiWindow::Catalogue,
     UiWindow::WorldEditor,
+    UiWindow::NewWorld,
     UiWindow::Settings,
     UiWindow::Controls,
 ];
@@ -85,7 +86,7 @@ pub(super) fn window_named(name: &str) -> Option<UiWindow> {
 
 /// Every toolbar window, for [`window_named`] - the refused ones too, so a
 /// refused name is refused rather than unknown.
-const ALL_WINDOWS: [UiWindow; 10] = [
+const ALL_WINDOWS: [UiWindow; 11] = [
     UiWindow::Chat,
     UiWindow::People,
     UiWindow::Avatar,
@@ -96,6 +97,7 @@ const ALL_WINDOWS: [UiWindow; 10] = [
     UiWindow::AudioEditor,
     UiWindow::Controls,
     UiWindow::Settings,
+    UiWindow::NewWorld,
 ];
 
 /// Why the agent may not open `window` from the toolbar, if it may not.
@@ -111,6 +113,7 @@ pub(super) fn open_refusal(window: UiWindow) -> Option<Refusal> {
         | UiWindow::Inventory
         | UiWindow::Catalogue
         | UiWindow::WorldEditor
+        | UiWindow::NewWorld
         | UiWindow::Settings
         | UiWindow::Controls => None,
     }
@@ -272,6 +275,15 @@ const REFUSED: &[Refused] = &[
         window: Some("Settings"),
         label: "Copy id",
         refusal: CLIPBOARD,
+    },
+    // The window for new worlds: its recipe as text (#2119).
+    Refused {
+        window: Some("New world"),
+        label: "Copy",
+        refusal: Refusal {
+            why: "it writes the operator's clipboard",
+            instead: Some("`agent world roll` answers the `recipe` of each world it tells of"),
+        },
     },
     // The audio pop-out's export (bevy_symbios_audio), through egui's own
     // clipboard.
@@ -514,6 +526,8 @@ mod sweep {
         // Settings: the muted list's Unmute and Copy id - refused.
         ("src/ui/settings.rs", ".copy(", 1),
         ("src/ui/settings.rs", "set_peer_mute(", 1),
+        // The window for new worlds: Copy, beside its recipe - refused.
+        ("src/ui/new_world/window.rs", ".copy(", 1),
         // The toolbar, which the agent never works: Log out, Travel to my
         // world, Feedback - refused by label besides. (The Controls window
         // drawn in the same file has none of them.) The guest chip (#1968)

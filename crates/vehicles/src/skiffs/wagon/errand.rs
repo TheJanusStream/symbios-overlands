@@ -5,6 +5,7 @@
 //! no older draw of the seed moves with it: a floor on every errand for every
 //! theme, and more weight on those her mood would send her on.
 
+use crate::seeded::AvatarSeed;
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::SeedableRng;
 
@@ -63,10 +64,10 @@ impl WagonErrand {
     }
 
     /// The errand of a seed whose theme is `style`.
-    pub(crate) fn for_style(style: ThemeArchetype, seed: u64) -> Self {
+    pub(crate) fn for_style(style: ThemeArchetype, seed: AvatarSeed) -> Self {
         let mood = Mood::of(style);
         let weight = |e: Self| FLOOR + if e.at_home(mood) { AT_HOME } else { 0 };
-        let mut rng = ChaCha8Rng::seed_from_u64(seed ^ WAGON_ERRAND_SALT);
+        let mut rng = ChaCha8Rng::seed_from_u64(seed.shape() ^ WAGON_ERRAND_SALT);
         pick_weighted(&Self::ALL, weight, &mut rng).unwrap_or(Self::Kept)
     }
 }
@@ -82,8 +83,8 @@ mod tests {
         for style in ThemeArchetype::ALL {
             let mut seen = Vec::new();
             for seed in 0u64..600 {
-                let errand = WagonErrand::for_style(style, seed);
-                assert_eq!(errand, WagonErrand::for_style(style, seed));
+                let errand = WagonErrand::for_style(style, seed.into());
+                assert_eq!(errand, WagonErrand::for_style(style, seed.into()));
                 if !seen.contains(&errand) {
                     seen.push(errand);
                 }

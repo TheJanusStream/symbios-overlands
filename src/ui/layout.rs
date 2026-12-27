@@ -346,6 +346,8 @@ pub enum UiWindow {
     AudioEditor,
     Controls,
     Settings,
+    /// The window for new worlds (#2119).
+    NewWorld,
 }
 
 /// Where a slot's default position hugs horizontally. Vertically every
@@ -383,6 +385,7 @@ impl UiWindow {
             Self::AudioEditor => "audio_editor",
             Self::Controls => "controls",
             Self::Settings => "settings",
+            Self::NewWorld => "new_world",
         }
     }
 
@@ -425,6 +428,9 @@ impl UiWindow {
             // Compact preference card (#857) - same right-edge family
             // as the Controls sheet it usually appears near.
             Self::Settings => (Right, [300.0, 200.0]),
+            // All of a small screen; its call site makes it smaller or larger
+            // with the screen.
+            Self::NewWorld => (CenterLeft, [1240.0, 640.0]),
         };
         Slot { anchor, size }
     }
@@ -1372,6 +1378,7 @@ mod tests {
             UiWindow::AudioEditor,
             UiWindow::Controls,
             UiWindow::Settings,
+            UiWindow::NewWorld,
         ] {
             let (pos, size) = place_in(id.slot(), &[], avail);
             let rect = egui::Rect::from_min_size(pos, size);

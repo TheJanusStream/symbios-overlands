@@ -254,7 +254,7 @@ pub(super) fn mended(w: &mut Work, f: &Fit, main: &Sail) {
         WearTier::Worn => 2,
         WearTier::Battered => 5,
     };
-    let mut rng = ChaCha8Rng::seed_from_u64(f.seed ^ PATCH_SALT);
+    let mut rng = ChaCha8Rng::seed_from_u64(f.seed.shape() ^ PATCH_SALT);
     let roll = || (rng.next_u32() >> 8) as f32 / (1 << 24) as f32;
     let cloths = [f.p.tarp, stock::LIME];
     w.put(

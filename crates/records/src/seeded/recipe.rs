@@ -139,7 +139,7 @@ impl LandKind {
 
     /// Whether a climate can be a land's at all: a glacier has no table
     /// mountains of baked earth, a desert no harbour full of rain.
-    fn knows(self, biome: BiomeArchetype) -> bool {
+    pub fn knows(self, biome: BiomeArchetype) -> bool {
         use BiomeArchetype::*;
         match self {
             Self::Tables => !matches!(biome, Wetland | Glacial | Coastal),
@@ -742,11 +742,11 @@ impl Recipe {
 }
 
 /// How a kind is written in a line: its name, small and in one word.
-fn word<T: std::fmt::Debug>(kind: T) -> String {
+pub(super) fn word<T: std::fmt::Debug>(kind: T) -> String {
     plain(&format!("{kind:?}"))
 }
 
-fn plain(word: &str) -> String {
+pub(super) fn plain(word: &str) -> String {
     word.to_lowercase().replace(['_', '-', ' '], "")
 }
 

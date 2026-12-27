@@ -11,9 +11,20 @@
 
 use std::sync::OnceLock;
 
-use super::Borough;
 use super::coverage_table::{CELL_M, COLS, ORIGIN_E, ORIGIN_N, ROWS};
+use super::{Borough, Built};
 use crate::square::{GeoSquare, SEEDED_SIZE_M};
+
+/// How far each way from a seeded square's middle houses are looked for (m).
+const MIDDLE_M: i32 = 250;
+
+/// The least of that ground under buildings, in hundredths: a street of
+/// detached houses has some fifteen, a block of the inner city fifty.
+const BUILT_UP: u32 = 10;
+
+/// How many draws a seed has at most. Two in three find houses, so one seed
+/// in ten thousand keeps a field.
+const DRAWS: usize = 8;
 
 /// Berlin's coverage grid.
 #[derive(Debug)]
@@ -25,6 +36,28 @@ pub struct Coverage {
     /// how many outside cells any block of cells holds, in four reads.
     outside: Vec<u32>,
     rows: usize,
+    /// Where a seeded square fits. The window for new worlds draws dozens of
+    /// them at a click, and a walk of the map is a third of a millisecond.
+    seeded: OnceLock<Places>,
+}
+
+/// Where a square of one size fits.
+#[derive(Debug, Default)]
+struct Places {
+    /// How many whole-metre positions there are.
+    total: u64,
+    /// In the order they are walked.
+    classes: Vec<Fits>,
+}
+
+/// The positions of one class of offsets.
+#[derive(Debug)]
+struct Fits {
+    span: Span,
+    /// How many there are in every corner cell.
+    each: u64,
+    /// The corner cells, east then north.
+    cells: Vec<(u8, u8)>,
 }
 
 impl Coverage {
@@ -74,6 +107,7 @@ impl Coverage {
             cells,
             outside,
             rows: rows.len(),
+            seeded: OnceLock::new(),
         }
     }
 
@@ -115,53 +149,82 @@ impl Coverage {
     /// How many whole-metre positions a square of `size_m` can take wholly
     /// inside Berlin. Zero for a size that fits nowhere.
     pub fn placements(&self, size_m: u32) -> u64 {
-        let mut total = 0;
-        self.walk(size_m, |_, _, _, weight| {
-            total += weight;
+        self.places(size_m).total
+    }
+
+    fn places(&self, size_m: u32) -> Places {
+        let mut places = Places::default();
+        self.walk(size_m, |col, row, span, weight| {
+            if places.classes.last().is_none_or(|fits| fits.span != span) {
+                places.classes.push(Fits {
+                    span,
+                    each: weight,
+                    cells: Vec::new(),
+                });
+            }
+            if let Some(fits) = places.classes.last_mut() {
+                fits.cells.push((col as u8, row as u8));
+            }
+            places.total += weight;
             false
         });
-        total
+        places
     }
 
     /// The square of side `size_m` that a uniform 64-bit `draw` picks among
     /// all [`Self::placements`] of it, or `None` if it fits nowhere.
     pub fn place(&self, size_m: u32, draw: u64) -> Option<GeoSquare> {
-        let total = self.placements(size_m);
-        if total == 0 {
-            return None;
-        }
+        let made;
+        let places = if size_m == SEEDED_SIZE_M {
+            self.seeded.get_or_init(|| self.places(size_m))
+        } else {
+            made = self.places(size_m);
+            &made
+        };
         // Scale the draw into [0, total) by the high half of a widening
         // product: no modulo bias worth the name at these totals.
-        let target = ((u128::from(draw) * u128::from(total)) >> 64) as u64;
-        let mut before = 0;
-        let mut found = None;
-        self.walk(size_m, |col, row, class, weight| {
-            if target < before + weight {
-                found = Some((col, row, class, target - before));
-                return true;
-            }
-            before += weight;
-            false
-        });
-        let (col, row, class, index) = found?;
-        let (base_e, count_e) = class.0;
-        let (base_n, _) = class.1;
-        let offset_e = base_e + (index % count_e) as i32;
-        let offset_n = base_n + (index / count_e) as i32;
-        Some(GeoSquare {
-            min_e: ORIGIN_E + col as i32 * CELL_M + offset_e,
-            min_n: ORIGIN_N + row as i32 * CELL_M + offset_n,
-            size_m,
-        })
+        let mut index = ((u128::from(draw) * u128::from(places.total)) >> 64) as u64;
+        for Fits { span, each, cells } in &places.classes {
+            let ((base_e, count_e), (base_n, _)) = span;
+            let Some((col, row)) = cells.get((index / each) as usize) else {
+                index -= each * cells.len() as u64;
+                continue;
+            };
+            let index = index % each;
+            let offset_e = base_e + (index % count_e) as i32;
+            let offset_n = base_n + (index / count_e) as i32;
+            return Some(GeoSquare {
+                min_e: ORIGIN_E + i32::from(*col) * CELL_M + offset_e,
+                min_n: ORIGIN_N + i32::from(*row) * CELL_M + offset_n,
+                size_m,
+            });
+        }
+        None
     }
 
     /// A seeded region's square from a uniform draw of its seeded stream: a
     /// [`SEEDED_SIZE_M`] side at the position the draw picks
-    /// ([`Self::place`]): every position it fits is as likely as any other,
-    /// whatever is built there (#1637). `None` only for a broken table: a
-    /// kilometre fits all over Berlin.
+    /// ([`Self::place`]), and where its middle is a field, a wood or a lake,
+    /// at the position the next draw picks (#2124): a third of Berlin is,
+    /// and whoever arrived there saw their gate in an empty meadow. So every
+    /// position with a city in its middle is as likely as any other. `None`
+    /// only for a broken table: a kilometre fits all over Berlin.
     pub fn seeded_square(&self, place_draw: u64) -> Option<GeoSquare> {
-        self.place(SEEDED_SIZE_M, place_draw)
+        let mut draw = place_draw;
+        let mut square = self.place(SEEDED_SIZE_M, draw)?;
+        for _ in 1..DRAWS {
+            let (e, n) = square.centre();
+            if Built::berlin().share(e as i32, n as i32, MIDDLE_M) >= BUILT_UP {
+                break;
+            }
+            // `place` reads the high half of a draw, where this step (Knuth's)
+            // mixes well.
+            draw = draw
+                .wrapping_mul(0x5851_F42D_4C95_7F2D)
+                .wrapping_add(0x1405_7B7E_F767_814F);
+            square = self.place(SEEDED_SIZE_M, draw)?;
+        }
+        Some(square)
     }
 
     /// The square of side `size_m` lying wholly inside Berlin whose
@@ -503,9 +566,11 @@ mod tests {
         // A seeded region keeps its square across releases: these are the
         // squares today's draws give, and `tools/place_check.py` (an
         // independent implementation of the walk, reading the table) gives
-        // the same. Changing one moves every region drawn from it - that
-        // needs a migration, not a re-bless. Every seeded square is a
-        // kilometre (#1637).
+        // the same. Changing one moves every region drawn from it that
+        // nobody has saved - the owner's decision, not a re-bless. Every
+        // seeded square is a kilometre (#1637); since #2124 a draw whose
+        // middle has no houses is followed by the next: the first of
+        // these lay at the city's northern edge.
         let coverage = Coverage::berlin();
         let squares: Vec<GeoSquare> = [
             0xFEDC_BA98_7654_3210,
@@ -523,7 +588,7 @@ mod tests {
         assert_eq!(
             squares,
             vec![
-                square(394_562, 5_832_645),
+                square(396_226, 5_820_437),
                 square(385_176, 5_817_043),
                 square(401_077, 5_806_920),
             ]

@@ -12,7 +12,7 @@
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::SeedableRng;
 
-use super::character::AvatarCharacter;
+use super::character::AvatarSeed;
 use super::craft::{AT_HOME, FLOOR};
 use super::mood::Mood;
 use crate::seeded::scene::{ThemeArchetype, pick_weighted};
@@ -79,8 +79,9 @@ impl Errand {
     }
 
     /// The errand of a seed.
-    pub fn for_seed(seed: u64) -> Self {
-        Self::for_style(AvatarCharacter::for_seed(seed).style, seed)
+    pub fn for_seed(seed: impl Into<AvatarSeed>) -> Self {
+        let seed = seed.into();
+        Self::for_style(seed.character.style, seed.shape())
     }
 
     /// The errand of an already-resolved style.

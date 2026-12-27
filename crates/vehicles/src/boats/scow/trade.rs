@@ -6,7 +6,7 @@ use bevy::math::{Quat, Vec3};
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::{RngCore, SeedableRng};
 
-use crate::seeded::OrnatenessTier;
+use crate::seeded::{AvatarSeed, OrnatenessTier};
 
 use super::super::super::craftwork::{Coat, Work, boat_loads, load, stock};
 use super::Fit;
@@ -33,8 +33,8 @@ impl Trade {
 
     /// The trade of a seed: its own salted stream, so that no older draw
     /// moves with it.
-    pub(super) fn for_seed(seed: u64) -> Self {
-        let mut rng = ChaCha8Rng::seed_from_u64(seed ^ TRADE_SALT);
+    pub(super) fn for_seed(seed: AvatarSeed) -> Self {
+        let mut rng = ChaCha8Rng::seed_from_u64(seed.shape() ^ TRADE_SALT);
         Self::ALL[(rng.next_u32() >> 16) as usize % Self::ALL.len()]
     }
 

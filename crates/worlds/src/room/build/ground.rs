@@ -2,6 +2,7 @@
 //! water on it.
 
 use super::{Seeds, World};
+use crate::pace::Pace;
 use crate::pds::generator::{Generator, GeneratorKind, Placement, WaterSurface};
 use crate::pds::terrain::SovereignTerrainConfig;
 use crate::pds::types::{Fp, Fp2, Fp3, Fp4, Fp64, TransformData};
@@ -45,10 +46,43 @@ pub(crate) fn settlement_probe(
     terrain_cfg: &SovereignTerrainConfig,
     water_y: f32,
 ) -> crate::TerrainProbe {
+    match rough(terrain_cfg, water_y) {
+        Rough::Bare(ground) => crate::TerrainProbe::new(&ground, water_y),
+        Rough::ToShape(job) => shaped(job.run(), water_y),
+    }
+}
+
+/// [`settlement_probe`] at a `pace`: laying the shapes is by far the longest
+/// single step of a world's making.
+pub(super) async fn settlement_probe_in_steps(
+    terrain_cfg: &SovereignTerrainConfig,
+    water_y: f32,
+    pace: &mut Pace,
+) -> crate::TerrainProbe {
+    match rough(terrain_cfg, water_y) {
+        Rough::Bare(ground) => crate::TerrainProbe::new(&ground, water_y),
+        Rough::ToShape(job) => shaped(pace.run(*job).await, water_y),
+    }
+}
+
+/// A coarse ground, and what is left to do to it.
+enum Rough {
+    Bare(gen_jobs::HeightmapData),
+    ToShape(Box<gen_jobs::GenJob>),
+}
+
+fn shaped(done: gen_jobs::GenResult, water_y: f32) -> crate::TerrainProbe {
+    let gen_jobs::GenResult::Heightmap(shaped) = done else {
+        unreachable!("a shaping job yields a heightmap");
+    };
+    crate::TerrainProbe::new(&shaped, water_y)
+}
+
+fn rough(terrain_cfg: &SovereignTerrainConfig, water_y: f32) -> Rough {
     if terrain_cfg.shapes.is_empty() {
         let params = crate::pds::terrain::heightmap_params_as_derived(terrain_cfg);
         let ground = gen_jobs::run_heightmap_proxy(&params, SETTLEMENT_PROXY_GRID);
-        return crate::TerrainProbe::new(&ground, water_y);
+        return Rough::Bare(ground);
     }
     let params = crate::pds::terrain::heightmap_params(terrain_cfg);
     let ground = gen_jobs::run_heightmap_proxy(&params, LAND_GRID);
@@ -57,15 +91,11 @@ pub(crate) fn settlement_probe(
     for shape in &mut shapes {
         shape.move_by([half, half]);
     }
-    let job = gen_jobs::GenJob::ShapeLand {
+    Rough::ToShape(Box::new(gen_jobs::GenJob::ShapeLand {
         land: ground,
         shapes,
         sea: Some(water_y),
-    };
-    let gen_jobs::GenResult::Heightmap(shaped) = job.run() else {
-        unreachable!("a shaping job yields a heightmap");
-    };
-    crate::TerrainProbe::new(&shaped, water_y)
+    }))
 }
 
 /// The terrain of a world of `scene`, painted - a composed `land` written into

@@ -8,7 +8,7 @@
 //! avatar it is and how many wearables it carries. Since #1839 the stash
 //! also holds whole worlds saved from the World Editor: a world row's
 //! expansion offers Load into my world - in your own world only, after a
-//! confirm, replacing the world as a re-roll does, one undo step and unsaved
+//! confirm, replacing the world as a new world does, one undo step and unsaved
 //! until the World Editor's Save ([`world`]) - plus Rename and delete; its
 //! pane is a text card. A click selects a row (#1301): the selected row
 //! expands in place to carry that item's controls - Wear / Take off,

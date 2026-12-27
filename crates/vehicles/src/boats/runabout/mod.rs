@@ -37,7 +37,7 @@ use crate::parts::PartCtx;
 use crate::pds::generator::Generator;
 use crate::seeded::avatar::mood::Mood;
 use crate::seeded::scene::ThemeArchetype;
-use crate::seeded::{AvatarCharacter, BoatBlueprint, ParticleAura, RunaboutVariant};
+use crate::seeded::{AvatarSeed, BoatBlueprint, ParticleAura, RunaboutVariant};
 
 use super::super::craftwork::{Coat, Work, stock, thrift};
 use super::profile::{FinlessForm, HullProfile, SheerLaw};
@@ -85,8 +85,8 @@ pub(super) struct RunaboutKit {
 }
 
 impl RunaboutKit {
-    pub(super) fn for_seed(seed: u64) -> Self {
-        let style = AvatarCharacter::for_seed(seed).style;
+    pub(super) fn for_seed(seed: AvatarSeed) -> Self {
+        let style = seed.character.style;
         Self {
             mood: Mood::of(style),
             dress: Dress::for_style(style),
@@ -224,7 +224,7 @@ fn launch(v: RunaboutVariant) -> &'static dyn Launch {
 pub(super) struct Runabout;
 
 impl BoatCraft for Runabout {
-    fn profile(&self, bp: &BoatBlueprint, seed: u64) -> HullProfile {
+    fn profile(&self, bp: &BoatBlueprint, seed: AvatarSeed) -> HullProfile {
         profile_of(bp, RunaboutVariant::for_seed(seed))
     }
 
@@ -265,7 +265,7 @@ impl BoatCraft for Runabout {
         }
     }
 
-    fn fx_mount(&self, aura: ParticleAura, hull: &HullProfile, _seed: u64) -> [f32; 3] {
+    fn fx_mount(&self, aura: ParticleAura, hull: &HullProfile, _seed: AvatarSeed) -> [f32; 3] {
         match aura {
             // Wake and steam leave the after end of the wetted length just
             // under the surface - which on a planing hull is the transom
@@ -287,7 +287,7 @@ impl BoatCraft for Runabout {
         Propulsion::Engine
     }
 
-    fn overall_beam(&self, hull: &HullProfile, seed: u64) -> f32 {
+    fn overall_beam(&self, hull: &HullProfile, seed: AvatarSeed) -> f32 {
         launch(RunaboutVariant::for_seed(seed)).overall_beam(hull)
     }
 }

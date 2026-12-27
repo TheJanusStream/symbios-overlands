@@ -74,7 +74,7 @@ use crate::mesher::primitive_outline;
 use crate::parts::PartCtx;
 use crate::pds::generator::{Generator, GeneratorKind};
 use crate::seeded::{
-    AvatarCharacter, HelicopterBlueprint, HelicopterType, OrnatenessTier, ParticleAura,
+    AvatarSeed, HelicopterBlueprint, HelicopterType, OrnatenessTier, ParticleAura,
 };
 
 /// The helicopter family's colours, which live in the fleet's one livery
@@ -200,13 +200,13 @@ fn craft(t: HelicopterType) -> &'static dyn HelicopterCraft {
 }
 
 /// The builder a seed draws with - its own type's, always.
-fn craft_for(seed: u64) -> &'static dyn HelicopterCraft {
+fn craft_for(seed: AvatarSeed) -> &'static dyn HelicopterCraft {
     craft(HelicopterType::for_seed(seed))
 }
 
 /// The idle of the type a seed draws with - what `super::seeded_gait` folds
 /// into the seeded gait section.
-pub(super) fn idle_for(seed: u64) -> HelicopterIdle {
+pub(super) fn idle_for(seed: AvatarSeed) -> HelicopterIdle {
     craft_for(seed).idle()
 }
 
@@ -221,7 +221,7 @@ pub(super) fn every_feel() -> Vec<(&'static str, HelicopterFeel)> {
 
 /// The seeded machine for `seed`, or `None` for a seed that is not a
 /// helicopter.
-fn body_for(seed: u64) -> Option<(&'static dyn HelicopterCraft, PodPlan)> {
+fn body_for(seed: AvatarSeed) -> Option<(&'static dyn HelicopterCraft, PodPlan)> {
     let bp =
         crate::seeded::VehicleBlueprint::from_seed(seed).and_then(|b| b.helicopter().copied())?;
     let craft = craft_for(seed);
@@ -306,7 +306,7 @@ pub(super) fn travel_drop(craft: &dyn HelicopterCraft, plan: &PodPlan) -> f32 {
 }
 
 /// Assemble the seeded helicopter for `seed`, posed for travel.
-pub(super) fn build(seed: u64, livery: Option<usize>) -> Generator {
+pub(super) fn build(seed: AvatarSeed, livery: Option<usize>) -> Generator {
     let mut ctx = PartCtx::for_seed(seed);
     ctx.livery = livery;
     let (craft, plan) = body_for(seed).expect("a helicopter seed carries a helicopter blueprint");
@@ -318,7 +318,7 @@ pub(super) fn build(seed: u64, livery: Option<usize>) -> Generator {
 /// How the seeded helicopter for `seed` flies, the box she flies in and her
 /// fuselage length (m, nose to boom end - the blueprint's) - what the
 /// locomotion scales her mass by.
-pub(super) fn feel_and_box(seed: u64) -> (HelicopterFeel, [f32; 3], f32) {
+pub(super) fn feel_and_box(seed: AvatarSeed) -> (HelicopterFeel, [f32; 3], f32) {
     // Defensive: a helicopter seed always has a blueprint. Falling back to
     // the nominal machine's own numbers keeps a locomotion query total, as
     // the skiffs' does.
@@ -328,7 +328,7 @@ pub(super) fn feel_and_box(seed: u64) -> (HelicopterFeel, [f32; 3], f32) {
     });
     // Her tier, as her build reads it (`PartCtx::for_seed`): what she hangs
     // past her skids is in her box.
-    let ornateness = AvatarCharacter::for_seed(seed).ornateness_tier();
+    let ornateness = seed.character.ornateness_tier();
     (
         craft.feel(),
         chassis_half_extents(craft, &plan, ornateness),
@@ -338,13 +338,13 @@ pub(super) fn feel_and_box(seed: u64) -> (HelicopterFeel, [f32; 3], f32) {
 
 /// How the helicopter `seed` draws is driven - any seed answers, as the
 /// boats' and skiffs' do: the voice asks before it knows the family.
-pub(super) fn propulsion(seed: u64) -> Propulsion {
+pub(super) fn propulsion(seed: AvatarSeed) -> Propulsion {
     craft_for(seed).propulsion()
 }
 
 /// Where a seeded helicopter's particle aura issues from (root-local, before
 /// the travel pose) - read off her own body by the type that drew her.
-pub(super) fn fx_mount(seed: u64, aura: ParticleAura) -> Option<[f32; 3]> {
+pub(super) fn fx_mount(seed: AvatarSeed, aura: ParticleAura) -> Option<[f32; 3]> {
     let (craft, plan) = body_for(seed)?;
     Some(craft.fx_mount(aura, &plan))
 }

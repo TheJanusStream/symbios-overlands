@@ -169,13 +169,23 @@ ones: one procedural world per theme, one square of real Berlin per borough
   world's own (`/identity`), else `world`. `A save inventory` keeps it.
 - `A load <item>` replaces everything in your world with it, as the
   Inventory's Load into my world does, and `A load <slug>` with a catalogue
-  world, built for you as a re-roll builds. Only in your own world, one load
+  world, built for you as a new world is. Only in your own world, one load
   at a time. It is one step of the world's undo history - `A undo` puts the
   old world back whole - and unsaved until `A save`. An item from the
   inventory lands a moment after its answer (`loading`): `A load <item>
   --wait`, or read its `world_loaded` event ([saving.md](saving.md), "Whole
   avatars and worlds in the inventory"). A catalogue world answers `loaded`
   at once.
+- `A world roll` tells you of six new worlds: a name, what each is, what is in
+  it, and its `recipe`. They go out from the world you stand in, or from one of
+  an earlier roll with `--like "<recipe>"`; `--keep` names what stays, as the
+  locks of the window do: `--keep land-kind,style` for another land of the same
+  kind in the same style, `--keep climate,strange` for a line and a slider.
+  Rolling changes nothing, so roll until one is worth a walk.
+- `A world use "<recipe>" --wait` makes that one yours: what you placed yourself
+  comes along to its place on the new ground (`--leave-mine` leaves it), it is
+  one `A undo`, and unsaved until `A save`. To look at them as pictures, open
+  the window itself: World Editor, "New world...".
 - Before loading over a world you might want back, `stash-world` it and
   `save inventory`: an undo lasts only until the daemon stops.
 - A world is loaded or given, never placed: `place` refuses one and names
@@ -258,8 +268,8 @@ stays flat either way. `--seed` picks other crags.
 - At most 200 shapes, 64 points each, 32 of them tunnels. They are the terrain's `shapes`; a
   kind your build does not know is kept and not drawn.
 - **A seeded world has shapes of its own**, marked `seeded: true`: they are
-  its land. A re-roll replaces them and keeps those without the mark - yours
-  - while "Keep my shapes" in the World Editor is on. A seeded one you change
+  its land. A new world replaces them and keeps those without the mark - yours
+  - while "Keep what I placed myself" in its window is on. A seeded one you change
   becomes yours.
 - The answer comes before the ground does: it is rebuilt in the background,
   which takes a second or two. `look` until `world_building` is false
@@ -885,7 +895,7 @@ colour and one dark, its mark most often its land's: waves by the sea,
 peaks in the mountains, a tree in a forest, a sun in the desert. Where it
 arrives at a viewpoint - nearly every such world - the banner flies on a
 standard there (`world_banner`). A Berlin square is named for its borough and has
-a banner but no standard. A re-roll draws a new name and banner with the
+a banner but no standard. A new world has a new name and banner with the
 rest of the world (undo brings the old one back).
 
 Anything that shows an image can show the banner: a sign or a texture
@@ -2687,7 +2697,7 @@ and generators stay until you take them out.
 - **The seeding is marked**: `/geo_source/seeded`, a quoted decimal, names
   the square and the scene it was seeded for; never set it by hand. A world
   whose mark is its own is never seeded again, whatever was done to its
-  sets. Moving the square, a re-roll, or changing `base_terrain`'s `seed`
+  sets. Moving the square, a new world, or changing `base_terrain`'s `seed`
   (it picks the scene) seeds it anew, replacing every `kiez_` generator
   with its traits and placements - keep your own work out of those names;
   the World Editor refuses them, and `agent detach N.c` takes a seeded

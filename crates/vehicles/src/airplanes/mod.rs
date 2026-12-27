@@ -79,7 +79,7 @@ use crate::parts::PartCtx;
 use crate::pds::generator::Generator;
 use crate::pds::texture::SovereignMaterialSettings;
 use crate::pds::types::Fp3;
-use crate::seeded::{AirplaneBlueprint, AirplaneType, ParticleAura};
+use crate::seeded::{AirplaneBlueprint, AirplaneType, AvatarSeed, ParticleAura};
 
 /// The airplane family's colours, which live in the fleet's one livery
 /// home (#1365) rather than beside its geometry.
@@ -294,13 +294,13 @@ pub(super) fn every_feel() -> Vec<(&'static str, AirplaneFeel)> {
 }
 
 /// The builder a seed draws with - its own type's, always.
-fn craft_for(seed: u64) -> &'static dyn AirplaneCraft {
+fn craft_for(seed: AvatarSeed) -> &'static dyn AirplaneCraft {
     craft(AirplaneType::for_seed(seed))
 }
 
 /// The seeded machine for `seed`, or `None` for a seed that is not an
 /// airplane.
-fn body_for(seed: u64) -> Option<(&'static dyn AirplaneCraft, FusePlan)> {
+fn body_for(seed: AvatarSeed) -> Option<(&'static dyn AirplaneCraft, FusePlan)> {
     let bp =
         crate::seeded::VehicleBlueprint::from_seed(seed).and_then(|b| b.airplane().copied())?;
     let craft = craft_for(seed);
@@ -309,7 +309,7 @@ fn body_for(seed: u64) -> Option<(&'static dyn AirplaneCraft, FusePlan)> {
 
 /// Assemble the seeded airplane for `seed`, posed for travel - with no
 /// drop, her drawn origin being her box's middle.
-pub(super) fn build(seed: u64, livery: Option<usize>) -> Generator {
+pub(super) fn build(seed: AvatarSeed, livery: Option<usize>) -> Generator {
     let mut ctx = PartCtx::for_seed(seed);
     ctx.livery = livery;
     let (craft, plan) = body_for(seed).expect("an airplane seed carries an airplane blueprint");
@@ -321,7 +321,7 @@ pub(super) fn build(seed: u64, livery: Option<usize>) -> Generator {
 /// How the seeded airplane for `seed` flies, where her wheels and centre of
 /// mass stand, and her airframe's length (m, spinner to rudder - the
 /// blueprint's) - what the locomotion scales her mass by.
-pub(super) fn feel_and_layout(seed: u64) -> (AirplaneFeel, AirplaneLayout, f32) {
+pub(super) fn feel_and_layout(seed: AvatarSeed) -> (AirplaneFeel, AirplaneLayout, f32) {
     // Defensive: an airplane seed always has a blueprint. Falling back to
     // the nominal machine's own numbers keeps a locomotion query total, as
     // the helicopter's does.
@@ -334,13 +334,13 @@ pub(super) fn feel_and_layout(seed: u64) -> (AirplaneFeel, AirplaneLayout, f32) 
 
 /// How the airplane `seed` draws is driven - any seed answers, as every
 /// family's does: the voice asks before it knows the family.
-pub(super) fn propulsion(seed: u64) -> Propulsion {
+pub(super) fn propulsion(seed: AvatarSeed) -> Propulsion {
     craft_for(seed).propulsion()
 }
 
 /// Where a seeded airplane's particle aura issues from (root-local, before
 /// the travel pose) - read off her own body by the type that drew her.
-pub(super) fn fx_mount(seed: u64, aura: ParticleAura) -> Option<[f32; 3]> {
+pub(super) fn fx_mount(seed: AvatarSeed, aura: ParticleAura) -> Option<[f32; 3]> {
     let (craft, plan) = body_for(seed)?;
     Some(craft.fx_mount(aura, &plan))
 }

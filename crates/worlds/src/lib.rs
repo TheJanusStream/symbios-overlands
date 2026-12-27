@@ -73,6 +73,14 @@ pub static WORLDS: overlands_records::worlds::SeededWorlds =
         build_room_for_did_in_steps: |did, pace| {
             Box::pin(room::build::build_room_for_did_in_steps(did, pace))
         },
+        build_in_steps: |blueprint, did, pace| {
+            Box::pin(room::build::build_in_steps(blueprint, did, pace))
+        },
+        sketch_in_steps: |blueprint, shots, pace| {
+            Box::pin(room::sketch::sketch_in_steps(blueprint, shots, pace))
+        },
+        light: room::sketch::light,
+        heights: room::sketch::heights,
         renew_sounds: room::heard::renew,
         identity: room::identity::derive,
     };

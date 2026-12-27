@@ -14,7 +14,7 @@
 //! is a municipal wagon in sand paint - and what a works machine and a city
 //! machine really differ by is the scheme, which the livery already carries.
 
-use super::character::AvatarCharacter;
+use super::character::AvatarSeed;
 use crate::seeded::scene::ThemeArchetype;
 
 /// Which armoured car a seed draws.
@@ -52,8 +52,8 @@ impl ArmouredVariant {
     }
 
     /// The variant for a seed.
-    pub fn for_seed(seed: u64) -> Self {
-        Self::for_style(AvatarCharacter::for_seed(seed).style)
+    pub fn for_seed(seed: impl Into<AvatarSeed>) -> Self {
+        Self::for_style(seed.into().character.style)
     }
 }
 

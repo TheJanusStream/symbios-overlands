@@ -56,7 +56,7 @@ use crate::pds::generator::Generator;
 use crate::pds::texture::SovereignMaterialSettings;
 use crate::seeded::avatar::mood::Mood;
 use crate::seeded::{
-    AvatarCharacter, OrnatenessTier, ParticleAura, RoadsterBody, RoadsterTop, RoadsterWheels,
+    AvatarSeed, OrnatenessTier, ParticleAura, RoadsterBody, RoadsterTop, RoadsterWheels,
     SkiffBlueprint, WearTier,
 };
 
@@ -359,7 +359,7 @@ fn form(body: RoadsterBody) -> (&'static [(f32, f32)], &'static Layout) {
 pub(super) struct Roadster;
 
 impl SkiffCraft for Roadster {
-    fn plan(&self, bp: &SkiffBlueprint, seed: u64) -> BodyPlan {
+    fn plan(&self, bp: &SkiffBlueprint, seed: AvatarSeed) -> BodyPlan {
         plan_of(
             bp,
             RoadsterBody::for_seed(seed),
@@ -423,11 +423,11 @@ impl SkiffCraft for Roadster {
         }
     }
 
-    fn overall_width(&self, plan: &BodyPlan, _seed: u64) -> f32 {
+    fn overall_width(&self, plan: &BodyPlan, _seed: AvatarSeed) -> f32 {
         plan.drawn_width(WING_R * WING_SCALE_X * plan.length)
     }
 
-    fn fx_mount(&self, aura: ParticleAura, plan: &BodyPlan, seed: u64) -> [f32; 3] {
+    fn fx_mount(&self, aura: ParticleAura, plan: &BodyPlan, seed: AvatarSeed) -> [f32; 3] {
         let plan = &with_layout(*plan, RoadsterBody::for_seed(seed));
         match aura {
             // Exhaust and steam leave the pipe mouth, read off the body's own
@@ -499,8 +499,8 @@ pub(super) struct RoadsterKit {
 }
 
 impl RoadsterKit {
-    fn for_seed(seed: u64) -> Self {
-        let style = AvatarCharacter::for_seed(seed).style;
+    fn for_seed(seed: AvatarSeed) -> Self {
+        let style = seed.character.style;
         Self {
             mood: Mood::of(style),
             errand: Errand::for_style(style, seed),

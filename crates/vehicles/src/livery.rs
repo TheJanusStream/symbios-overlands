@@ -101,7 +101,7 @@ use crate::pds::texture::SovereignMaterialSettings;
 use crate::pds::types::Fp;
 use crate::seeded::scene::{ThemeArchetype, pick_weighted};
 use crate::seeded::{
-    AirplaneType, AirshipType, AvatarCharacter, BoatType, BuggyVariant, CraftType, HelicopterType,
+    AirplaneType, AirshipType, AvatarSeed, BoatType, BuggyVariant, CraftType, HelicopterType,
     MaterialKit, RunaboutVariant, SkiffType, WagonBody,
 };
 
@@ -152,8 +152,9 @@ const DISC_DELTA: f32 = 0.22;
 
 /// The name of the scheme the craft of `seed` is painted in (#1365), each type's from its own list; `None` for the three
 /// families without a craft.
-pub fn name_for_seed(seed: u64) -> Option<&'static str> {
-    let style = AvatarCharacter::for_seed(seed).style;
+pub fn name_for_seed(seed: impl Into<AvatarSeed>) -> Option<&'static str> {
+    let seed = seed.into();
+    let style = seed.character.style;
     let name = match CraftType::for_seed(seed)? {
         // A junk wears a scheme of her own, hull and sails (#1371).
         CraftType::Boat(BoatType::Junk) => junk_livery(seed, None).name,
@@ -432,11 +433,16 @@ pub const SKIFF_LIVERIES: &[SkiffLivery] = &[
 /// the list on one hull so a list can be judged side by side instead of hunted
 /// for across seeds. It is an index into the family's table, wrapped rather
 /// than clamped so a survey loop cannot silently draw the last scheme twice.
-fn pick<T: Copy>(table: &[T], weight: impl Fn(T) -> u32, seed: u64, over: Option<usize>) -> &T {
+fn pick<T: Copy>(
+    table: &[T],
+    weight: impl Fn(T) -> u32,
+    seed: impl Into<AvatarSeed>,
+    over: Option<usize>,
+) -> &T {
     if let Some(i) = over {
         return &table[i % table.len()];
     }
-    let mut rng = ChaCha8Rng::seed_from_u64(seed ^ AVATAR_LIVERY_SALT);
+    let mut rng = ChaCha8Rng::seed_from_u64(seed.into().paint() ^ AVATAR_LIVERY_SALT);
     // The table is a fixed list of indices so the draw can name a POSITION -
     // `pick_weighted` needs `Copy` and a livery is only `Copy` by accident of
     // being small.
@@ -447,12 +453,12 @@ fn pick<T: Copy>(table: &[T], weight: impl Fn(T) -> u32, seed: u64, over: Option
 }
 
 /// The heritage scheme this boat seed wears.
-pub fn boat_livery(seed: u64, over: Option<usize>) -> &'static BoatLivery {
+pub fn boat_livery(seed: impl Into<AvatarSeed>, over: Option<usize>) -> &'static BoatLivery {
     pick(BOAT_LIVERIES, |l| l.weight, seed, over)
 }
 
 /// The heritage scheme this land-skiff seed wears.
-pub fn skiff_livery(seed: u64, over: Option<usize>) -> &'static SkiffLivery {
+pub fn skiff_livery(seed: impl Into<AvatarSeed>, over: Option<usize>) -> &'static SkiffLivery {
     pick(SKIFF_LIVERIES, |l| l.weight, seed, over)
 }
 
@@ -533,7 +539,11 @@ pub const LACQUER: WagonLivery = WagonLivery {
 /// The scheme this wagon seed wears on `body` - a forced one for the hearse
 /// and the ox-cart, whatever `over` says, and a pick from
 /// [`WAGON_LIVERIES`] for the rest.
-pub fn wagon_livery(seed: u64, body: WagonBody, over: Option<usize>) -> &'static WagonLivery {
+pub fn wagon_livery(
+    seed: impl Into<AvatarSeed>,
+    body: WagonBody,
+    over: Option<usize>,
+) -> &'static WagonLivery {
     match body {
         WagonBody::Hearse => &MOURNING_BLACK,
         WagonBody::OxCart => &LACQUER,
@@ -635,7 +645,11 @@ pub const RAIDER_LIVERIES: &[BuggyLivery] = &[
 /// The scheme this buggy seed wears as `variant`: a pick from
 /// [`RAIDER_LIVERIES`] for a raider and from [`BUGGY_LIVERIES`] for the
 /// rest. `over` wraps inside the variant's own list.
-pub fn buggy_livery(seed: u64, variant: BuggyVariant, over: Option<usize>) -> &'static BuggyLivery {
+pub fn buggy_livery(
+    seed: impl Into<AvatarSeed>,
+    variant: BuggyVariant,
+    over: Option<usize>,
+) -> &'static BuggyLivery {
     match variant {
         BuggyVariant::Raider => pick(RAIDER_LIVERIES, |l| l.weight, seed, over),
         BuggyVariant::Rail | BuggyVariant::Beach => pick(BUGGY_LIVERIES, |l| l.weight, seed, over),
@@ -708,7 +722,10 @@ pub const CYCLECAR_LIVERIES: &[CyclecarLivery] = &[
 
 /// The scheme this cyclecar seed wears, a pick from [`CYCLECAR_LIVERIES`];
 /// `over` wraps inside it (`render --livery 0` is Obsidian, `1` Pearl).
-pub fn cyclecar_livery(seed: u64, over: Option<usize>) -> &'static CyclecarLivery {
+pub fn cyclecar_livery(
+    seed: impl Into<AvatarSeed>,
+    over: Option<usize>,
+) -> &'static CyclecarLivery {
     pick(CYCLECAR_LIVERIES, |l| l.weight, seed, over)
 }
 
@@ -771,7 +788,10 @@ pub const ARMOUR_LIVERIES: &[ArmouredLivery] = &[
 /// `over` wraps inside it (`render --livery 0` is Olive drab, `1` Works
 /// grey). "Olive drab" is also a dune buggy raider scheme's name, in another
 /// colour; nothing looks a scheme up across the lists.
-pub fn armoured_livery(seed: u64, over: Option<usize>) -> &'static ArmouredLivery {
+pub fn armoured_livery(
+    seed: impl Into<AvatarSeed>,
+    over: Option<usize>,
+) -> &'static ArmouredLivery {
     pick(ARMOUR_LIVERIES, |l| l.weight, seed, over)
 }
 
@@ -833,7 +853,7 @@ pub const ROVER_LIVERIES: &[RoverLivery] = &[
 
 /// The scheme this rover seed wears, a pick from [`ROVER_LIVERIES`]; `over`
 /// wraps inside it (`render --livery 0` is Thermal white, `1` Foil gold).
-pub fn rover_livery(seed: u64, over: Option<usize>) -> &'static RoverLivery {
+pub fn rover_livery(seed: impl Into<AvatarSeed>, over: Option<usize>) -> &'static RoverLivery {
     pick(ROVER_LIVERIES, |l| l.weight, seed, over)
 }
 
@@ -923,7 +943,7 @@ pub const JUNK_LIVERIES: &[JunkLivery] = &[
 /// The scheme this junk seed wears, a pick from [`JUNK_LIVERIES`]; `over`
 /// wraps inside it (`render --livery 0` is Black and tanbark, `1` Oiled
 /// teak).
-pub fn junk_livery(seed: u64, over: Option<usize>) -> &'static JunkLivery {
+pub fn junk_livery(seed: impl Into<AvatarSeed>, over: Option<usize>) -> &'static JunkLivery {
     pick(JUNK_LIVERIES, |l| l.weight, seed, over)
 }
 
@@ -1015,7 +1035,10 @@ pub const LONGSHIP_LIVERIES: &[LongshipLivery] = &[
 /// The scheme this longship seed wears, a pick from [`LONGSHIP_LIVERIES`];
 /// `over` wraps inside it (`render --livery 0` is Oak and red wool, `1`
 /// Tarred and ochre).
-pub fn longship_livery(seed: u64, over: Option<usize>) -> &'static LongshipLivery {
+pub fn longship_livery(
+    seed: impl Into<AvatarSeed>,
+    over: Option<usize>,
+) -> &'static LongshipLivery {
     pick(LONGSHIP_LIVERIES, |l| l.weight, seed, over)
 }
 
@@ -1204,7 +1227,7 @@ pub const HELICOPTER_LIVERIES: &[HelicopterLivery] = &[
 /// [`HELICOPTER_LIVERIES`]; `over` wraps inside it (`render --livery 0` is
 /// Rescue red, `1` Executive white).
 pub fn helicopter_livery(
-    seed: u64,
+    seed: impl Into<AvatarSeed>,
     style: ThemeArchetype,
     over: Option<usize>,
 ) -> &'static HelicopterLivery {
@@ -1291,7 +1314,7 @@ pub const TRAINER_LIVERIES: &[HelicopterLivery] = &[
 /// [`TRAINER_LIVERIES`]; `over` wraps inside it (`render --livery 0` is
 /// Trainer yellow, `1` Fire red).
 pub fn trainer_livery(
-    seed: u64,
+    seed: impl Into<AvatarSeed>,
     style: ThemeArchetype,
     over: Option<usize>,
 ) -> &'static HelicopterLivery {
@@ -1379,7 +1402,7 @@ pub const COAXIAL_LIVERIES: &[HelicopterLivery] = &[
 /// [`COAXIAL_LIVERIES`]; `over` wraps inside it (`render --livery 0` is
 /// Outpost white and orange, `1` Corporate silver).
 pub fn coaxial_livery(
-    seed: u64,
+    seed: impl Into<AvatarSeed>,
     style: ThemeArchetype,
     over: Option<usize>,
 ) -> &'static HelicopterLivery {
@@ -1457,7 +1480,7 @@ pub const TANDEM_LIVERIES: &[HelicopterLivery] = &[
 /// [`TANDEM_LIVERIES`]; `over` wraps inside it (`render --livery 0` is Army
 /// olive drab, `1` Logging white and orange).
 pub fn tandem_livery(
-    seed: u64,
+    seed: impl Into<AvatarSeed>,
     style: ThemeArchetype,
     over: Option<usize>,
 ) -> &'static HelicopterLivery {
@@ -1686,7 +1709,7 @@ pub const ZEPPELIN_LIVERIES: &[AirshipLivery] = &[
 /// [`ZEPPELIN_LIVERIES`]; `over` wraps inside it (`render --livery 0` is
 /// Doped silver, `1` Cream and maroon).
 pub fn zeppelin_livery(
-    seed: u64,
+    seed: impl Into<AvatarSeed>,
     style: ThemeArchetype,
     over: Option<usize>,
 ) -> &'static AirshipLivery {
@@ -1807,7 +1830,7 @@ pub const BLIMP_LIVERIES: &[AirshipLivery] = &[
 /// The scheme this blimp seed wears on `style`, a pick from
 /// [`BLIMP_LIVERIES`]; `over` wraps inside it.
 pub fn blimp_livery(
-    seed: u64,
+    seed: impl Into<AvatarSeed>,
     style: ThemeArchetype,
     over: Option<usize>,
 ) -> &'static AirshipLivery {
@@ -1887,7 +1910,7 @@ pub const STEAM_LIVERIES: &[AirshipLivery] = &[
 /// The scheme this steam dirigible seed wears on `style`, a pick from
 /// [`STEAM_LIVERIES`]; `over` wraps inside it.
 pub fn steam_livery(
-    seed: u64,
+    seed: impl Into<AvatarSeed>,
     style: ThemeArchetype,
     over: Option<usize>,
 ) -> &'static AirshipLivery {
@@ -1966,7 +1989,7 @@ pub const GALLEON_LIVERIES: &[AirshipLivery] = &[
 /// The scheme this sky galleon seed wears on `style`, a pick from
 /// [`GALLEON_LIVERIES`]; `over` wraps inside it.
 pub fn galleon_livery(
-    seed: u64,
+    seed: impl Into<AvatarSeed>,
     style: ThemeArchetype,
     over: Option<usize>,
 ) -> &'static AirshipLivery {
@@ -2060,7 +2083,7 @@ pub const BALLOON_LIVERIES: &[AirshipLivery] = &[
 /// The scheme this hot-air balloon seed wears on `style`, a pick from
 /// [`BALLOON_LIVERIES`]; `over` wraps inside it.
 pub fn balloon_livery(
-    seed: u64,
+    seed: impl Into<AvatarSeed>,
     style: ThemeArchetype,
     over: Option<usize>,
 ) -> &'static AirshipLivery {
@@ -2140,7 +2163,7 @@ pub const HYBRID_LIVERIES: &[AirshipLivery] = &[
 /// The scheme this hybrid seed wears on `style`, a pick from
 /// [`HYBRID_LIVERIES`]; `over` wraps inside it.
 pub fn hybrid_livery(
-    seed: u64,
+    seed: impl Into<AvatarSeed>,
     style: ThemeArchetype,
     over: Option<usize>,
 ) -> &'static AirshipLivery {
@@ -2219,7 +2242,7 @@ pub const FLOATER_LIVERIES: &[AirshipLivery] = &[
 /// The scheme this floater seed wears on `style`, a pick from
 /// [`FLOATER_LIVERIES`]; `over` wraps inside it.
 pub fn floater_livery(
-    seed: u64,
+    seed: impl Into<AvatarSeed>,
     style: ThemeArchetype,
     over: Option<usize>,
 ) -> &'static AirshipLivery {
@@ -2416,7 +2439,7 @@ pub const AIRPLANE_LIVERIES: &[AirplaneLivery] = &[
 /// [`AIRPLANE_LIVERIES`]; `over` wraps inside it (`render --livery 0` is
 /// Cub yellow, `1` White and red).
 pub fn airplane_livery(
-    seed: u64,
+    seed: impl Into<AvatarSeed>,
     style: ThemeArchetype,
     over: Option<usize>,
 ) -> &'static AirplaneLivery {
@@ -2522,7 +2545,11 @@ pub const TWIN_LIVERIES: &[TwinLivery] = &[
 /// The scheme this twin seed wears on `style`, a pick from
 /// [`TWIN_LIVERIES`]; `over` wraps inside it (`render --livery 0` is
 /// Airliner white and blue, `1` Polished metal and red).
-pub fn twin_livery(seed: u64, style: ThemeArchetype, over: Option<usize>) -> &'static TwinLivery {
+pub fn twin_livery(
+    seed: impl Into<AvatarSeed>,
+    style: ThemeArchetype,
+    over: Option<usize>,
+) -> &'static TwinLivery {
     pick(TWIN_LIVERIES, |l| l.weight(style), seed, over)
 }
 
@@ -2653,7 +2680,11 @@ pub const RACER_LIVERIES: &[RacerLivery] = &[
 /// The scheme this racer seed wears on `style`, a pick from
 /// [`RACER_LIVERIES`]; `over` wraps inside it (`render --livery 0` is Racing
 /// white and red, `1` Chrome and electric blue).
-pub fn racer_livery(seed: u64, style: ThemeArchetype, over: Option<usize>) -> &'static RacerLivery {
+pub fn racer_livery(
+    seed: impl Into<AvatarSeed>,
+    style: ThemeArchetype,
+    over: Option<usize>,
+) -> &'static RacerLivery {
     pick(RACER_LIVERIES, |l| l.weight(style), seed, over)
 }
 
@@ -2813,7 +2844,7 @@ pub const BIPLANE_LIVERIES: &[BiplaneLivery] = &[
 /// [`BIPLANE_LIVERIES`]; `over` wraps inside it (`render --livery 0` is
 /// Trainer blue and yellow, `1` Barnstormer red and cream).
 pub fn biplane_livery(
-    seed: u64,
+    seed: impl Into<AvatarSeed>,
     style: ThemeArchetype,
     over: Option<usize>,
 ) -> &'static BiplaneLivery {
@@ -4441,7 +4472,7 @@ const BEACON_RED: [f32; 3] = [1.00, 0.06, 0.04];
 pub(crate) fn helicopter_colours(ctx: &PartCtx) -> HelicopterColours {
     let p = &ctx.palette;
     let m = &ctx.materials;
-    let style = AvatarCharacter::for_seed(ctx.seed).style;
+    let style = ctx.seed.character.style;
     let l = helicopter_livery(ctx.seed, style, ctx.livery);
     let body = floor_finished(m, l.body, HELI_MASS_FLOOR);
     let lamp = window_material(window_light(p.tertiary_accent));
@@ -4505,7 +4536,7 @@ pub(crate) struct TrainerColours {
 pub(crate) fn trainer_colours(ctx: &PartCtx) -> TrainerColours {
     let p = &ctx.palette;
     let m = &ctx.materials;
-    let style = AvatarCharacter::for_seed(ctx.seed).style;
+    let style = ctx.seed.character.style;
     let l = trainer_livery(ctx.seed, style, ctx.livery);
     TrainerColours {
         body: m.paint(floor_finished(m, l.body, HELI_MASS_FLOOR)),
@@ -4620,7 +4651,7 @@ const PROP_WOOD: [f32; 3] = [0.42, 0.26, 0.12];
 const COAMING_LEATHER: [f32; 3] = [0.20, 0.11, 0.06];
 
 pub(crate) fn airplane_colours(ctx: &PartCtx) -> AirplaneColours {
-    let style = AvatarCharacter::for_seed(ctx.seed).style;
+    let style = ctx.seed.character.style;
     let l = airplane_livery(ctx.seed, style, ctx.livery);
     plane_colours(ctx, l.body, l.trim)
 }
@@ -4688,7 +4719,7 @@ pub(crate) struct TwinColours {
 }
 
 pub(crate) fn twin_colours(ctx: &PartCtx) -> TwinColours {
-    let style = AvatarCharacter::for_seed(ctx.seed).style;
+    let style = ctx.seed.character.style;
     let l = twin_livery(ctx.seed, style, ctx.livery);
     // A two-hue scheme turned into surfaces the high-wing's way.
     let AirplaneColours {
@@ -4759,7 +4790,7 @@ pub(crate) struct RacerColours {
 }
 
 pub(crate) fn racer_colours(ctx: &PartCtx) -> RacerColours {
-    let style = AvatarCharacter::for_seed(ctx.seed).style;
+    let style = ctx.seed.character.style;
     let l = racer_livery(ctx.seed, style, ctx.livery);
     // A two-hue scheme turned into surfaces the high-wing's way; she
     // carries no beacon.
@@ -4843,7 +4874,7 @@ pub(crate) struct BiplaneColours {
 pub(crate) fn biplane_colours(ctx: &PartCtx) -> BiplaneColours {
     let p = &ctx.palette;
     let m = &ctx.materials;
-    let style = AvatarCharacter::for_seed(ctx.seed).style;
+    let style = ctx.seed.character.style;
     let l = biplane_livery(ctx.seed, style, ctx.livery);
     let body = floor_finished(m, l.body, HELI_MASS_FLOOR);
     let paint = m.paint(body);
@@ -5006,7 +5037,7 @@ pub(crate) struct CoaxialColours {
 pub(crate) fn coaxial_colours(ctx: &PartCtx) -> CoaxialColours {
     let p = &ctx.palette;
     let m = &ctx.materials;
-    let style = AvatarCharacter::for_seed(ctx.seed).style;
+    let style = ctx.seed.character.style;
     let l = coaxial_livery(ctx.seed, style, ctx.livery);
     let body = floor_finished(m, l.body, HELI_MASS_FLOOR);
     let paint = m.paint(body);
@@ -5080,7 +5111,7 @@ pub(crate) struct TandemColours {
 pub(crate) fn tandem_colours(ctx: &PartCtx) -> TandemColours {
     let p = &ctx.palette;
     let m = &ctx.materials;
-    let style = AvatarCharacter::for_seed(ctx.seed).style;
+    let style = ctx.seed.character.style;
     let l = tandem_livery(ctx.seed, style, ctx.livery);
     let body = floor_finished(m, l.body, HELI_MASS_FLOOR);
     let paint = m.paint(body);
@@ -5157,7 +5188,7 @@ const AIRSCREW_WOOD: [f32; 3] = [0.42, 0.26, 0.13];
 pub(crate) fn airship_colours(ctx: &PartCtx) -> AirshipColours {
     let p = &ctx.palette;
     let m = &ctx.materials;
-    let style = AvatarCharacter::for_seed(ctx.seed).style;
+    let style = ctx.seed.character.style;
     let l = zeppelin_livery(ctx.seed, style, ctx.livery);
     let hull = floor_finished(m, l.hull, HELI_MASS_FLOOR);
     let dope = m.dope(hull, l.aluminium);
@@ -5188,13 +5219,9 @@ pub(crate) fn airship_colours(ctx: &PartCtx) -> AirshipColours {
 /// theme, and the scheme `pick` draws from her type's list.
 fn airship_scheme(
     ctx: &PartCtx,
-    pick_from: fn(u64, ThemeArchetype, Option<usize>) -> &'static AirshipLivery,
+    pick_from: fn(AvatarSeed, ThemeArchetype, Option<usize>) -> &'static AirshipLivery,
 ) -> &'static AirshipLivery {
-    pick_from(
-        ctx.seed,
-        AvatarCharacter::for_seed(ctx.seed).style,
-        ctx.livery,
-    )
+    pick_from(ctx.seed, ctx.seed.character.style, ctx.livery)
 }
 
 /// A scheme's hue as a big mass's dope, floored off mud on a battered kit.
@@ -5489,6 +5516,7 @@ pub(crate) fn floater_colours(ctx: &PartCtx) -> FloaterColours {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::seeded::AvatarCharacter;
     use crate::seeded::ChassisFamily;
 
     fn seed_of(family: ChassisFamily) -> u64 {

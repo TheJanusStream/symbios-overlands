@@ -15,8 +15,8 @@
 //! tiers and an optional livery override.
 
 use crate::seeded::{
-    AvatarBody, AvatarCharacter, AvatarPalette, BoatBlueprint, ChassisFamily, MaterialKit,
-    OrnatenessTier, SkiffBlueprint, VehicleBlueprint, WearTier,
+    AvatarBody, AvatarPalette, AvatarSeed, BoatBlueprint, MaterialKit, OrnatenessTier,
+    SkiffBlueprint, VehicleBlueprint, WearTier,
 };
 
 /// Everything a craft type's builder needs: the seeded colours, finishes,
@@ -32,7 +32,7 @@ pub struct PartCtx {
     pub vehicle: Option<VehicleBlueprint>,
     /// The avatar seed - a builder opens its own sub-stream for stochastic
     /// detail without re-deriving the anchor.
-    pub seed: u64,
+    pub seed: AvatarSeed,
     /// Which heritage livery to draw, overriding the seed's own pick
     /// ([`crate::livery`]). `None` - the only value any live
     /// build path uses - means the seed answers for itself.
@@ -61,14 +61,15 @@ impl PartCtx {
     /// to carry existed for the humanoid hair flourish, which retired with
     /// the generator humanoid (#1060). The two-constructor split #638 added
     /// to avoid a second outfit derivation went with it.
-    pub fn for_seed(seed: u64) -> Self {
-        let body = AvatarBody::for_seed(seed);
-        let character = AvatarCharacter::for_seed(seed);
+    pub fn for_seed(seed: impl Into<AvatarSeed>) -> Self {
+        let seed = seed.into();
+        let character = seed.character;
+        let body = AvatarBody::for_seed(seed.shape());
         Self {
-            palette: AvatarPalette::for_seed(seed),
-            materials: MaterialKit::for_seed(seed),
+            palette: AvatarPalette::for_character(&character),
+            materials: MaterialKit::for_character(&character),
             body,
-            vehicle: VehicleBlueprint::from_body(&body, ChassisFamily::for_seed(seed), seed),
+            vehicle: VehicleBlueprint::from_body(&body, character.chassis, seed.shape()),
             seed,
             livery: None,
             ornateness: character.ornateness_tier(),

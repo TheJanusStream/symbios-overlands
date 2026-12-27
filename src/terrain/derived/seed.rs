@@ -32,7 +32,7 @@
 //! ([`crate::pds::GeoSource::seeded`]): the dataset, the square and the
 //! scene's seed. A record whose mark is its own is never seeded again,
 //! whatever its owner did to its sets since; any other - the square moved,
-//! a re-roll, or any edit of the seed the record's terrain carries, which
+//! a new world, or any edit of the seed the record's terrain carries, which
 //! picks the scene - has its seeded content (every generator named
 //! [`PREFIX`], its traits and the placements of it) replaced. A street
 //! level that left a layer out is never seeded

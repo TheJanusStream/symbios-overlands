@@ -22,7 +22,7 @@
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::SeedableRng;
 
-use super::character::AvatarCharacter;
+use super::character::AvatarSeed;
 use super::craft::{AT_HOME, FLOOR};
 use super::mood::{BUCCANEER, COASTAL, GRUBBY, HISTORIC, MARTIAL, NEON, REGAL, WORKING, holds};
 use super::vehicle_blueprint::{VehicleBlueprint, VehicleStance};
@@ -130,8 +130,9 @@ impl SloopRig {
 
     /// The rig for a seed, weighted by the avatar's style and its hull's
     /// stance.
-    pub fn for_seed(seed: u64) -> Self {
-        Self::for_style(AvatarCharacter::for_seed(seed).style, stance_of(seed), seed)
+    pub fn for_seed(seed: impl Into<AvatarSeed>) -> Self {
+        let seed = seed.into();
+        Self::for_style(seed.character.style, stance_of(seed), seed.shape())
     }
 
     /// The rig for an already-resolved style and stance.
@@ -195,8 +196,9 @@ impl SloopHull {
     }
 
     /// The hull form for a seed.
-    pub fn for_seed(seed: u64) -> Self {
-        Self::for_stance(stance_of(seed), seed)
+    pub fn for_seed(seed: impl Into<AvatarSeed>) -> Self {
+        let seed = seed.into();
+        Self::for_stance(stance_of(seed), seed.shape())
     }
 
     /// The hull form for an already-resolved stance.
@@ -207,12 +209,13 @@ impl SloopHull {
 }
 
 /// The stance of a seed's boat hull, or `None` for a seed that is not a boat.
-fn stance_of(seed: u64) -> Option<VehicleStance> {
+fn stance_of(seed: AvatarSeed) -> Option<VehicleStance> {
     VehicleBlueprint::from_seed(seed).and_then(|b| b.boat().map(|b| b.stance))
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::character::AvatarCharacter;
     use super::*;
 
     #[test]
@@ -258,7 +261,9 @@ mod tests {
     fn the_sampler_reaches_every_rig_and_every_hull() {
         let (mut rigs, mut hulls) = (Vec::new(), Vec::new());
         for s in 0u64..3000 {
-            let Some(stance) = stance_of(s) else { continue };
+            let Some(stance) = stance_of(s.into()) else {
+                continue;
+            };
             let style = AvatarCharacter::for_seed(s).style;
             let r = SloopRig::for_style(style, Some(stance), s);
             let h = SloopHull::for_stance(Some(stance), s);

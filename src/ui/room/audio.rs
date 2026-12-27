@@ -52,7 +52,7 @@
 //! forget the other. The undo ring is NOT kept: it describes a chain of
 //! values the re-seeded copy is no longer the tail of.
 //!
-//! While the window is open, a room undo, a revert or a re-roll changes the
+//! While the window is open, a room undo, a revert or a new world changes the
 //! slot under it, and `follow_record` brings the working copy back into
 //! step. Without it the next commit silently re-applied what the undo had
 //! removed. The swap goes through the editor's own history as a step, so a
@@ -606,7 +606,7 @@ impl AudioEditorState {
     }
 
     /// Close the window AND drop every staged commit: the record they were
-    /// for was replaced whole (#1839, a re-roll or a world loaded from the
+    /// for was replaced whole (#1839, a new world or a world loaded from the
     /// Inventory), and a commit is keyed by a slot's salt - which the new
     /// record may give another slot, so landing it would write the old
     /// world's sound into the new one. An open window's audition is stopped
@@ -835,7 +835,7 @@ pub(crate) enum Reseed {
     /// newer of the two.
     KeepPending,
     /// The record changed from somewhere the editor cannot see - a room
-    /// undo or redo, a revert, "Load from PDS", a re-rolled seed. Take the
+    /// undo or redo, a revert, "Load from PDS", a new world. Take the
     /// new value.
     Take,
 }
@@ -909,7 +909,7 @@ pub(super) fn draw_audio_bridge(
         *dirty = true;
     }
     // Anything else that moved this slot - a room undo or redo, a revert, a
-    // reload, a re-rolled seed - the open window follows.
+    // reload, a new world - the open window follows.
     editor.follow_record(audio, salt);
     if editor.salt == salt {
         editor.bound_seen_frame = Some(ui.ctx().cumulative_frame_nr());
@@ -2887,7 +2887,7 @@ mod tests {
     }
 
     /// A9: the pop-out edits a copy seeded once, at open. A room undo, a
-    /// revert, a "Load from PDS" or a re-rolled seed all change the record
+    /// revert, a "Load from PDS" or a new world all change the record
     /// under it, and before this the window went on showing the newer
     /// values and re-applied them on its next commit - the undo silently
     /// un-happened.

@@ -213,6 +213,9 @@ pub enum Command {
     /// world, by its slug. It replaces everything in the world; `undo`
     /// takes it back, and it is unsaved until `save`.
     Load(LoadArgs),
+    /// New worlds, as the World Editor's window for them rolls them: six at
+    /// a time in words, and one of them, by its recipe, over the agent's own.
+    World(WorldArgs),
     /// Take a worn item off the avatar.
     TakeOff(ItemArgs),
     /// Offer a gift to another player in the agent's world, or answer one
@@ -412,6 +415,52 @@ pub struct LoadArgs {
     pub item: String,
     /// Wait for an inventory world to land - its parts may be fetched from
     /// the account first - and print how it went.
+    #[arg(long)]
+    pub wait: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct WorldArgs {
+    #[command(subcommand)]
+    pub action: WorldAction,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum WorldAction {
+    /// Roll six new worlds and say what each is, with the recipe that makes
+    /// it. Changes nothing.
+    Roll(WorldRollArgs),
+    /// Make the world of a recipe the agent's own: live, one step of `undo`,
+    /// unsaved until `save`. Only in its own world.
+    Use(WorldUseArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct WorldRollArgs {
+    #[command(flatten)]
+    pub account: AccountArg,
+    /// The recipe to go out from, instead of the world the agent stands in:
+    /// a `recipe` an earlier roll gave.
+    #[arg(long)]
+    pub like: Option<String>,
+    /// What stays: `land`, `place`, `style`, `climate`, `sky`, `life`,
+    /// `ground`, in Berlin `borough`; with `-kind` behind land, place,
+    /// climate or borough the kind alone; or a slider by its far end,
+    /// `settled`, `dramatic`, `ancient`, `strange`, `lively`.
+    #[arg(long, value_delimiter = ',')]
+    pub keep: Vec<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct WorldUseArgs {
+    #[command(flatten)]
+    pub account: AccountArg,
+    /// The recipe, as `world roll` gives it, or a number as its seed.
+    pub recipe: String,
+    /// Leave what the agent placed itself behind, instead of taking it along.
+    #[arg(long)]
+    pub leave_mine: bool,
+    /// Wait for the world to stand, and print how it went.
     #[arg(long)]
     pub wait: bool,
 }

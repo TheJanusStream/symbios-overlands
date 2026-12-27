@@ -9,7 +9,7 @@
 //!
 //! ```text
 //! click widget "Placements" over 8  # glide onto a widget, rest, press, release
-//! click widget "Seed & re-roll"     # open a folded section first
+//! click widget "New world..."       # a button that opens a window
 //! click right-of "Theme:"           # the control beside a label
 //! right-click ground 118,-3         # the same, with the right button
 //! type "253"                        # select all in the focused field, then type
@@ -39,7 +39,7 @@
 //! reports for it, its label or the value of a text field or combo box, and a
 //! name that matches nothing or more than one control stops the run and says
 //! so. `right-of` takes the nearest control on a label's row, because the
-//! padlocks beside Landform, Biome and Theme are all the same glyph. A gizmo
+//! padlocks beside the Avatar editor's axes are all the same glyph. A gizmo
 //! handle is the middle of that axis's translate arrow, placed in world space
 //! the way the gizmo crate sizes the arrow, so a foreshortened axis is still
 //! hit.

@@ -121,14 +121,25 @@ Seeded squares from fixed draws are pinned in a test, and an independent
 Python implementation (`crates/geodata/tools/place_check.py`) reproduces
 them. Changing the draw mapping moves every seeded region and needs a
 migration, not a re-bless; #1637 made one, with the owner's decision, when
-every seeded square became a kilometre.
+every seeded square became a kilometre, and #2124 another, when the squares
+without houses were left out. A saved region keeps its square either way.
 
 The square's draw comes from the region's own salted stream in the app
 (`ChaCha8Rng::seed_from_u64(room_seed ^ SALT)`, like every other seeded
 stream), after the draw of the room's source (P3.1, below):
-`Coverage::seeded_square` places a kilometre where it says, every position
-it fits as likely as any other, whatever is built there. The crate maps it
-to a square and owns no randomness.
+`Coverage::seeded_square` places a kilometre where it says. Where the
+square's middle is a field, a wood or a lake it goes on to the next draw,
+eight in all (#2124): a third of Berlin has less than a tenth of its ground
+under buildings, and whoever arrived there saw their gate in an empty
+meadow. Among the squares with houses round the middle every position is as
+likely as any other. The crate maps the draw to a square and owns no
+randomness.
+
+What is built comes from `Built` (`berlin/built.rs`): the share of each
+250 m cell under buildings in six steps, a 10 KB run-length table made by
+`crates/geodata/tools/built.py` from the map `gebaeude_geschosse`. The same
+table says on which side of a place most houses stand, and a Berlin world's
+visitor looks that way.
 
 ## Code
 
@@ -575,17 +586,17 @@ a seeded room comes to be a Berlin region, and how an owner keeps one.
   its owner or its seed put it.
 - **The theme.** The seeder dresses Berlin in the theme of the seed the
   room was built from - the seed its base terrain carries, which on
-  Berlin's ground shapes nothing else - not of the owner's DID. A room
-  re-rolled to a theme is that theme's Berlin; `--world <seed>` renders the
+  Berlin's ground shapes nothing else - not of the owner's DID. A square
+  dressed in a style is that style's Berlin; `--world <seed>` renders the
   seed's own.
-- **The seed row.** The World editor's re-roll section gains the source
-  axes as pins, hunted as the scene's are: the ground (procedural or
-  Berlin) and the borough the square's middle lies in. A borough asks for
-  Berlin, so with the ground pinned procedural it is refused, and says
-  why. Every borough is reached within a few hundredths of a second. A
-  square lock keeps the room's own ground - its exact square, drawn, moved
-  or resized in the Region source section, or its own terrain - across
-  re-rolls, which then draw everything else.
+- **A new world.** The window for new worlds (#2119,
+  `src/ui/new_world/`) rolls Berlin for at most one of its six candidates, as
+  the seeds draw it for one unsaved world in four, and has it on its Ground
+  line for whoever wants it. A Berlin candidate has two lines, the borough and
+  the style; its lock keeps the borough, each roll on another square of it, or
+  exactly this square. Its picture is a map of the city from the borough
+  outlines on board (`crates/worlds/src/room/district.rs`): nothing is fetched
+  for a candidate. A square's side stays with the Region source section.
 - **The login screen.** Its backdrop stays procedural (owner, 2026-10-09):
   the login screen fetches nothing.
 - **Tools.** `--describe` prints each room's ground; the terrain report's
@@ -616,16 +627,15 @@ record was migrated: no saved Berlin region existed (decision 8 on #1636).
 - **The mark.** `geo_source.seeded` is a fingerprint of the dataset, the
   square and the scene's seed. A record whose mark is its own is never
   seeded again, whatever its owner did to its sets since; any other - the
-  square moved, a re-roll, or any edit of the seed the record's terrain
+  square moved, a new world, or any edit of the seed the record's terrain
   carries, which picks the scene - has its seeded content, every `kiez_`
   generator with its traits and the placements of it, replaced (one undo
-  step brings the old back). A re-roll under the square lock keeps the
-  source unseeded, as it replaces everything else.
+  step brings the old back).
 - **When.** Once a heightmap of the record's own terrain lands with a whole
   street level, the live record is seeded, and the stored one wherever it
   is a Berlin record without its mark: a fresh room, or one saved before its
   street level landed, reads saved, both seeded alike; a seeding the
-  owner's square move or re-roll caused reads unsaved until a save. The
+  owner's square move or new world caused reads unsaved until a save. The
   room's default is seeded the same way, once a heightmap of its own
   terrain lands, so Reset to default is not offered to an untouched Kiez.
   The seeding folds into the undo step that caused it. A street level that

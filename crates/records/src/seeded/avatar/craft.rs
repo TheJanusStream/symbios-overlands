@@ -89,7 +89,7 @@
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::SeedableRng;
 
-use super::character::AvatarCharacter;
+use super::character::{AvatarCharacter, AvatarSeed};
 use super::chassis::ChassisFamily;
 use super::mood::{AGRARIAN, COASTAL, GRUBBY, HISTORIC, NEON, REGAL, STEAM, holds};
 use crate::seeded::hash::fnv1a_64;
@@ -174,8 +174,8 @@ impl CraftType {
 
     /// The craft type for a seed, or `None` for the one family without one,
     /// the rigged humanoid (the airship has had one since #1657).
-    pub fn for_seed(seed: u64) -> Option<Self> {
-        Self::for_character(&AvatarCharacter::for_seed(seed))
+    pub fn for_seed(seed: impl Into<AvatarSeed>) -> Option<Self> {
+        seed.into().craft
     }
 
     /// The craft type of an **already-derived** anchor - the path that
@@ -257,6 +257,17 @@ impl CraftType {
             Self::Helicopter(t) => t.label(),
             Self::Airplane(t) => t.label(),
             Self::Airship(t) => t.label(),
+        }
+    }
+
+    /// Its name in the `--craft` survey filter and in a recipe's line.
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::Boat(t) => t.slug(),
+            Self::Skiff(t) => t.slug(),
+            Self::Helicopter(t) => t.slug(),
+            Self::Airplane(t) => t.slug(),
+            Self::Airship(t) => t.slug(),
         }
     }
 }
@@ -547,8 +558,12 @@ impl BoatType {
     }
 
     /// The type for a seed, weighted by the avatar's style.
-    pub fn for_seed(seed: u64) -> Self {
-        Self::for_style(AvatarCharacter::for_seed(seed).style, seed)
+    pub fn for_seed(seed: impl Into<AvatarSeed>) -> Self {
+        let seed = seed.into();
+        match seed.craft {
+            Some(CraftType::Boat(said)) => said,
+            _ => Self::for_style(seed.character.style, seed.shape()),
+        }
     }
 
     /// The type for an already-resolved style - the path the anchor-holding
@@ -665,8 +680,12 @@ impl SkiffType {
     }
 
     /// The type for a seed, weighted by the avatar's style.
-    pub fn for_seed(seed: u64) -> Self {
-        Self::for_style(AvatarCharacter::for_seed(seed).style, seed)
+    pub fn for_seed(seed: impl Into<AvatarSeed>) -> Self {
+        let seed = seed.into();
+        match seed.craft {
+            Some(CraftType::Skiff(said)) => said,
+            _ => Self::for_style(seed.character.style, seed.shape()),
+        }
     }
 
     /// The type for an already-resolved style.
@@ -786,8 +805,12 @@ impl HelicopterType {
     }
 
     /// The type for a seed, weighted by the avatar's style.
-    pub fn for_seed(seed: u64) -> Self {
-        Self::for_style(AvatarCharacter::for_seed(seed).style, seed)
+    pub fn for_seed(seed: impl Into<AvatarSeed>) -> Self {
+        let seed = seed.into();
+        match seed.craft {
+            Some(CraftType::Helicopter(said)) => said,
+            _ => Self::for_style(seed.character.style, seed.shape()),
+        }
     }
 
     /// The type for an already-resolved style.
@@ -882,8 +905,12 @@ impl AirplaneType {
     }
 
     /// The type for a seed, weighted by the avatar's style.
-    pub fn for_seed(seed: u64) -> Self {
-        Self::for_style(AvatarCharacter::for_seed(seed).style, seed)
+    pub fn for_seed(seed: impl Into<AvatarSeed>) -> Self {
+        let seed = seed.into();
+        match seed.craft {
+            Some(CraftType::Airplane(said)) => said,
+            _ => Self::for_style(seed.character.style, seed.shape()),
+        }
     }
 
     /// The type for an already-resolved style.
@@ -1013,8 +1040,12 @@ impl AirshipType {
     }
 
     /// The type for a seed, weighted by the avatar's style.
-    pub fn for_seed(seed: u64) -> Self {
-        Self::for_style(AvatarCharacter::for_seed(seed).style, seed)
+    pub fn for_seed(seed: impl Into<AvatarSeed>) -> Self {
+        let seed = seed.into();
+        match seed.craft {
+            Some(CraftType::Airship(said)) => said,
+            _ => Self::for_style(seed.character.style, seed.shape()),
+        }
     }
 
     /// The type for an already-resolved style.

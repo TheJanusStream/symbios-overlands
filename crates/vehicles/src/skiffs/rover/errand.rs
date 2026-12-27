@@ -7,8 +7,8 @@
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::SeedableRng;
 
-use crate::seeded::RoverVariant;
 use crate::seeded::scene::{ThemeArchetype, pick_weighted};
+use crate::seeded::{AvatarSeed, RoverVariant};
 
 /// Sub-stream salt of the draw.
 const ROVER_ERRAND_SALT: u64 = 0x90FE_5A17_0C3D_2B68;
@@ -54,10 +54,10 @@ impl RoverErrand {
     }
 
     /// The errand of a seed whose theme is `style`.
-    pub(crate) fn for_style(style: ThemeArchetype, seed: u64) -> Self {
+    pub(crate) fn for_style(style: ThemeArchetype, seed: AvatarSeed) -> Self {
         let variant = RoverVariant::for_style(style);
         let weight = |e: Self| FLOOR + if e.at_home(variant) { AT_HOME } else { 0 };
-        let mut rng = ChaCha8Rng::seed_from_u64(seed ^ ROVER_ERRAND_SALT);
+        let mut rng = ChaCha8Rng::seed_from_u64(seed.shape() ^ ROVER_ERRAND_SALT);
         pick_weighted(&Self::ALL, weight, &mut rng).unwrap_or(Self::Kept)
     }
 }
@@ -73,8 +73,8 @@ mod tests {
         for style in ThemeArchetype::ALL {
             let mut seen = Vec::new();
             for seed in 0u64..400 {
-                let errand = RoverErrand::for_style(style, seed);
-                assert_eq!(errand, RoverErrand::for_style(style, seed));
+                let errand = RoverErrand::for_style(style, seed.into());
+                assert_eq!(errand, RoverErrand::for_style(style, seed.into()));
                 if !seen.contains(&errand) {
                     seen.push(errand);
                 }

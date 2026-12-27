@@ -13,7 +13,7 @@ use rand_chacha::rand_core::SeedableRng;
 
 use crate::seeded::avatar::mood::Mood;
 use crate::seeded::scene::pick_weighted;
-use crate::seeded::{AvatarCharacter, HelicopterType};
+use crate::seeded::{AvatarSeed, HelicopterType};
 
 /// Sub-stream salt of the draw - distinct from every avatar deriver's.
 const SORTIE_SALT: u64 = 0x5B17_C9E6_5B17_C9E6;
@@ -149,9 +149,9 @@ pub(crate) struct Outing {
 }
 
 impl Outing {
-    pub(super) fn for_seed(seed: u64, t: HelicopterType) -> Self {
-        let mood = Mood::of(AvatarCharacter::for_seed(seed).style);
-        let mut rng = ChaCha8Rng::seed_from_u64(seed ^ SORTIE_SALT);
+    pub(super) fn for_seed(seed: AvatarSeed, t: HelicopterType) -> Self {
+        let mood = Mood::of(seed.character.style);
+        let mut rng = ChaCha8Rng::seed_from_u64(seed.shape() ^ SORTIE_SALT);
         let weight = |s: Sortie| FLOOR + if s.at_home(mood) { AT_HOME } else { 0 };
         let sortie = pick_weighted(&Sortie::of(t), weight, &mut rng).unwrap_or(Sortie::Kept);
         Self { mood, sortie }
@@ -200,8 +200,8 @@ mod tests {
         for t in HelicopterType::ALL {
             let mut seen = Vec::new();
             for seed in 0u64..300 {
-                let out = Outing::for_seed(seed, t);
-                assert_eq!(out, Outing::for_seed(seed, t));
+                let out = Outing::for_seed(seed.into(), t);
+                assert_eq!(out, Outing::for_seed(seed.into(), t));
                 if !seen.contains(&out.sortie) {
                     seen.push(out.sortie);
                 }

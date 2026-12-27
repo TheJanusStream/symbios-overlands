@@ -1348,8 +1348,9 @@ $A gift accept 4 --wait              # a world: until it has been fetched and la
 $A ui                                # what is open, what can be, what is not its to read
 $A ui open Avatar                    # as the toolbar button does; lists the window
 $A ui show "World Editor"            # each control by its path, as it is drawn
-$A ui click "Seed & re-roll"         # a folded section opens before what it holds shows
-$A ui click "Seed & re-roll > Re-roll"   # a button, a checkbox, a tab, a section, a row
+$A ui click "World Editor > New world..."   # a button, a checkbox, a tab, a section, a row
+$A ui click "New world > Roll again"  # six other worlds; nothing changes until one is walked into
+$A ui click "New world > Walk through it"   # the one picked, live and unsaved; Undo is on the bar
 $A ui type "Catalogue > Search: > tree, lamp, house..." lantern   # --enter presses Enter after
 $A ui set "Lighting & sky > Sun illuminance" 12000
 $A ui click "Catalogue > List"        # the rows by name; "Pictures" goes back to the shelves
@@ -1703,7 +1704,12 @@ fetched from the account when this session no longer holds them, then one
 step of the world's undo history - `undo` takes it back - unsaved until
 `save`. Its answer says it started (`loading`, with `events_seq`); how it
 ended arrives as a `world_loaded` or `world_load_failed` event, which `load
---wait` waits for. `catalogue <words>` lists the Catalogue's `avatars` and
+--wait` waits for. `world roll` answers six new worlds in words, each with the
+`recipe` that makes it (#2119): what the World Editor's window for new worlds
+rolls, out from the agent's own world or `--like <recipe>`, with what `--keep`
+names left as it is (`land-kind,style,ancient`). `world use <recipe>` makes one
+of them the agent's own as that window's Use this world does, with what the
+agent placed itself unless `--leave-mine`, and lands as a load does. `catalogue <words>` lists the Catalogue's `avatars` and
 `worlds` beside its things (`entries`), best first, by the search the
 Catalogue window has (#2081, `src/listing/finding.rs`): every word found at
 the start of a word, names before descriptions; `wear`, `load` and `stash` take their slugs (`avatar_...`,

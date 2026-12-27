@@ -95,7 +95,7 @@ impl LandSeen {
     }
 
     /// Whether the way from `was` to here gave the land its name, and
-    /// whether it put something in it. A re-roll changes both at once, and
+    /// whether it put something in it. A new world changes both at once, and
     /// is neither: it is another land.
     fn since(&self, was: &LandSeen) -> (bool, bool) {
         let named = self.name != was.name && !self.name.is_empty();
@@ -198,8 +198,8 @@ impl Line {
     fn hover(self) -> &'static str {
         match self {
             Line::Keep => {
-                "Opens the World Editor. Save keeps this land; \"Seed & re-roll\" makes \
-                 another one."
+                "Shows you other worlds beside this one. Save in the World Editor keeps the \
+                 one you want."
             }
             Line::Name => "Opens the World Editor where the name and the banner are",
             Line::Furnish => "Opens the Catalogue: houses, trees, lamps, whole buildings",
@@ -221,9 +221,8 @@ pub(crate) fn opened_by_the_card(ctx: &egui::Context, part: &str) -> Option<bool
     ctx.data_mut(|data| data.remove_temp::<bool>(id))
 }
 
-/// The World Editor's folded parts the card opens, by their id salts.
+/// The World Editor's folded part the card opens, by its id salt.
 pub(crate) const NAME_PART: &str = "name_and_banner";
-pub(crate) const REROLL_PART: &str = "world_reroll";
 
 /// Draw the card's inside and say which line was pressed; `None` in the
 /// first place for nothing, `true` in the second for the close button.
@@ -312,6 +311,7 @@ pub fn own_land_ui(
     mut settings: ResMut<LocalSettings>,
     mut panels: ResMut<UiPanels>,
     mut editor: ResMut<RoomEditorState>,
+    mut new_world: ResMut<crate::ui::new_world::NewWorld>,
     mut stood: Local<f32>,
     mut done_for: Local<f32>,
 ) {
@@ -361,17 +361,16 @@ pub fn own_land_ui(
         return;
     }
     match pressed {
-        Some(Line::Keep | Line::Name) => {
+        // The World Editor comes after it, with the Save that keeps the world.
+        Some(Line::Keep) => {
             panels.world_editor = true;
             editor.selected_tab = EditorTab::Environment;
-            unfold(
-                ctx,
-                if pressed == Some(Line::Name) {
-                    NAME_PART
-                } else {
-                    REROLL_PART
-                },
-            );
+            new_world.open(&mut panels);
+        }
+        Some(Line::Name) => {
+            panels.world_editor = true;
+            editor.selected_tab = EditorTab::Environment;
+            unfold(ctx, NAME_PART);
         }
         Some(Line::Furnish) => panels.catalogue = true,
         Some(Line::Share) => {
@@ -529,11 +528,11 @@ mod tests {
     /// Another land is neither a name given nor a thing put down, and lots
     /// that filled themselves are nobody's doing.
     #[test]
-    fn a_reroll_and_what_the_land_does_by_itself_tick_nothing() {
+    fn a_new_world_and_what_the_land_does_by_itself_tick_nothing() {
         let mut app = app(FetchStatus::NotFound);
         edit(
             &mut app,
-            Observation::Edit("seed re-roll (7)".into()),
+            Observation::Edit("load Another Land".into()),
             |record| {
                 one_more(record);
                 record

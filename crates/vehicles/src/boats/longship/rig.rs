@@ -462,7 +462,7 @@ pub(super) fn patches(w: &mut Work, f: &Fit, cloth: &Cloth) {
         WearTier::Worn => 2,
         WearTier::Battered => 5,
     };
-    let mut rng = ChaCha8Rng::seed_from_u64(f.seed ^ PATCH_SALT);
+    let mut rng = ChaCha8Rng::seed_from_u64(f.seed.shape() ^ PATCH_SALT);
     let mut roll = || (rng.next_u32() >> 8) as f32 / (1 << 24) as f32;
     let k = f.k;
     for i in 0..n {

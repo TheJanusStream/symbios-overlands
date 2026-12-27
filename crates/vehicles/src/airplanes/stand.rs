@@ -1,6 +1,7 @@
 //! How a seeded airplane stands on her wheels, for the tests here and for the game's, which set her down on its own
 //! physics.
 
+use crate::seeded::AvatarSeed;
 use bevy::math::Vec3;
 
 use super::*;
@@ -53,7 +54,8 @@ pub fn rolling_wheels(built: &Generator) -> Vec<(Vec3, f32)> {
 }
 
 /// The tyres of `seed`'s airplane as she is drawn; none for a seed that is no airplane.
-pub fn wheels_of(seed: u64) -> Vec<(Vec3, f32)> {
+pub fn wheels_of(seed: impl Into<AvatarSeed>) -> Vec<(Vec3, f32)> {
+    let seed = seed.into();
     let Some((craft, plan)) = body_for(seed) else {
         return Vec::new();
     };

@@ -28,9 +28,7 @@ use crate::parts::PartCtx;
 use crate::pds::generator::Generator;
 use crate::seeded::avatar::mood::Mood;
 use crate::seeded::scene::ThemeArchetype;
-use crate::seeded::{
-    AvatarCharacter, BoatBlueprint, OrnatenessTier, ParticleAura, ScowLoad, WearTier,
-};
+use crate::seeded::{AvatarSeed, BoatBlueprint, OrnatenessTier, ParticleAura, ScowLoad, WearTier};
 
 use super::super::craftwork::{Coat, Work, load as loads, stock, thrift};
 use super::profile::{FinlessForm, HullProfile, SheerLaw};
@@ -100,7 +98,7 @@ fn lean(wear: WearTier) -> f32 {
 pub(super) struct Scow;
 
 impl BoatCraft for Scow {
-    fn profile(&self, bp: &BoatBlueprint, _seed: u64) -> HullProfile {
+    fn profile(&self, bp: &BoatBlueprint, _seed: AvatarSeed) -> HullProfile {
         profile_of(bp)
     }
 
@@ -138,14 +136,12 @@ impl BoatCraft for Scow {
         }
     }
 
-    fn fx_mount(&self, aura: ParticleAura, hull: &HullProfile, seed: u64) -> [f32; 3] {
+    fn fx_mount(&self, aura: ParticleAura, hull: &HullProfile, seed: AvatarSeed) -> [f32; 3] {
         let house = House::new(hull);
         match aura {
             // Steam leaves the stovepipe's open top - where it leans, on a
             // battered scow, which is why this mount takes the seed.
-            ParticleAura::Steam => {
-                house.stovepipe_top(hull, lean(AvatarCharacter::for_seed(seed).wear_tier()))
-            }
+            ParticleAura::Steam => house.stovepipe_top(hull, lean(seed.character.wear_tier())),
             // Embers leave the fire drum's mouth, which the two Embers themes'
             // loads - scrap and the stern wheel - are exactly the ones to draw.
             ParticleAura::Embers => gear::fire_mouth(hull),
@@ -164,7 +160,7 @@ impl BoatCraft for Scow {
         Propulsion::Poled
     }
 
-    fn overall_beam(&self, hull: &HullProfile, _seed: u64) -> f32 {
+    fn overall_beam(&self, hull: &HullProfile, _seed: AvatarSeed) -> f32 {
         // The stern wheel sits inside her beam and the sweep trails astern.
         2.0 * hull.half_beam
     }
@@ -189,8 +185,8 @@ pub(super) struct ScowKind {
 }
 
 impl ScowKind {
-    pub(super) fn for_seed(seed: u64) -> Self {
-        let style = AvatarCharacter::for_seed(seed).style;
+    pub(super) fn for_seed(seed: AvatarSeed) -> Self {
+        let style = seed.character.style;
         Self {
             load: ScowLoad::for_style(style),
             mood: Mood::of(style),

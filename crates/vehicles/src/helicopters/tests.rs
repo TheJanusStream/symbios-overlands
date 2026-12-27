@@ -179,7 +179,7 @@ fn every_helicopter_seed_resolves_to_a_built_craft() {
         if !picked.contains(&t) {
             picked.push(t);
         }
-        let (_, plan) = body_for(s).expect("a helicopter seed has a body");
+        let (_, plan) = body_for(s.into()).expect("a helicopter seed has a body");
         let (nose, tail) = plan.nose_and_tail();
         assert!(nose - tail > 2.5, "seed {s}: degenerate fuselage");
         total += 1;
@@ -259,8 +259,8 @@ fn a_helicopter_survives_sanitize_unchanged_at_her_blueprint_extremes() {
 fn a_seeded_helicopter_builds_deterministically() {
     for s in helicopter_seeds(300) {
         assert_eq!(
-            build(s, None),
-            build(s, None),
+            build(s.into(), None),
+            build(s.into(), None),
             "seed {s} is not deterministic"
         );
     }
@@ -790,7 +790,7 @@ fn the_trainers_door_hoop_carries_her_identity() {
     {
         let ctx = PartCtx::for_seed(s);
         let colours: TrainerColours = trainer_colours(&ctx);
-        let (_, plan) = body_for(s).expect("a trainer seed has a body");
+        let (_, plan) = body_for(s.into()).expect("a trainer seed has a body");
         let built = trainer::Trainer.build(&ctx, &plan);
         let hoops: Vec<&Generator> = built
             .children
@@ -827,7 +827,7 @@ fn a_helicopters_aura_leaves_her_exhaust_stack() {
             HelicopterType::Autogyro => Propulsion::Radial,
             HelicopterType::Coaxial | HelicopterType::Tandem => Propulsion::CoaxialTurbine,
         };
-        assert_eq!(propulsion(s), drive, "seed {s}");
+        assert_eq!(propulsion(s.into()), drive, "seed {s}");
         let aura = AvatarFx::for_seed(s).aura;
         if !matches!(
             aura,
@@ -938,7 +938,7 @@ fn a_seeded_helicopters_record_stays_well_inside_the_budget() {
     for s in helicopter_seeds(400) {
         let saved =
             serialized_record_bytes(&crate::avatar_for_seed(s)).expect("a record serializes");
-        let built = build(s, None);
+        let built = build(s.into(), None);
         worst_seed = worst_seed.max(saved);
         overhead = overhead.max(saved.saturating_sub(bytes(&built)));
         rules(&built, &mut books);
@@ -1765,7 +1765,7 @@ fn the_autogyros_cheat_line_carries_her_identity() {
     {
         let ctx = PartCtx::for_seed(s);
         let colours = autogyro_colours(&ctx);
-        let (_, plan) = body_for(s).expect("an autogyro seed has a body");
+        let (_, plan) = body_for(s.into()).expect("an autogyro seed has a body");
         let built = autogyro::Autogyro.build(&ctx, &plan);
         let mut sides: Vec<f32> = built
             .children
@@ -2114,7 +2114,7 @@ fn the_coaxials_cheat_line_carries_her_identity() {
     {
         let ctx = PartCtx::for_seed(s);
         let colours = coaxial_colours(&ctx);
-        let (_, plan) = body_for(s).expect("a coaxial seed has a body");
+        let (_, plan) = body_for(s.into()).expect("a coaxial seed has a body");
         let built = coaxial::Coaxial.build(&ctx, &plan);
         let mut sides: Vec<f32> = built
             .children
@@ -2603,7 +2603,7 @@ fn the_tandems_cheat_line_carries_her_identity() {
     {
         let ctx = PartCtx::for_seed(s);
         let colours = tandem_colours(&ctx);
-        let (_, plan) = body_for(s).expect("a tandem seed has a body");
+        let (_, plan) = body_for(s.into()).expect("a tandem seed has a body");
         let built = tandem::Tandem.build(&ctx, &plan);
         let mut sides: Vec<f32> = built
             .children

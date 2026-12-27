@@ -2,6 +2,7 @@
 //! from a salted stream of its own so that no older draw of the seed moves
 //! with it.
 
+use crate::seeded::AvatarSeed;
 use crate::seeded::avatar::mood::Mood;
 use crate::seeded::scene::ThemeArchetype;
 
@@ -45,7 +46,7 @@ impl Errand {
         }
     }
 
-    pub(crate) fn for_style(style: ThemeArchetype, seed: u64) -> Self {
+    pub(crate) fn for_style(style: ThemeArchetype, seed: AvatarSeed) -> Self {
         errand_of(&Self::ALL, Self::at_home, SALT, style, seed)
     }
 }
@@ -64,7 +65,7 @@ mod tests {
         for style in ThemeArchetype::ALL {
             for errand in Errand::ALL {
                 assert!(
-                    (0u64..400).any(|s| Errand::for_style(style, s) == errand),
+                    (0u64..400).any(|s| Errand::for_style(style, s.into()) == errand),
                     "{style:?} never goes on {errand:?}"
                 );
             }

@@ -408,7 +408,7 @@ pub struct PlacementFocus {
 #[derive(Resource)]
 pub struct RebuildAnnounce {
     /// What the owner asked for, in their words - the second toast repeats
-    /// it so a re-roll and a Load-from-PDS do not read identically.
+    /// it so a new world and a Load-from-PDS do not read identically.
     pub what: String,
     /// `Time::elapsed_secs_f64` at the click, so a rebuild that never
     /// completes cannot leave a marker that fires on somebody else's
@@ -417,7 +417,7 @@ pub struct RebuildAnnounce {
 }
 
 /// How long a [`RebuildAnnounce`] waits for its compile before giving up on
-/// saying anything. Generously past the worst observed re-roll; the point is
+/// saying anything. Generously past the worst observed rebuild; the point is
 /// only that the marker cannot outlive the gesture it belongs to.
 const REBUILD_ANNOUNCE_DEADLINE_SECS: f64 = 120.0;
 
@@ -688,7 +688,7 @@ impl Plugin for WorldBuilderPlugin {
                         .after(compile::compile_room_record),
                     compile::apply_contact_recipes,
                     image_cache::poll_blob_image_tasks,
-                    // Say when a re-roll's world has finished rebuilding
+                    // Say when a new world has finished rebuilding
                     // (#1249 f270).
                     announce_world_rebuilt,
                     // The editor's "Retry now" (#1247): drops a settled

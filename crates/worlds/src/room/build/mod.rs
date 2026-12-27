@@ -127,6 +127,14 @@ pub(crate) async fn build_room_for_did_in_steps(did: &str, pace: &mut Pace) -> R
     in_steps(seed, did, berlin, pace).await.0
 }
 
+/// The world `blueprint` says, at a `pace`.
+pub(crate) async fn build_in_steps(blueprint: Blueprint, did: &str, pace: &mut Pace) -> RoomRecord {
+    match blueprint {
+        Blueprint::Own(recipe) => on_own_ground(recipe, did, pace).await.0,
+        Blueprint::Berlin(Quarter { seed, square }) => on_berlin(seed, did, square, pace).await.0,
+    }
+}
+
 async fn in_steps(
     seed: u64,
     did: &str,
@@ -370,7 +378,7 @@ impl<'a> World<'a> {
             None => shape.water_level_fraction * shape.height_scale,
         };
         pace.rest().await;
-        let probe = settlement_probe(&terrain, water_y);
+        let probe = ground::settlement_probe_in_steps(&terrain, water_y, pace).await;
         pace.rest().await;
         let mut world = Self {
             seeds,
@@ -508,6 +516,10 @@ async fn on_own_ground(recipe: Recipe, did: &str, pace: &mut Pace) -> (RoomRecor
     (as_read_back(record, Blueprint::Own(*recipe)), dressed.plan)
 }
 
+/// How far off a Berlin world's visitor can make out houses (m): nearer ones
+/// hide those behind them.
+const IN_SIGHT_M: i32 = 400;
+
 /// A square of real Berlin (owner, 2026-10-09): the city is the settlement.
 /// Its buildings, seeded in the world's theme (#1647), stand where the
 /// seeded settlement would have, its churches and museums the landmarks, and
@@ -527,10 +539,15 @@ async fn on_berlin(
     world.grow(Planted::default(), &grass, pace).await;
     world.strew_particles();
     pace.rest().await;
-    // One of the sixteen winds, the seed's own (#2117).
+    // Towards the houses where they stand to one side of the middle (#2124),
+    // else one of the sixteen winds, the seed's own (#2117). North is -z.
+    let (e, n) = square.centre();
+    let houses = geodata::berlin::Built::berlin().most_stand(e as i32, n as i32, IN_SIGHT_M);
     let drawn = Recipe::for_seed(seed).seed_of(Aspect::Place);
     let turn = (drawn >> 60) as f32 * std::f32::consts::TAU / 16.0;
-    let way = [libm::sinf(turn), libm::cosf(turn)];
+    let way = houses.map_or([libm::sinf(turn), libm::cosf(turn)], |[east, north]| {
+        [east as f32, -north as f32]
+    });
     let arrival = world.arrival_at_centre(way, crate::room::monument::gate_side(seed));
     let landing = world.stand_arrival(arrival);
     pace.rest().await;

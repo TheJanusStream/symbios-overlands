@@ -66,7 +66,7 @@ use crate::livery::{BuggyColours, buggy_colours};
 use crate::parts::PartCtx;
 use crate::pds::generator::Generator;
 use crate::seeded::{
-    AvatarCharacter, BuggyVariant, OrnatenessTier, ParticleAura, SkiffBlueprint, ThemeArchetype,
+    AvatarSeed, BuggyVariant, OrnatenessTier, ParticleAura, SkiffBlueprint, ThemeArchetype,
     WearTier,
 };
 
@@ -261,7 +261,7 @@ pub(super) fn stinger_mouth(plan: &BuggyPlan) -> [f32; 3] {
 pub(super) struct Buggy;
 
 impl SkiffCraft for Buggy {
-    fn plan(&self, bp: &SkiffBlueprint, seed: u64) -> BodyPlan {
+    fn plan(&self, bp: &SkiffBlueprint, seed: AvatarSeed) -> BodyPlan {
         plan_of(bp, BuggyVariant::for_seed(seed)).plan
     }
 
@@ -305,13 +305,13 @@ impl SkiffCraft for Buggy {
         }
     }
 
-    fn overall_width(&self, plan: &BodyPlan, _seed: u64) -> f32 {
+    fn overall_width(&self, plan: &BodyPlan, _seed: AvatarSeed) -> f32 {
         // The widest thing she draws: the rear tyres, and the rims standing
         // proud of their outboard faces.
         plan.track + 2.0 * axle(plan, false).w * RIM_REACH
     }
 
-    fn fx_mount(&self, aura: ParticleAura, plan: &BodyPlan, seed: u64) -> [f32; 3] {
+    fn fx_mount(&self, aura: ParticleAura, plan: &BodyPlan, seed: AvatarSeed) -> [f32; 3] {
         let plan = &with_variant(*plan, BuggyVariant::for_seed(seed));
         match aura {
             // Exhaust, a folded steam and a frontier theme's sparks all leave
@@ -344,8 +344,8 @@ pub(super) struct BuggyKit {
 }
 
 impl BuggyKit {
-    pub(super) fn for_seed(seed: u64) -> Self {
-        let style = AvatarCharacter::for_seed(seed).style;
+    pub(super) fn for_seed(seed: AvatarSeed) -> Self {
+        let style = seed.character.style;
         Self {
             style,
             errand: BuggyErrand::for_style(style, seed),

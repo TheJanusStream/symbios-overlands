@@ -154,6 +154,13 @@ impl AvatarBody {
         Self::seeded_wearing(seed, super::wardrobe::engine_winged_for_seed(seed))
     }
 
+    /// The engine body a recipe says, on the terms of [`Self::rigged_seeded`],
+    /// at a key of the recipe's own; `None` for a craft.
+    pub fn rolled(recipe: &crate::seeded::AvatarRecipe) -> Option<Self> {
+        let body = super::rolled::body(recipe)?;
+        Some(Self::seeded_wearing(recipe.key(), body))
+    }
+
     /// A seeded engine body, resolved at the seed's own wardrobe key.
     fn seeded_wearing(seed: u64, body: super::wardrobe::EngineAvatarRecord) -> Self {
         Self::Rigged(Box::new(RiggedBody {

@@ -36,7 +36,7 @@ use crate::parts::PartCtx;
 use crate::pds::generator::Generator;
 use crate::seeded::avatar::mood::Mood;
 use crate::seeded::{
-    AvatarCharacter, BoatBlueprint, OrnatenessTier, ParticleAura, TugVariant, WearTier,
+    AvatarSeed, BoatBlueprint, OrnatenessTier, ParticleAura, TugVariant, WearTier,
 };
 
 use super::super::craftwork::planked::Skin;
@@ -89,7 +89,7 @@ const TYRE_W: f32 = 0.013;
 pub(super) struct Tug;
 
 impl BoatCraft for Tug {
-    fn profile(&self, bp: &BoatBlueprint, _seed: u64) -> HullProfile {
+    fn profile(&self, bp: &BoatBlueprint, _seed: AvatarSeed) -> HullProfile {
         profile_of(bp)
     }
 
@@ -133,7 +133,7 @@ impl BoatCraft for Tug {
         }
     }
 
-    fn fx_mount(&self, aura: ParticleAura, hull: &HullProfile, _seed: u64) -> [f32; 3] {
+    fn fx_mount(&self, aura: ParticleAura, hull: &HullProfile, _seed: AvatarSeed) -> [f32; 3] {
         let works = Works::new(hull);
         match aura {
             // Steam - her own, or the wake her boiler promotes (#1370) - and a
@@ -159,7 +159,7 @@ impl BoatCraft for Tug {
         Propulsion::Steam
     }
 
-    fn overall_beam(&self, hull: &HullProfile, _seed: u64) -> f32 {
+    fn overall_beam(&self, hull: &HullProfile, _seed: AvatarSeed) -> f32 {
         // The tyre fenders hang outboard of the sheer.
         2.0 * (hull.half_beam + hull.loa * TYRE_W)
     }
@@ -186,8 +186,8 @@ pub(super) struct TugKit {
 }
 
 impl TugKit {
-    fn for_seed(seed: u64) -> Self {
-        let style = AvatarCharacter::for_seed(seed).style;
+    fn for_seed(seed: AvatarSeed) -> Self {
+        let style = seed.character.style;
         Self {
             mood: Mood::of(style),
             errand: Errand::for_style(style, seed),

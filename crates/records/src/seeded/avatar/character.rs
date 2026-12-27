@@ -134,12 +134,16 @@ pub enum FinishRegister {
 ///
 /// Independent of [`crate::seeded::scene::SceneCharacter`]: an
 /// avatar reads the same regardless of which room it stands in.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AvatarCharacter {
     /// The seed this anchor was derived from. Carried so every downstream
     /// deriver can open its own salted sub-stream (`seed ^ DERIVER_SALT`)
     /// without re-hashing the DID - the anchor is the single seed source.
     pub seed: u64,
+    /// The number its colours are drawn from. The seed's own, but in an
+    /// avatar whose recipe gives its colours another
+    /// ([`super::AvatarRecipe`]).
+    pub paint: u64,
     /// Anchor hue (degrees `[0, 360)`) for the OkLCH palette deriver.
     pub base_hue_deg: f32,
     /// `[-1, 1]` cool → warm bias. Shifts accent colours and material
@@ -204,6 +208,7 @@ impl AvatarCharacter {
 
         Self {
             seed,
+            paint: seed,
             base_hue_deg,
             temperature,
             chassis,
@@ -227,9 +232,47 @@ impl AvatarCharacter {
     }
 }
 
+/// What every deriver of a craft draws from: the anchor, the craft it is, and
+/// the numbers of its shape, its colours and its idling.
+///
+/// A plain number is one, and then all of it is that number's own. A recipe
+/// ([`super::AvatarRecipe::vehicle`]) says one that no number has to happen
+/// to be: until #2121 each deriver worked the anchor out of the number again,
+/// so whatever an owner wanted had to be hunted for among the numbers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AvatarSeed {
+    pub character: AvatarCharacter,
+    /// The craft, `None` for a rigged body.
+    pub craft: Option<CraftType>,
+    /// The number its idling and its pace are drawn from.
+    pub walk: u64,
+}
+
+impl AvatarSeed {
+    /// The number its shape is drawn from.
+    pub fn shape(&self) -> u64 {
+        self.character.seed
+    }
+
+    /// The number its colours are drawn from.
+    pub fn paint(&self) -> u64 {
+        self.character.paint
+    }
+}
+
+impl From<u64> for AvatarSeed {
+    fn from(seed: u64) -> Self {
+        let character = AvatarCharacter::for_seed(seed);
+        Self {
+            craft: CraftType::for_character(&character),
+            character,
+            walk: seed,
+        }
+    }
+}
+
 /// Transient per-axis locks for the Avatar editor's pinned re-roll
-/// (#1005) - the avatar analogue of
-/// [`crate::seeded::scene::ScenePins`], and the reason the whole
+/// (#1005), and the reason the whole
 /// feature is a seed *hunt*: unlike the room pipeline (which threads one
 /// `SceneCharacter` through every deriver), the avatar derivers each
 /// re-derive from the raw seed deep inside the family builders, so

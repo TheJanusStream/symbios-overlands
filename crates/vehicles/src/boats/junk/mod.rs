@@ -23,9 +23,8 @@ mod stowage;
 
 use crate::parts::PartCtx;
 use crate::pds::generator::Generator;
-use crate::seeded::avatar::character::AvatarCharacter;
 use crate::seeded::scene::ThemeArchetype;
-use crate::seeded::{BoatBlueprint, OrnatenessTier, ParticleAura, WearTier};
+use crate::seeded::{AvatarSeed, BoatBlueprint, OrnatenessTier, ParticleAura, WearTier};
 
 use super::super::craftwork::{Coat, Work, load, stock, thrift};
 use super::profile::{FinlessForm, HullProfile, SheerLaw};
@@ -67,7 +66,7 @@ const FORM: FinlessForm = FinlessForm {
 pub(super) struct Junk;
 
 impl BoatCraft for Junk {
-    fn profile(&self, bp: &BoatBlueprint, _seed: u64) -> HullProfile {
+    fn profile(&self, bp: &BoatBlueprint, _seed: AvatarSeed) -> HullProfile {
         profile_of(bp)
     }
 
@@ -101,7 +100,7 @@ impl BoatCraft for Junk {
         }
     }
 
-    fn fx_mount(&self, aura: ParticleAura, hull: &HullProfile, _seed: u64) -> [f32; 3] {
+    fn fx_mount(&self, aura: ParticleAura, hull: &HullProfile, _seed: AvatarSeed) -> [f32; 3] {
         match aura {
             // Every junk seed's: the after end of the wetted length, just
             // under the surface - the sloop's rule, which on a junk is under
@@ -118,7 +117,7 @@ impl BoatCraft for Junk {
         Propulsion::Battened
     }
 
-    fn overall_beam(&self, hull: &HullProfile, _seed: u64) -> f32 {
+    fn overall_beam(&self, hull: &HullProfile, _seed: AvatarSeed) -> f32 {
         // Nothing she draws stands outboard of her sheer: the sails, yards
         // and battens lie in the centreline plane, sheeted amidships, and the
         // eyes lie on her bow.
@@ -173,9 +172,9 @@ pub(super) struct JunkKind {
 }
 
 impl JunkKind {
-    pub(super) fn for_seed(seed: u64) -> Self {
+    pub(super) fn for_seed(seed: AvatarSeed) -> Self {
         Self {
-            shore: Shore::of(AvatarCharacter::for_seed(seed).style),
+            shore: Shore::of(seed.character.style),
             errand: Errand::for_seed(seed),
         }
     }

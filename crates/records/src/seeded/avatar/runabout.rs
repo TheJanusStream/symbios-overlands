@@ -11,7 +11,7 @@
 //! stream to keep apart from the others. The owner agreed this table on the
 //! phase-1 renders of #1372 (session 801).
 
-use super::character::AvatarCharacter;
+use super::character::AvatarSeed;
 use super::mood::{NEON, holds};
 use crate::seeded::scene::ThemeArchetype;
 
@@ -56,8 +56,8 @@ impl RunaboutVariant {
     }
 
     /// The variant for a seed.
-    pub fn for_seed(seed: u64) -> Self {
-        Self::for_style(AvatarCharacter::for_seed(seed).style)
+    pub fn for_seed(seed: impl Into<AvatarSeed>) -> Self {
+        Self::for_style(seed.into().character.style)
     }
 }
 

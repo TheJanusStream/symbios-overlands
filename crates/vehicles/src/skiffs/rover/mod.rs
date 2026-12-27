@@ -90,7 +90,7 @@ use crate::livery::{RoverColours, rover_colours};
 use crate::parts::PartCtx;
 use crate::pds::generator::Generator;
 use crate::seeded::{
-    AvatarCharacter, OrnatenessTier, ParticleAura, RoverVariant, SkiffBlueprint, WearTier,
+    AvatarSeed, OrnatenessTier, ParticleAura, RoverVariant, SkiffBlueprint, WearTier,
 };
 
 use super::super::Propulsion;
@@ -342,7 +342,7 @@ pub(super) fn aura_mount(aura: ParticleAura, plan: &RoverPlan) -> [f32; 3] {
 pub(super) struct Rover;
 
 impl SkiffCraft for Rover {
-    fn plan(&self, bp: &SkiffBlueprint, seed: u64) -> BodyPlan {
+    fn plan(&self, bp: &SkiffBlueprint, seed: AvatarSeed) -> BodyPlan {
         plan_of(bp, RoverVariant::for_seed(seed)).plan
     }
 
@@ -402,12 +402,12 @@ impl SkiffCraft for Rover {
         }
     }
 
-    fn overall_width(&self, plan: &BodyPlan, seed: u64) -> f32 {
+    fn overall_width(&self, plan: &BodyPlan, seed: AvatarSeed) -> f32 {
         let plan = with_variant(*plan, RoverVariant::for_seed(seed));
         plan.overall_width()
     }
 
-    fn fx_mount(&self, aura: ParticleAura, plan: &BodyPlan, seed: u64) -> [f32; 3] {
+    fn fx_mount(&self, aura: ParticleAura, plan: &BodyPlan, seed: AvatarSeed) -> [f32; 3] {
         // The seed's own flourish hovers over the deck, clear of the mast
         // and the dish and over whatever the variant stands on it. An
         // exhaust or a steam wisp never reaches this on a live seed - her
@@ -430,8 +430,8 @@ pub(super) struct RoverKit {
 }
 
 impl RoverKit {
-    pub(super) fn for_seed(seed: u64) -> Self {
-        let style = AvatarCharacter::for_seed(seed).style;
+    pub(super) fn for_seed(seed: AvatarSeed) -> Self {
+        let style = seed.character.style;
         Self {
             errand: RoverErrand::for_style(style, seed),
         }

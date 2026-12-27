@@ -343,7 +343,7 @@ pub(crate) fn world_row_controls(
                 egui::Button::new("Load into my world").small(),
             )
             .on_hover_text(
-                "Replace everything in your world with this one, as a re-roll does - you are \
+                "Replace everything in your world with this one, as a new world does - you are \
                  asked first, it can be undone, and it stays unsaved until you Save in the \
                  World Editor",
             )
@@ -415,7 +415,7 @@ pub(crate) fn world_pane_facts(item: &WorldItem, gift_blocked: Option<&str>) -> 
         crate::pds::record_size::human_bytes(usize::try_from(head.bytes).unwrap_or(usize::MAX))
     ));
     facts.push(String::from(
-        "Load into my world replaces everything in your world with it, as a re-roll does. It \
+        "Load into my world replaces everything in your world with it, as a new world does. It \
          can be undone, and stays unsaved until you Save in the World Editor.",
     ));
     facts.push(match gift_blocked {
@@ -1174,7 +1174,11 @@ mod tests {
             "{facts:?}"
         );
         assert!(facts[3].ends_with(" saved."), "{facts:?}");
-        assert!(facts.iter().any(|fact| fact.contains("re-roll")));
+        assert!(
+            facts
+                .iter()
+                .any(|fact| fact.contains("as a new world does"))
+        );
 
         let mut berlin = world.clone();
         berlin.identity = None;

@@ -38,10 +38,12 @@ pub mod body;
 pub mod gait;
 pub mod kind;
 pub mod locomotion;
+pub mod rolled;
 #[cfg(any(test, feature = "test-kit"))]
 pub(crate) mod small_vehicle;
 pub mod wardrobe;
 mod wear_fit;
+pub mod words;
 
 pub use body::{
     AvatarBody, GeneratorBody, MAX_AVATAR_ATTACHMENTS, ResolvedAttachment, ResolvedRig, RiggedBody,

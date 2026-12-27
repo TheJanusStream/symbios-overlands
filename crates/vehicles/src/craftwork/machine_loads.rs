@@ -7,6 +7,7 @@
 //! metres long, and keeps to a few coats that it shares with the others of
 //! its errand.
 
+use crate::seeded::AvatarSeed;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use bevy::math::{Quat, Vec3};
@@ -48,10 +49,10 @@ pub(crate) fn errand_of<E: Copy>(
     at_home: impl Fn(E, Mood) -> bool,
     salt: u64,
     style: ThemeArchetype,
-    seed: u64,
+    seed: AvatarSeed,
 ) -> E {
     let mood = Mood::of(style);
-    let mut rng = ChaCha8Rng::seed_from_u64(seed ^ salt);
+    let mut rng = ChaCha8Rng::seed_from_u64(seed.shape() ^ salt);
     let weight = |e: E| if at_home(e, mood) { 7 } else { 2 };
     pick_weighted(all, weight, &mut rng).unwrap_or(all[0])
 }

@@ -7,9 +7,9 @@
 //! scatters and the settlement draw exactly as they did. Its first draw
 //! picks the kind - [`BERLIN_SHARE`] of seeds draw Berlin - and its third
 //! the square ([`Coverage::seeded_square`]: a kilometre, a Kiez (#1637), at
-//! any whole-metre position where it fits wholly inside Berlin, each as
-//! likely as any other, whatever is built there). The second draw picked the
-//! side until #1637 fixed it; it is still drawn, so the position keeps its
+//! any whole-metre position where it fits wholly inside Berlin and
+//! houses stand in its middle (#2124), each as likely as any other). The
+//! second draw picked the side until #1637 fixed it; it is still drawn, so the position keeps its
 //! own draw. The square is drawn whatever the kind, so a seed's square stays
 //! where it is if the share ever changes.
 //!
@@ -123,10 +123,12 @@ mod tests {
         };
         use SourceKind::{Berlin, Procedural};
         // Moved once, by the owner's decision: #1637 made every seeded
-        // square a kilometre. The kinds are as they were.
+        // square a kilometre. The kinds are as they were. And once more
+        // where a square had no houses in its middle (#2124): here seed 1's,
+        // which lay among the woods by the Mueggelsee.
         let pinned = vec![
             (Procedural, square(390_768, 5_818_530)),
-            (Procedural, square(410_297, 5_811_541)),
+            (Procedural, square(391_426, 5_824_375)),
             (Procedural, square(403_981, 5_820_616)),
             (Berlin, square(384_753, 5_816_516)),
             (Procedural, square(392_961, 5_821_740)),

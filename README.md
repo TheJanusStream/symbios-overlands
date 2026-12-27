@@ -21,8 +21,8 @@ land, its houses and its beasts are all recipes.
 
 - **Yours.** The moment you sign in, you have a world, and it is unlike anyone
   else's: its own landscape, weather, settlement and soundtrack, grown from
-  your identity. Then you change it with ordinary tools: re-roll the land and
-  padlock what you like, drag buildings and trees in from a catalogue of
+  your identity. Then you change it with ordinary tools: roll new worlds and
+  lock what you like about them, drag buildings and trees in from a catalogue of
   hundreds, click a thing to move, turn, resize or copy it, undo what you
   regret, and sculpt an avatar that is yours across apps. All of it lives in your own
   account, on whichever server hosts that account, not on a game server this
@@ -47,11 +47,11 @@ giant honey fungus, a grove of ghost fungus, a glade of coral fungi grown
 from L-systems, a wood drowned in a lake, spires that glow above the trees.
 [Walk into the Understory](https://thejanusstream.github.io/symbios-overlands?did=did%3Aplc%3Aghkcajvgtvvfxavllty3pr57).*
 
-![The World Editor open over a sandy world with a domed pavilion on a pier: seed 114 typed into the seed field, the rolled axes reading Archipelago, Arid and Coastal Resort, and the pointer on the locked Theme padlock](docs/media/editor-dials.png)
+![The window for new worlds: six small models of worlds with their names, the picked one larger at the right with what is in it, and at the left the lines it is made of, each with a drop-down, a die and a lock](docs/media/editor-new-world.png)
 
-*Every world starts from a roll, and the roll is yours to steer. The World
-Editor shows what each axis landed on: type a seed, or padlock the theme you
-like and re-roll until the rest suits you.*
+*Every world starts from a roll, and the roll is yours to steer. Look at six
+at a time, change any line of one, lock what you like and roll the rest, and
+walk through it before you decide.*
 
 ![A thatched lean-to with its transform gizmo and the World Editor's Placements list: the pointer drags a gizmo arrow and the whole lean-to slides across the clearing, then clicks Undo and the lean-to is back](docs/media/editor-move.gif)
 
@@ -158,9 +158,9 @@ brand-new user already has a unique homeworld before they touch the editor:
 a land of its own - a valley, terraces over the sea, table mountains, a crater
 lake, a gorge, islands - with a town, a harbour, a castle or a camp built on it
 in one of 24 styles, its own colours, weather and light, even its
-own soundtrack. Nothing about that roll is final: the editor shows
-you what each axis landed on, and you can re-roll the lot, or padlock the axes
-you like and let it hunt for a seed that keeps them.
+own soundtrack. Nothing about that roll is final: the window for new
+worlds shows six others at a time as small models, and you can roll the lot, or
+lock the lines you like and roll the rest.
 
 **Worlds are recipes, not assets.** A room is a small set of records on your
 own PDS carrying a tree of generators - terrain, water, portals, road networks,

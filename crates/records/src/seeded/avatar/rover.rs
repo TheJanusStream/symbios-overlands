@@ -15,7 +15,7 @@
 //! themes was rendered beside it and rejected: it is the same rover in a
 //! different paint, and an alien theme's scheme alone does not say alien.
 
-use super::character::AvatarCharacter;
+use super::character::AvatarSeed;
 use crate::seeded::scene::ThemeArchetype;
 
 /// Which rover a seed draws.
@@ -62,8 +62,8 @@ impl RoverVariant {
     }
 
     /// The variant for a seed.
-    pub fn for_seed(seed: u64) -> Self {
-        Self::for_style(AvatarCharacter::for_seed(seed).style)
+    pub fn for_seed(seed: impl Into<AvatarSeed>) -> Self {
+        Self::for_style(seed.into().character.style)
     }
 }
 

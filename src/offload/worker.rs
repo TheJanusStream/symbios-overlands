@@ -81,7 +81,9 @@ thread_local! {
 /// Latency-sensitive job kinds jump the bulk queue: an ambient / voice bake
 /// is the difference between a silent and a sounding world, and a heightmap
 /// gates terrain (and everything seated on it) after a region re-seed.
-/// Texture bakes only delay their own pop-in.
+/// Texture bakes only delay their own pop-in. So does the laying of a land's
+/// shapes (#2119): it is the second half of that ground, and what a new world
+/// that somebody looks at waits for.
 ///
 /// An avatar build joins them (#1061), and it is the most visible of the
 /// four: until it lands the wearer is a bare chassis - a person shaped like
@@ -93,7 +95,10 @@ thread_local! {
 fn is_urgent(job: &GenJob) -> bool {
     matches!(
         job,
-        GenJob::AudioBake(_) | GenJob::Heightmap(_) | GenJob::AvatarBuild { .. }
+        GenJob::AudioBake(_)
+            | GenJob::Heightmap(_)
+            | GenJob::ShapeLand { .. }
+            | GenJob::AvatarBuild { .. }
     )
 }
 

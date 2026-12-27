@@ -38,7 +38,7 @@
 //! instrumenting every widget: the editors flush widget bursts into a
 //! single debounced `set_changed()` (one tick per edit burst - a slider
 //! scrub coalesces for free), and the discrete writers (gizmo drag
-//! commit, scene context menu, viewport drag-drop, seed re-roll,
+//! commit, scene context menu, viewport drag-drop, new world,
 //! Load/Reset, raw-JSON parse) each produce exactly one tick. The
 //! capture systems observe those ticks in `PostUpdate` and push one
 //! entry per tick.

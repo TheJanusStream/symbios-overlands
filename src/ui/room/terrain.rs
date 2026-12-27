@@ -38,7 +38,7 @@ pub(super) fn draw_terrain_forge(
              ground drawn while Berlin's cannot be fetched, and each section says what else its \
              fields do here. For other ground, use the Environment tab's Region source."
         } else {
-            "These shape the landform in detail. For a different landscape entirely, use this window's Random seed row."
+            "These shape the landform in detail. For a different landscape entirely, use \"New world...\" at the top of this window."
         },
     );
     ui.add_space(4.0);
@@ -313,9 +313,9 @@ mod tests {
     /// to edit the terrain. They open the World Editor, find no terrain
     /// tab, eventually find terrain nested inside "Region Assets", and are
     /// shown Persistence, Lacunarity and Base frequency with no idea which
-    /// one makes hills - and nothing on the surface pointed at the seed
-    /// re-roll, which is the friendlier control for wanting a different
-    /// landform rather than a tuned one.
+    /// one makes hills - and nothing on the surface pointed at the
+    /// window for new worlds, which is the friendlier control for wanting a
+    /// different landform rather than a tuned one.
     ///
     /// Source-scanning, because "does every knob explain itself" is a
     /// question about the code: a new algorithm arm added without hover
@@ -333,7 +333,7 @@ mod tests {
 
         // Every parameter widget is followed by its own explanation. The
         // seed field is exempt: it is an identifier, not a dial, and the
-        // lead-in below already says what re-rolling it does.
+        // lead-in below already says where another land is had.
         let knobs = body.matches("fp_slider(").count() + body.matches("drag_u32(").count();
         let explained = body.matches(".on_hover_text(").count();
         assert_eq!(
@@ -349,8 +349,8 @@ mod tests {
         // And the way out for somebody who wants a different landscape
         // rather than a tuned one is named, not left to be discovered.
         assert!(
-            body.contains("Random seed row"),
-            "nothing points at the re-roll"
+            body.contains("New world..."),
+            "nothing points at the window for new worlds"
         );
     }
 }

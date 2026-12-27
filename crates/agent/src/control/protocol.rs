@@ -237,6 +237,21 @@ pub enum Request {
     /// item `name`, as its Load into my world does, or the catalogue's
     /// world entry by that slug.
     Load { name: String },
+    /// Six new worlds in words (#2119), as the window for them rolls them,
+    /// out from the recipe `like` or the world there is.
+    WorldRoll {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        like: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        keep: Vec<String>,
+    },
+    /// Make `recipe`'s world the agent's own (#2119), as that window's Use
+    /// this world does.
+    WorldUse {
+        recipe: String,
+        #[serde(default)]
+        leave_mine: bool,
+    },
     /// Offer `item` - an inventory item by its name, or a catalogue entry by
     /// its slug - to the player `to_did`, who is in the agent's world.
     GiftGive { to_did: String, item: String },
@@ -638,6 +653,14 @@ pub enum EditRequest {
     Load {
         name: String,
     },
+    WorldRoll {
+        like: Option<String>,
+        keep: Vec<String>,
+    },
+    WorldUse {
+        recipe: String,
+        leave_mine: bool,
+    },
 }
 
 impl EditRequest {
@@ -653,6 +676,7 @@ impl EditRequest {
                 | Self::Get { .. }
                 | Self::Save(_)
                 | Self::Inventory
+                | Self::WorldRoll { .. }
         )
     }
 }
@@ -811,6 +835,10 @@ impl Request {
             Self::StashAvatar { name } => edit(EditRequest::StashAvatar { name }),
             Self::StashWorld { name } => edit(EditRequest::StashWorld { name }),
             Self::Load { name } => edit(EditRequest::Load { name }),
+            Self::WorldRoll { like, keep } => edit(EditRequest::WorldRoll { like, keep }),
+            Self::WorldUse { recipe, leave_mine } => {
+                edit(EditRequest::WorldUse { recipe, leave_mine })
+            }
             Self::GiftGive { to_did, item } => {
                 Route::World(WorldRequest::Gift(GiftRequest::Give { to_did, item }))
             }

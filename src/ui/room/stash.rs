@@ -5,7 +5,7 @@
 //!
 //! The way back is the Inventory row's Load into my world
 //! (`ui::inventory::world`), which replaces the world through
-//! [`super::replace_world`] - the path a re-roll takes.
+//! [`super::replace_world`] - the path a new world takes.
 //!
 //! The Catalogue's worlds (#1841) come in through the same two doors: its
 //! Copy to inventory stashes a built entry through

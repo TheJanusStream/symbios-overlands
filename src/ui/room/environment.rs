@@ -1183,7 +1183,7 @@ fn draw_region_source(
     )
     .on_hover_text(
         "Seeded once, from Berlin's data for this square, and saved with the world. \
-             Drawing another square, or re-rolling the world, seeds them anew.",
+             Drawing another square, or making a new world, seeds them anew.",
     );
 
     ui.label(

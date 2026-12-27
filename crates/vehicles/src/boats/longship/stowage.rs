@@ -2,6 +2,7 @@
 //! her mast, which the chase camera looks straight into, and forward of it,
 //! where they are seen from the bows.
 
+use crate::seeded::AvatarSeed;
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use bevy::math::{Quat, Vec3};
@@ -51,8 +52,8 @@ impl Voyage {
 
     /// The voyage of a seed, for a ship of `folk`: its own salted stream, so
     /// that no older draw moves with it.
-    pub(super) fn for_folk(folk: Folk, seed: u64) -> Self {
-        let mut rng = ChaCha8Rng::seed_from_u64(seed ^ VOYAGE_SALT);
+    pub(super) fn for_folk(folk: Folk, seed: AvatarSeed) -> Self {
+        let mut rng = ChaCha8Rng::seed_from_u64(seed.shape() ^ VOYAGE_SALT);
         let weight = |v: Self| if v.at_home(folk) { 10 } else { 4 };
         pick_weighted(&Self::ALL, weight, &mut rng).unwrap_or(Self::Homeward)
     }

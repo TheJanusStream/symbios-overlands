@@ -100,7 +100,7 @@ fn every_dress() -> Vec<Drawn> {
             if i > 0 && t != AirshipType::Floater {
                 continue;
             }
-            ctx.seed = 7 * i;
+            ctx.seed = (7 * i).into();
             let plan = craft(t).plan(&AirshipBlueprint::NOMINAL);
             for kit in SkyKit::every() {
                 out.push(Drawn {
@@ -163,7 +163,7 @@ fn every_airship_seed_draws_her_own_type() {
             Some(crate::seeded::CraftType::Airship(t)),
             "seed {s}: the craft axis disagrees with the type pick"
         );
-        let (_, plan, _) = drawn_for(s, None).expect("an airship seed draws a ship");
+        let (_, plan, _) = drawn_for(s.into(), None).expect("an airship seed draws a ship");
         assert!(plan.length() > 0.5, "seed {s}: degenerate hull");
         total += 1;
     }
@@ -255,8 +255,8 @@ fn an_airship_survives_sanitize_unchanged_at_her_blueprint_extremes() {
 fn a_seeded_airship_builds_deterministically() {
     for s in airship_seeds(300) {
         assert_eq!(
-            build(s, None),
-            build(s, None),
+            build(s.into(), None),
+            build(s.into(), None),
             "seed {s} is not deterministic"
         );
     }
@@ -539,7 +539,7 @@ fn every_lit_part_she_draws_shows() {
             let plan = craft(t).plan(&bp);
             let shares = sight::lit_shares(&pulse_hoisted(&craft(t).build(
                 &ctx,
-                &SkyKit::for_seed(seed),
+                &SkyKit::for_seed(seed.into()),
                 &plan,
             )));
             let what = format!("a {} m {}, fineness {}", bp.length, t.label(), bp.fineness);
@@ -973,7 +973,7 @@ fn every_type_has_her_box_set_by_the_parts_that_should_set_it() {
 #[ignore]
 fn probe_her_box() {
     for s in airship_seeds(3000) {
-        let (_, half, hull) = feel_and_box(s);
+        let (_, half, hull) = feel_and_box(s.into());
         println!("BOX {s} {half:?} {hull:?}");
     }
 }

@@ -44,7 +44,7 @@ pub(crate) use profile::HullProfile;
 
 use crate::parts::PartCtx;
 use crate::pds::generator::Generator;
-use crate::seeded::{BoatBlueprint, BoatType, ParticleAura};
+use crate::seeded::{AvatarSeed, BoatBlueprint, BoatType, ParticleAura};
 
 /// The boat family's colours, which live in the fleet's one livery home
 /// (#1365) rather than beside its geometry - the sloop and every type after
@@ -166,7 +166,7 @@ pub(super) trait BoatCraft {
     /// section depth over dimensions everyone shares. The seed is here
     /// because a type may carry more than one plan form (the sloop's four,
     /// #1366), and which one a boat is built on is a property of the seed.
-    fn profile(&self, bp: &BoatBlueprint, seed: u64) -> HullProfile;
+    fn profile(&self, bp: &BoatBlueprint, seed: AvatarSeed) -> HullProfile;
 
     /// Draw her, at the origin, bow `+Z`, in true metres. The caller owns the
     /// root pose.
@@ -185,7 +185,7 @@ pub(super) trait BoatCraft {
     /// is here for the same reason it is on [`overall_beam`](Self::overall_beam):
     /// a mount may sit on a part the seed's tiers move - a battered scow's
     /// stovepipe leans, and her steam leaves it where it leans (#1373).
-    fn fx_mount(&self, aura: ParticleAura, hull: &HullProfile, seed: u64) -> [f32; 3];
+    fn fx_mount(&self, aura: ParticleAura, hull: &HullProfile, seed: AvatarSeed) -> [f32; 3];
 
     /// How she is driven, and so what she sounds like (#1383). Required, with
     /// no default: a type that lands without saying whether she has an engine
@@ -196,7 +196,7 @@ pub(super) trait BoatCraft {
     /// [`propulsion`](Self::propulsion): a catamaran is half as wide again as
     /// her blueprint's beam (#1372), and a collider that defaulted to the
     /// blueprint would be narrower than the boat drawn round it.
-    fn overall_beam(&self, hull: &HullProfile, seed: u64) -> f32;
+    fn overall_beam(&self, hull: &HullProfile, seed: AvatarSeed) -> f32;
 }
 
 /// The builder for a craft type.
@@ -231,13 +231,13 @@ fn craft(t: BoatType) -> &'static dyn BoatCraft {
 }
 
 /// The builder a seed draws with - its own type's, always.
-fn craft_for(seed: u64) -> &'static dyn BoatCraft {
+fn craft_for(seed: AvatarSeed) -> &'static dyn BoatCraft {
     craft(BoatType::for_seed(seed))
 }
 
 /// The idle of the type a seed actually draws with (#1381) - what
 /// `super::seeded_gait` folds into the seeded gait section.
-pub(super) fn idle_for(seed: u64) -> BoatIdle {
+pub(super) fn idle_for(seed: AvatarSeed) -> BoatIdle {
     craft_for(seed).idle()
 }
 
@@ -266,14 +266,14 @@ pub(super) fn every_feel() -> Vec<(&'static str, BoatFeel)> {
 }
 
 /// The seeded hull for `seed`, or `None` for a seed that is not a boat.
-fn hull_for(seed: u64) -> Option<(&'static dyn BoatCraft, HullProfile)> {
+fn hull_for(seed: AvatarSeed) -> Option<(&'static dyn BoatCraft, HullProfile)> {
     let bp = crate::seeded::VehicleBlueprint::from_seed(seed).and_then(|b| b.boat().copied())?;
     let craft = craft_for(seed);
     Some((craft, craft.profile(&bp, seed)))
 }
 
 /// Assemble the seeded boat for `seed`, posed for travel.
-pub(super) fn build(seed: u64, livery: Option<usize>) -> Generator {
+pub(super) fn build(seed: AvatarSeed, livery: Option<usize>) -> Generator {
     let mut ctx = PartCtx::for_seed(seed);
     ctx.livery = livery;
     let (craft, hull) = hull_for(seed).expect("a boat seed carries a boat blueprint");
@@ -287,7 +287,7 @@ pub(super) fn build(seed: u64, livery: Option<usize>) -> Generator {
 
 /// How the seeded boat for `seed` drives, how deep she floats, and how wide
 /// she is drawn (m) - `None` for the blueprint's own beam.
-pub(super) fn feel_and_draft(seed: u64) -> (BoatFeel, f32, Option<f32>) {
+pub(super) fn feel_and_draft(seed: AvatarSeed) -> (BoatFeel, f32, Option<f32>) {
     match hull_for(seed) {
         Some((craft, hull)) => (
             craft.feel(),
@@ -309,14 +309,14 @@ pub(super) fn feel_and_draft(seed: u64) -> (BoatFeel, f32, Option<f32>) {
 /// pick wrong while the fan-out ran, and keying it to the FAMILY would get
 /// every type but the sloop wrong now. Total over every seed, as
 /// [`craft_for`] is.
-pub(super) fn propulsion(seed: u64) -> Propulsion {
+pub(super) fn propulsion(seed: AvatarSeed) -> Propulsion {
     craft_for(seed).propulsion()
 }
 
 /// Where a seeded boat's particle aura issues from (root-local, before the
 /// travel pose) - read off her own hull rather than from a constant, so a
 /// wake leaves the transom of the boat that is actually drawn.
-pub(super) fn fx_mount(seed: u64, aura: ParticleAura) -> Option<[f32; 3]> {
+pub(super) fn fx_mount(seed: AvatarSeed, aura: ParticleAura) -> Option<[f32; 3]> {
     let (craft, hull) = hull_for(seed)?;
     Some(craft.fx_mount(aura, &hull, seed))
 }
@@ -351,7 +351,7 @@ mod tests {
                 picked.push(t);
             }
             total += 1;
-            let (_, hull) = hull_for(s).expect("a boat seed has a hull");
+            let (_, hull) = hull_for(s.into()).expect("a boat seed has a hull");
             assert!(hull.loa > 0.5, "seed {s}: degenerate hull");
         }
         assert!(total > 50, "too few boats sampled: {total}");
@@ -529,7 +529,7 @@ mod tests {
             let ctx = PartCtx::for_seed(s);
             let hull = sloop_hull_for(s);
             let rig = SloopRig::for_seed(s);
-            let kit = sloop::SloopKit::for_seed(s);
+            let kit = sloop::SloopKit::for_seed(s.into());
             let is_pirate = AvatarCharacter::for_seed(s).style == ThemeArchetype::Pirate;
             assert_eq!(kit.pirate, is_pirate, "seed {s}: the kit ignored her theme");
             let without = sloop::SloopKit {
@@ -614,12 +614,14 @@ mod tests {
         use crate::seeded::{BoatType, SloopRig};
         let mut n = 0;
         for s in (0u64..1200).filter(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Boat) {
-            if BoatType::for_seed(s) != BoatType::Sloop || !sloop::SloopKit::for_seed(s).pirate {
+            if BoatType::for_seed(s) != BoatType::Sloop
+                || !sloop::SloopKit::for_seed(s.into()).pirate
+            {
                 continue;
             }
             let ctx = PartCtx::for_seed(s);
             let hull = sloop_hull_for(s);
-            let kit = sloop::SloopKit::for_seed(s);
+            let kit = sloop::SloopKit::for_seed(s.into());
             let rig = SloopRig::for_seed(s);
             let once = sloop::build_rigged(&ctx, &hull, rig, kit);
             let twice = sloop::build_rigged(&ctx, &hull, rig, kit);
@@ -699,7 +701,7 @@ mod tests {
                      ground and draws to {drawn} m, past the {AIR_DRAFT_CAP} m cap",
                     rig.label()
                 );
-                let beam = sloop::Sloop.overall_beam(&hull, s);
+                let beam = sloop::Sloop.overall_beam(&hull, s.into());
                 let wide = touch::widest(&bare)
                     .max(touch::widest(&sloop::build_rigged(&ctx, &hull, rig, kit)));
                 assert!(
@@ -1466,7 +1468,7 @@ mod tests {
                 air <= AIR_DRAFT_CAP,
                 "{what}: drawn to {air} m over the ground"
             );
-            let beam = scow::Scow.overall_beam(&hull, 0);
+            let beam = scow::Scow.overall_beam(&hull, 0u64.into());
             assert!(
                 beam < GATEWAY_MOUTH,
                 "{what}: {beam} m wide, past the {GATEWAY_MOUTH} m gateway mouth"
@@ -1498,7 +1500,7 @@ mod tests {
                 air <= AIR_DRAFT_CAP,
                 "{what}: drawn to {air} m over the ground"
             );
-            let beam = tug::Tug.overall_beam(&hull, 0);
+            let beam = tug::Tug.overall_beam(&hull, 0u64.into());
             assert!(
                 beam < GATEWAY_MOUTH,
                 "{what}: {beam} m wide, past the {GATEWAY_MOUTH} m gateway mouth"
@@ -1536,7 +1538,7 @@ mod tests {
                 air <= AIR_DRAFT_CAP,
                 "{what}: drawn to {air} m over the ground"
             );
-            let beam = junk::Junk.overall_beam(&hull, 0);
+            let beam = junk::Junk.overall_beam(&hull, 0u64.into());
             assert!(
                 beam < GATEWAY_MOUTH,
                 "{what}: {beam} m wide, past the {GATEWAY_MOUTH} m gateway mouth"
@@ -1696,12 +1698,12 @@ mod tests {
             if BoatType::for_seed(s) != BoatType::Longship {
                 continue;
             }
-            assert_eq!(propulsion(s), Propulsion::Sail, "seed {s}");
+            assert_eq!(propulsion(s.into()), Propulsion::Sail, "seed {s}");
             let v = LongshipVariant::for_seed(s);
             if !seen.contains(&v) {
                 seen.push(v);
             }
-            let (craft, hull) = hull_for(s).expect("a longship seed has a hull");
+            let (craft, hull) = hull_for(s.into()).expect("a longship seed has a hull");
             let aura = crate::seeded::AvatarFx::for_seed(s).aura;
             let (record, _) = super::super::build_for_seed(s);
             let emitter = record
@@ -1713,7 +1715,7 @@ mod tests {
                 .expect("a longship trails an aura");
             assert_eq!(
                 emitter.transform.translation.0,
-                craft.fx_mount(aura, &hull, s),
+                craft.fx_mount(aura, &hull, s.into()),
                 "seed {s}: her aura does not leave her own mount"
             );
             let air =
@@ -1757,11 +1759,11 @@ mod tests {
         for s in (0u64..3000).filter(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Boat) {
             let tug = BoatType::for_seed(s) == BoatType::SteamTug;
             assert_eq!(
-                propulsion(s) == Propulsion::Steam,
+                propulsion(s.into()) == Propulsion::Steam,
                 tug,
                 "seed {s}: {:?} drives {:?}",
                 BoatType::for_seed(s),
-                propulsion(s)
+                propulsion(s.into())
             );
             if !tug {
                 continue;
@@ -1770,7 +1772,7 @@ mod tests {
             if !seen.contains(&v) {
                 seen.push(v);
             }
-            let (_, hull) = hull_for(s).expect("a tug seed has a hull");
+            let (_, hull) = hull_for(s.into()).expect("a tug seed has a hull");
             let (record, _) = super::super::build_for_seed(s);
             let emitter = record
                 .visuals()
@@ -1811,16 +1813,16 @@ mod tests {
         for s in (0u64..3000).filter(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Boat) {
             let junk = BoatType::for_seed(s) == BoatType::Junk;
             assert_eq!(
-                propulsion(s) == Propulsion::Battened,
+                propulsion(s.into()) == Propulsion::Battened,
                 junk,
                 "seed {s}: {:?} drives {:?}",
                 BoatType::for_seed(s),
-                propulsion(s)
+                propulsion(s.into())
             );
             if !junk {
                 continue;
             }
-            let (craft, hull) = hull_for(s).expect("a junk seed has a hull");
+            let (craft, hull) = hull_for(s.into()).expect("a junk seed has a hull");
             let aura = crate::seeded::AvatarFx::for_seed(s).aura;
             assert_eq!(aura, ParticleAura::Wake, "seed {s}: a junk picked {aura:?}");
             let (record, _) = super::super::build_for_seed(s);
@@ -1833,7 +1835,7 @@ mod tests {
                 .expect("a junk trails her wake");
             assert_eq!(
                 emitter.transform.translation.0,
-                craft.fx_mount(ParticleAura::Wake, &hull, s),
+                craft.fx_mount(ParticleAura::Wake, &hull, s.into()),
                 "seed {s}: her wake does not leave her own mount"
             );
             let air =
@@ -1862,11 +1864,11 @@ mod tests {
         for s in (0u64..3000).filter(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Boat) {
             let scow = BoatType::for_seed(s) == BoatType::Scow;
             assert_eq!(
-                propulsion(s) == Propulsion::Poled,
+                propulsion(s.into()) == Propulsion::Poled,
                 scow,
                 "seed {s}: {:?} drives {:?}",
                 BoatType::for_seed(s),
-                propulsion(s)
+                propulsion(s.into())
             );
             if scow {
                 let load = ScowLoad::for_seed(s);
@@ -1890,7 +1892,7 @@ mod tests {
         use crate::seeded::BoatType;
         let mut seen = Vec::new();
         for s in (0u64..3000).filter(|&s| BoatType::for_seed(s) == BoatType::Runabout) {
-            assert_eq!(propulsion(s), Propulsion::Engine, "seed {s}");
+            assert_eq!(propulsion(s.into()), Propulsion::Engine, "seed {s}");
             let v = RunaboutVariant::for_seed(s);
             if !seen.contains(&v) {
                 seen.push(v);
@@ -1939,7 +1941,7 @@ mod tests {
             let saved =
                 serialized_record_bytes(&crate::avatar_for_seed(s)).expect("a record serializes");
             worst_seed = worst_seed.max(saved);
-            overhead = overhead.max(saved.saturating_sub(bytes(&super::build(s, None))));
+            overhead = overhead.max(saved.saturating_sub(bytes(&super::build(s.into(), None))));
         }
         assert!(worst_seed > 0 && overhead > 0, "nothing was measured");
         let mut ctx = PartCtx::for_seed(

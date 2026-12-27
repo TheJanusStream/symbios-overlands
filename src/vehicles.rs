@@ -10,7 +10,8 @@ use crate::pds::avatar::AvatarRecord;
 use crate::pds::avatar::body::AvatarBody;
 use crate::pds::avatar::gait::GaitParams;
 use crate::pds::avatar::locomotion::LocomotionConfig;
-use crate::seeded::fnv1a_64;
+use crate::pds::avatar::words::AvatarWords;
+use crate::seeded::{AvatarRecipe, fnv1a_64};
 
 #[cfg(not(test))]
 static BODIES: std::sync::OnceLock<&'static SeededBodies> = std::sync::OnceLock::new();
@@ -60,6 +61,16 @@ pub fn avatar_for_did(did: &str) -> AvatarRecord {
 /// The record of the avatar `seed` rolls.
 pub fn avatar_for_seed(seed: u64) -> AvatarRecord {
     (bodies().avatar_for_seed)(seed)
+}
+
+/// The record of the avatar `recipe` says.
+pub fn avatar_for_recipe(recipe: &AvatarRecipe) -> AvatarRecord {
+    (bodies().avatar_for_recipe)(recipe)
+}
+
+/// What `avatar`, the one `recipe` says, is called and what is said of it.
+pub fn words_for(recipe: &AvatarRecipe, avatar: &AvatarRecord) -> AvatarWords {
+    (bodies().words_for)(recipe, avatar)
 }
 
 /// The person `seed` rolls, whatever body the seed itself would pick.

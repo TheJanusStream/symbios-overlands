@@ -52,7 +52,7 @@ use crate::livery::{CyclecarColours, cyclecar_colours};
 use crate::parts::PartCtx;
 use crate::pds::generator::Generator;
 use crate::seeded::{
-    AvatarCharacter, OrnatenessTier, ParticleAura, SkiffBlueprint, ThemeArchetype, WearTier,
+    AvatarSeed, OrnatenessTier, ParticleAura, SkiffBlueprint, ThemeArchetype, WearTier,
 };
 
 use super::super::Propulsion;
@@ -230,7 +230,7 @@ fn with_plan(plan: BodyPlan) -> CyclecarPlan {
 pub(super) struct Cyclecar;
 
 impl SkiffCraft for Cyclecar {
-    fn plan(&self, bp: &SkiffBlueprint, _seed: u64) -> BodyPlan {
+    fn plan(&self, bp: &SkiffBlueprint, _seed: AvatarSeed) -> BodyPlan {
         plan_of(bp).plan
     }
 
@@ -272,13 +272,13 @@ impl SkiffCraft for Cyclecar {
         }
     }
 
-    fn overall_width(&self, plan: &BodyPlan, _seed: u64) -> f32 {
+    fn overall_width(&self, plan: &BodyPlan, _seed: AvatarSeed) -> f32 {
         // The front pair's outboard faces, and the rims standing proud of
         // them; the pod is far narrower than her track.
         plan.track + 2.0 * with_plan(*plan).axle(true).w * RIM_REACH
     }
 
-    fn fx_mount(&self, aura: ParticleAura, plan: &BodyPlan, _seed: u64) -> [f32; 3] {
+    fn fx_mount(&self, aura: ParticleAura, plan: &BodyPlan, _seed: AvatarSeed) -> [f32; 3] {
         let plan = with_plan(*plan);
         match aura {
             // She is electric, so `fx::drawn_aura` drops both of these and
@@ -344,8 +344,8 @@ pub(super) struct CyclecarKit {
 }
 
 impl CyclecarKit {
-    fn for_seed(seed: u64) -> Self {
-        let style = AvatarCharacter::for_seed(seed).style;
+    fn for_seed(seed: AvatarSeed) -> Self {
+        let style = seed.character.style;
         Self {
             dress: Dress::of(style),
             errand: errand::Errand::for_style(style, seed),

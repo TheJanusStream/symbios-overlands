@@ -241,6 +241,13 @@ pub enum PlayerMove {
         facing: Vec3,
         deck: Option<f32>,
     },
+    /// Stand where the world is entered (#2119), as
+    /// [`Self::ReturnToSpawn`] does, without a word: a world that was just
+    /// made round them says so itself.
+    Arrive,
+    /// Stand at `at` turned by `turned`, as the body stood there before
+    /// (#2119): the world it stood in is back. Without a word too.
+    StandAgain { at: Vec3, turned: Quat },
 }
 
 /// The pending [`PlayerMove`], if any.
@@ -523,7 +530,7 @@ pub(super) fn apply_player_move(
             super::preset::set_down_height(&live.0.locomotion)
         });
     let (destination, told) = match what {
-        PlayerMove::ReturnToSpawn => {
+        PlayerMove::ReturnToSpawn | PlayerMove::Arrive => {
             // Walked ashore on Berlin's ground, as the spawn is (#1589).
             let landing = room
                 .as_deref()
@@ -533,7 +540,15 @@ pub(super) fn apply_player_move(
             if let Some(landing) = &landing {
                 facing_set.write(FacingSet::at(pose.rot, landing));
             }
-            (pose.pos, RecoveryReason::Requested.toast())
+            let told =
+                (what == PlayerMove::ReturnToSpawn).then_some(RecoveryReason::Requested.toast());
+            (pose.pos, told)
+        }
+        PlayerMove::StandAgain { at, turned } => {
+            let floor = hm_res.floor_at(at) + clearance;
+            rot.0 = turned;
+            facing_set.write(FacingSet(turned, None));
+            (Vec3::new(at.x, at.y.max(floor), at.z), None)
         }
         PlayerMove::GoTo(target) => {
             // Put down ON the ground beside it, whatever height the object
@@ -545,7 +560,7 @@ pub(super) fn apply_player_move(
             at.x = at.x.clamp(-inside, inside);
             at.z = at.z.clamp(-inside, inside);
             at.y = hm_res.floor_at(at) + clearance;
-            (at, "Moved to your selection.")
+            (at, Some("Moved to your selection."))
         }
         PlayerMove::GoToFacing { at, facing, deck } => {
             let pose = set_down(
@@ -555,7 +570,7 @@ pub(super) fn apply_player_move(
             rot.0 = pose.rot;
             // The eyes turn with the body, as at a landing (#1750).
             facing_set.write(FacingSet(pose.rot, None));
-            (pose.pos, "At the start: go through it to begin.")
+            (pose.pos, Some("At the start: go through it to begin."))
         }
     };
     pos.0 = destination;
@@ -565,7 +580,9 @@ pub(super) fn apply_player_move(
     super::helicopter::set_down(lift);
     super::airplane::set_down(throttle);
     super::flight::set_down(flight);
-    toasts.info(told, now);
+    if let Some(told) = told {
+        toasts.info(told, now);
+    }
     session_log.info(
         now,
         crate::diagnostics::event::EventPayload::RespawnTriggered {

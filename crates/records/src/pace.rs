@@ -12,6 +12,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(target_arch = "wasm32")]
 use bevy::platform::time::Instant;
+use gen_jobs::{GenJob, GenResult};
+
+/// Where a job is done beside the frames: the game's `offload`.
+pub type Beside = fn(GenJob) -> bevy::tasks::Task<GenResult>;
 
 /// Said to a piece of gentle work once somebody waits for it: from then on
 /// it goes on in one go.
@@ -37,6 +41,8 @@ pub struct Pace {
     step_began: Option<Instant>,
     #[cfg(target_arch = "wasm32")]
     hurry: Hurry,
+    #[cfg(target_arch = "wasm32")]
+    beside: Option<Beside>,
 }
 
 impl Pace {
@@ -48,6 +54,8 @@ impl Pace {
             step_began: None,
             #[cfg(target_arch = "wasm32")]
             hurry: Hurry::default(),
+            #[cfg(target_arch = "wasm32")]
+            beside: None,
         }
     }
 
@@ -60,7 +68,37 @@ impl Pace {
             step_began: Some(Instant::now()),
             #[cfg(target_arch = "wasm32")]
             hurry: hurry.clone(),
+            #[cfg(target_arch = "wasm32")]
+            beside: None,
         }
+    }
+
+    /// With what is one long step in itself done by `beside` (#2119): some
+    /// jobs are a tenth of a second on a slow machine, and no pause falls
+    /// into one.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(unused_mut, unused_variables))]
+    pub fn with(mut self, beside: Beside) -> Self {
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.beside = Some(beside);
+        }
+        self
+    }
+
+    /// `job` done, beside the frames where there is such a place and here
+    /// where there is none or it does not answer. The same either way.
+    pub async fn run(&mut self, job: GenJob) -> GenResult {
+        #[cfg(target_arch = "wasm32")]
+        if let Some(beside) = self.beside {
+            let answer = beside(job.clone()).await;
+            // The time it was waited for is none it took of a frame.
+            self.step_began = self.step_began.map(|_| Instant::now());
+            if !matches!(answer, GenResult::Unanswered) {
+                return answer;
+            }
+        }
+        self.rest().await;
+        job.run()
     }
 
     /// Between two steps: let a frame go by if it is time to.

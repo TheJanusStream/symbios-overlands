@@ -29,12 +29,10 @@ mod suited;
 /// A set of per-axis re-roll locks that can hunt for a seed satisfying them
 /// (#1005).
 ///
-/// Both pin sets - [`AvatarPins`] and [`scene::ScenePins`] - are editor UI
-/// state that never reaches a record, and both answer exactly this one
-/// question. Naming it lets the editor-side cache and seed row be written
-/// once against the trait instead of twice against the two types; the
-/// direction matters, so the trait lives here with its implementors rather
-/// than in `ui`.
+/// The one pin set, [`AvatarPins`], is editor UI state that never reaches a
+/// record. Naming the question lets the editor-side cache and seed row be
+/// written against it; the direction matters, so the trait lives here with
+/// its implementor rather than in `ui`.
 pub trait SeedPins: Copy + PartialEq {
     /// The first seed at or after `start` whose seeded derivation satisfies
     /// every pinned axis, or `None` if there is none. With nothing pinned
@@ -59,21 +57,16 @@ impl SeedPins for AvatarPins {
     }
 }
 
-impl SeedPins for scene::ScenePins {
-    fn find_seed(&self, start: u64) -> Option<u64> {
-        scene::ScenePins::find_seed(self, start)
-    }
-}
-
 pub use avatar::{
     AirplaneBlueprint, AirplaneType, AirshipBlueprint, AirshipType, ArmouredVariant, AvatarBody,
-    AvatarCharacter, AvatarFx, AvatarGait, AvatarPalette, AvatarPins, AvatarVoice, BoatBlueprint,
-    BoatType, BodyArchetype, BuggyVariant, ChassisFamily, CraftType, FinishRegister,
-    HelicopterBlueprint, HelicopterType, LongshipVariant, MaterialKit, NOMINAL_AIRFRAME_LEN,
-    NOMINAL_AIRSHIP_LEN, NOMINAL_BODY_LEN, NOMINAL_FUSELAGE_LEN, NOMINAL_HULL_LEN, OrnatenessTier,
-    ParticleAura, RoadsterBody, RoadsterTop, RoadsterWheels, RoverVariant, RunaboutVariant,
-    ScowLoad, SkiffBlueprint, SkiffType, SloopHull, SloopRig, StylizationTier, TugVariant,
-    VehicleBlueprint, VehicleStance, WagonBody, WearTier, craft_axis,
+    AvatarCharacter, AvatarFx, AvatarGait, AvatarHolds, AvatarKind, AvatarLine, AvatarPalette,
+    AvatarPart, AvatarPins, AvatarRecipe, AvatarSeed, AvatarVoice, BoatBlueprint, BoatType,
+    BodyArchetype, BuggyVariant, ChassisFamily, CraftType, FinishRegister, HelicopterBlueprint,
+    HelicopterType, LongshipVariant, MaterialKit, NOMINAL_AIRFRAME_LEN, NOMINAL_AIRSHIP_LEN,
+    NOMINAL_BODY_LEN, NOMINAL_FUSELAGE_LEN, NOMINAL_HULL_LEN, OrnatenessTier, ParticleAura,
+    RoadsterBody, RoadsterTop, RoadsterWheels, RoverVariant, RunaboutVariant, ScowLoad,
+    SkiffBlueprint, SkiffType, SloopHull, SloopRig, StylizationTier, TugVariant, VehicleBlueprint,
+    VehicleStance, WagonBody, WearTier, craft_axis,
 };
 // Re-exported as a module, not item by item: the mood groups are read as a
 // named set (`mood::NEON`), and the boat builders reach them from outside
@@ -81,10 +74,10 @@ pub use avatar::{
 pub use avatar::mood;
 pub use blueprint::{Blueprint, Quarter};
 pub use hash::{fnv1a_64, fnv1a_64_continue};
-pub use recipe::{Aspect, LandKind, PlaceKind, Recipe, Sliders};
+pub use recipe::{Aspect, Hold, Holds, LandKind, PlaceKind, Recipe, Sliders};
 pub use scene::{
     BiomeArchetype, EscalationBand, EscalationTier, LandformArchetype, ProsperityBand,
-    ProsperityTier, SceneCharacter, ScenePins, ThemeArchetype, pick, pick_weighted, range_f32,
+    ProsperityTier, SceneCharacter, ThemeArchetype, pick, pick_weighted, range_f32,
     signed_unit_f32, unit_f32,
 };
 pub use source::{BERLIN_SHARE, RegionSource, SourceKind};

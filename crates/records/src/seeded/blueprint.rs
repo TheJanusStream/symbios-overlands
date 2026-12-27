@@ -7,7 +7,7 @@
 
 use std::fmt::Write;
 
-use geodata::berlin::Coverage;
+use geodata::berlin::{Borough, Coverage};
 use geodata::square::{GeoSquare, snap_size};
 
 use super::recipe::Recipe;
@@ -35,6 +35,27 @@ impl Quarter {
     /// The scene its seed draws, which picks its houses' style.
     pub fn scene(&self) -> SceneCharacter {
         SceneCharacter::even(self.seed)
+    }
+
+    /// The borough its middle lies in.
+    pub fn borough(&self) -> Option<Borough> {
+        let (e, n) = self.square.centre();
+        Coverage::berlin().borough_at(e, n)
+    }
+
+    /// The square `seed` draws, in `borough` where one is asked for: from the
+    /// first of the seed's own row of draws that falls there. The smallest
+    /// borough has some two in a hundred of them.
+    pub fn drawn(seed: u64, borough: Option<Borough>) -> Self {
+        let square = RegionSource::for_seed(seed).square();
+        let first = Self { seed, square };
+        let mut draws = (0..2_000u64).map(|n| Self {
+            seed,
+            square: RegionSource::for_seed(seed.wrapping_add(n)).square(),
+        });
+        borough
+            .and_then(|borough| draws.find(|one| one.borough() == Some(borough)))
+            .unwrap_or(first)
     }
 
     /// This square dressed in `theme`: by the first seed from its own on that
@@ -195,6 +216,19 @@ mod tests {
         ] {
             assert!(Blueprint::read(wrong).is_err(), "{wrong:?}");
         }
+    }
+
+    #[test]
+    fn a_square_is_drawn_in_any_borough() {
+        for borough in Borough::ALL {
+            for seed in [7, u64::MAX] {
+                let quarter = Quarter::drawn(seed, Some(borough));
+                assert_eq!(quarter.borough(), Some(borough));
+                assert_eq!(quarter.seed, seed);
+            }
+        }
+        let any = Quarter::drawn(3, None);
+        assert_eq!(Blueprint::Berlin(any), Blueprint::for_seed(3));
     }
 
     #[test]

@@ -23,7 +23,7 @@
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::SeedableRng;
 
-use super::character::AvatarCharacter;
+use super::character::AvatarSeed;
 use super::craft::{AT_HOME, FLOOR};
 use super::mood::{AGRARIAN, COASTAL, NEON, REGAL, SEPULCHRAL, STEAM, holds};
 use super::vehicle_blueprint::{VehicleBlueprint, VehicleStance};
@@ -101,8 +101,9 @@ impl RoadsterBody {
     }
 
     /// The body for a seed.
-    pub fn for_seed(seed: u64) -> Self {
-        Self::for_stance(stance_of(seed), seed)
+    pub fn for_seed(seed: impl Into<AvatarSeed>) -> Self {
+        let seed = seed.into();
+        Self::for_stance(stance_of(seed), seed.shape())
     }
 
     /// The body for an already-resolved stance.
@@ -174,8 +175,9 @@ impl RoadsterTop {
 
     /// The top for a seed, weighted by the avatar's style and its machine's
     /// stance.
-    pub fn for_seed(seed: u64) -> Self {
-        Self::for_style(AvatarCharacter::for_seed(seed).style, stance_of(seed), seed)
+    pub fn for_seed(seed: impl Into<AvatarSeed>) -> Self {
+        let seed = seed.into();
+        Self::for_style(seed.character.style, stance_of(seed), seed.shape())
     }
 
     /// The top for an already-resolved style and stance.
@@ -244,8 +246,9 @@ impl RoadsterWheels {
     }
 
     /// The wheels for a seed.
-    pub fn for_seed(seed: u64) -> Self {
-        Self::for_style(AvatarCharacter::for_seed(seed).style, stance_of(seed), seed)
+    pub fn for_seed(seed: impl Into<AvatarSeed>) -> Self {
+        let seed = seed.into();
+        Self::for_style(seed.character.style, stance_of(seed), seed.shape())
     }
 
     /// The wheels for an already-resolved style and stance.
@@ -257,12 +260,13 @@ impl RoadsterWheels {
 
 /// The stance of a seed's land-skiff, or `None` for a seed that is not a
 /// skiff.
-fn stance_of(seed: u64) -> Option<VehicleStance> {
+fn stance_of(seed: AvatarSeed) -> Option<VehicleStance> {
     VehicleBlueprint::from_seed(seed).and_then(|b| b.skiff().map(|s| s.stance))
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::character::AvatarCharacter;
     use super::*;
 
     const STANCES: [Option<VehicleStance>; 4] = [
@@ -360,7 +364,9 @@ mod tests {
     fn the_sampler_reaches_every_variant() {
         let (mut bodies, mut tops, mut wheels) = (Vec::new(), Vec::new(), Vec::new());
         for s in 0u64..4000 {
-            let Some(stance) = stance_of(s) else { continue };
+            let Some(stance) = stance_of(s.into()) else {
+                continue;
+            };
             let style = AvatarCharacter::for_seed(s).style;
             let b = RoadsterBody::for_stance(Some(stance), s);
             let t = RoadsterTop::for_style(style, Some(stance), s);

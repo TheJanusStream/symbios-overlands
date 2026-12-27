@@ -8,8 +8,8 @@
 //! [`siting`] probe; the [`town`] on it, with its social gateway and owner
 //! monument at the viewpoint a visitor arrives at ([`viewpoint`], in one of the
 //! [`layout`]s); and round it a [`feature`], [`fields`], a jetty ([`crafts`])
-//! and [`woods`]. [`model`] and [`words`] show a world that is laid out and not
-//! built. They share the
+//! and [`woods`]. [`sketch`] shows a world that is laid out and not built, by a
+//! [`model`] of its land or a map of its [`district`], and in [`words`]. They share the
 //! [`crate::seeded::SceneCharacter`] anchor so the derived values stay
 //! internally coherent - see the module-level docstring on
 //! [`super`] for the full data flow.
@@ -27,6 +27,7 @@ pub mod climate;
 #[cfg(test)]
 mod craft_room_tests;
 pub mod crafts;
+mod district;
 mod exotic;
 pub mod feature;
 pub mod fields;
@@ -49,6 +50,7 @@ pub mod rocks;
 pub mod scatters;
 pub mod settlement;
 pub mod siting;
+pub mod sketch;
 pub mod strange;
 pub mod terrain;
 pub mod textures;

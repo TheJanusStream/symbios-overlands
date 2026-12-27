@@ -66,6 +66,7 @@ pub mod longship;
 pub mod materials;
 pub mod mood;
 pub mod palette;
+pub mod recipe;
 pub mod roadster;
 pub mod rover;
 pub mod runabout;
@@ -78,7 +79,9 @@ pub mod wagon;
 pub use armoured::ArmouredVariant;
 pub use body::{AvatarBody, BodyArchetype, StylizationTier};
 pub use buggy::BuggyVariant;
-pub use character::{AvatarCharacter, AvatarPins, FinishRegister, OrnatenessTier, WearTier};
+pub use character::{
+    AvatarCharacter, AvatarPins, AvatarSeed, FinishRegister, OrnatenessTier, WearTier,
+};
 pub use chassis::ChassisFamily;
 pub use craft::{
     AirplaneType, AirshipType, BoatType, CraftType, HelicopterType, SkiffType, craft_axis,
@@ -90,6 +93,7 @@ pub use longship::LongshipVariant;
 pub use materials::MaterialKit;
 pub use mood::Mood;
 pub use palette::AvatarPalette;
+pub use recipe::{AvatarHolds, AvatarKind, AvatarLine, AvatarPart, AvatarRecipe};
 pub use roadster::{RoadsterBody, RoadsterTop, RoadsterWheels};
 pub use rover::RoverVariant;
 pub use runabout::RunaboutVariant;

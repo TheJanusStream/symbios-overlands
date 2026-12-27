@@ -13,7 +13,7 @@
 //! stream to keep apart from the others. The owner agreed this table on the
 //! phase-1 renders of #1377 (session 799).
 
-use super::character::AvatarCharacter;
+use super::character::AvatarSeed;
 use crate::seeded::scene::ThemeArchetype;
 
 /// The wagon's body.
@@ -71,8 +71,8 @@ impl WagonBody {
     }
 
     /// The body for a seed.
-    pub fn for_seed(seed: u64) -> Self {
-        Self::for_style(AvatarCharacter::for_seed(seed).style)
+    pub fn for_seed(seed: impl Into<AvatarSeed>) -> Self {
+        Self::for_style(seed.into().character.style)
     }
 
     /// Whether this body stands on two wheels rather than four.
