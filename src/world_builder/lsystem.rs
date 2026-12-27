@@ -124,9 +124,8 @@ type LSystemGeometryBuild = Vec<(u16, Mesh)>;
 /// bucket - [`Mesh::merge`] requires the source to cover every attribute the
 /// destination has, and drops attributes the destination lacks. White is a
 /// no-op multiply, so the prop renders with its material's albedo exactly as
-/// the old per-prop entity did. `bucket` must already have had its tangents
-/// stripped (some prop primitives carry none); the caller regenerates them
-/// once after every prop is folded in.
+/// the old per-prop entity did. `bucket` must carry no tangents yet (some prop
+/// primitives have none); the caller makes them once every prop is folded in.
 fn bake_prop_into_bucket(bucket: &mut Mesh, mesh_type: PropMeshType, transform: Transform) {
     let mut prop = super::prop_mesh_geometry(mesh_type);
     let vertex_count = prop.count_vertices();
@@ -205,21 +204,17 @@ fn mesh_skeleton(
     prop_mappings: &HashMap<u16, PropMeshType>,
     prop_scale: Fp,
 ) -> LSystemGeometryBuild {
-    // Each material ID produces a separate mesh bucket.
+    // Each material ID produces a separate mesh bucket. Without tangents yet:
+    // some prop primitives carry none, and `Mesh::merge` needs the source to
+    // cover every destination attribute. They are made once below, over the
+    // branches and the props together: made here as well, by the slow method,
+    // they were a third to nine tenths of what meshing a plant took (#2114).
     let mut mesh_buckets: Vec<(u16, Mesh)> = LSystemMeshBuilder::new()
         .with_resolution(mesh_resolution.max(3))
+        .with_tangents(false)
         .build(skeleton)
         .into_iter()
         .collect();
-
-    // Strip branch-bucket tangents up front: some prop primitives carry no
-    // tangent attribute, and `Mesh::merge` needs the source to cover every
-    // destination attribute. Tangents are regenerated once below, over the
-    // combined branch + prop geometry (matching the turtle mesher, which
-    // tangents every bucket).
-    for (_, mesh) in mesh_buckets.iter_mut() {
-        mesh.remove_attribute(Mesh::ATTRIBUTE_TANGENT);
-    }
 
     // Bake each prop into the bucket for its material id, creating a
     // prop-only bucket when the material has no branch geometry. A prop
@@ -251,8 +246,8 @@ fn mesh_skeleton(
         }
     }
 
-    // Regenerate tangents now that props are folded in. A bucket missing UVs
-    // simply goes untangented rather than aborting the build.
+    // Tangents, now that props are folded in. A bucket missing UVs simply
+    // goes untangented rather than aborting the build.
     for (_, mesh) in mesh_buckets.iter_mut() {
         crate::mesher::tangents::generate(mesh);
     }

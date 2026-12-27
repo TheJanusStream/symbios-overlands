@@ -208,7 +208,7 @@ epaint_default_fonts = "0.36.2"
 bevy_egui.workspace = true
 egui_ltreeview.workspace = true
 bevy_panorbit_camera.workspace = true
-bevy_symbios = "0.12"
+bevy_symbios = "0.12.1"
 bevy_symbios_ground.workspace = true
 # Its default features stay off proto-blue-oauth's, without which our own
 # line below cannot keep OpenSSL out of the graph (#1178). 0.8's public
