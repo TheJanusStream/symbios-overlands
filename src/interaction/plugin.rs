@@ -57,7 +57,7 @@ pub struct PerturbationSet;
 /// out: a render draws no water uniforms of its own and plays nothing. Keep in
 /// step with [`InteractionPlugin`].
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn register_headless_contacts(app: &mut App) {
+pub fn register_headless_contacts(app: &mut App) {
     app.init_resource::<AvatarContacts>()
         .init_resource::<PeerVelocityCache>()
         .init_resource::<ContactPersistence>()

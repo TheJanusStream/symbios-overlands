@@ -1,5 +1,5 @@
 //! Catalogue browser window - the client-shipped sibling of the
-//! Inventory window. A master-detail browser over [`crate::catalogue::ENTRIES`]:
+//! Inventory window. A master-detail browser over [`crate::catalogue::entries`]:
 //! a hierarchical / sortable tree on the left (search + view-mode selector
 //! above it) and a detail panel on the right. The detail puts first what a
 //! person came for (#2081): the picture, the name, **Place** - the thing
@@ -58,7 +58,7 @@ use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use egui_ltreeview::{Action, TreeView};
 
-use crate::catalogue::{CatalogueCategory, CatalogueEntry, ENTRIES, StructureRole, by_slug};
+use crate::catalogue::{CatalogueCategory, CatalogueEntry, StructureRole, by_slug, entries};
 use crate::listing::avatars::{AVATARS, AvatarEntry, avatar_by_slug};
 use crate::listing::shelves::Shelf;
 use crate::listing::worlds::{WORLDS, WorldEntry, world_by_slug};
@@ -252,7 +252,7 @@ pub fn mirror_preview_request(
 /// ids are `"<dir-path>#<slug>"` so an entry that appears under several
 /// groups (e.g. a multi-theme entry) gets a unique id per occurrence while
 /// the trailing slug stays recoverable via [`leaf_slug`].
-pub(crate) enum CatNode {
+pub enum CatNode {
     Dir {
         id: String,
         label: String,
@@ -457,10 +457,10 @@ fn avatar_dir(mode: BrowseMode, avatars: &[&'static AvatarEntry]) -> Option<CatN
 }
 
 /// The items' half of [`build_nodes`]: the browse tree over
-/// [`ENTRIES`] alone - what the add-from-Catalogue menus list, since an
+/// [`entries`] alone - what the add-from-Catalogue menus list, since an
 /// avatar or a world is not an item to add.
 fn generator_nodes(mode: BrowseMode) -> Vec<CatNode> {
-    let entries: Vec<&'static dyn CatalogueEntry> = ENTRIES.to_vec();
+    let entries: Vec<&'static dyn CatalogueEntry> = entries().to_vec();
     match mode {
         BrowseMode::Hierarchy => hierarchy(&entries),
         BrowseMode::Theme => by_theme(&entries),
@@ -734,7 +734,7 @@ const SEARCH_HINT: &str = "tree, lamp, house...";
 /// written only on a confirmed Load - reads go through `Deref` - so
 /// browsing never dirties the world (the guarded-dirty rule).
 #[derive(bevy::ecs::system::SystemParam)]
-pub(crate) struct WorldSurface<'w, 's> {
+pub struct WorldSurface<'w, 's> {
     live_room: Option<ResMut<'w, crate::state::LiveRoomRecord>>,
     room_editor: Option<ResMut<'w, crate::ui::room::RoomEditorState>>,
     loads: Query<'w, 's, (), With<crate::ui::inventory::LoadWorldTask>>,
@@ -742,7 +742,7 @@ pub(crate) struct WorldSurface<'w, 's> {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn catalogue_ui(
+pub fn catalogue_ui(
     mut contexts: EguiContexts,
     mut panels: ResMut<crate::ui::toolbar::UiPanels>,
     mut chrome: crate::ui::layout::WindowChrome,
@@ -1788,7 +1788,7 @@ fn avatar_detail(
 /// the Avatar editor's Save. `Ok` when it was put on. The button is
 /// disabled for every refusal it can foresee; each one also toasts, and is
 /// the `Err` - the sentence the agent client answers with (#1843).
-pub(crate) fn wear_avatar_entry(
+pub fn wear_avatar_entry(
     entry: &AvatarEntry,
     wear: &mut crate::ui::inventory::WearSurface,
     did: &str,
@@ -1828,7 +1828,7 @@ pub(crate) fn wear_avatar_entry(
 /// ([`crate::ui::avatar::save_avatar_to_inventory_as`]): the built record
 /// as an avatar item, under a free name built on the entry's, for the
 /// Inventory's Save to keep. Toasts where it landed, or why it did not.
-pub(crate) fn copy_avatar_entry(
+pub fn copy_avatar_entry(
     entry: &AvatarEntry,
     inventory: &mut crate::pds::InventoryRecord,
     toasts: &mut crate::notify::Toasts,
@@ -1893,7 +1893,7 @@ pub(crate) fn world_copy_blocked(
 /// the world ([`crate::ui::room::settle_edit`], #1707) - as the re-roll's
 /// flush and the Inventory's load hold theirs. The whole procedural
 /// pipeline: only on a click.
-pub(crate) fn built_world(entry: &WorldEntry, did: &str) -> Option<crate::pds::RoomRecord> {
+pub fn built_world(entry: &WorldEntry, did: &str) -> Option<crate::pds::RoomRecord> {
     let (_, mut world) = entry.build(did)?;
     crate::ui::room::settle_edit(&mut world);
     Some(world)
@@ -1908,7 +1908,7 @@ pub(crate) fn built_world(entry: &WorldEntry, did: &str) -> Option<crate::pds::R
 /// one undo step labelled for the entry, unsaved until the World Editor's
 /// Save. Toasts how it went; the caller announces the rebuild.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn load_world_entry(
+pub fn load_world_entry(
     entry: &WorldEntry,
     did: &str,
     loading: bool,
@@ -1959,7 +1959,7 @@ pub(crate) fn load_world_entry(
 /// ([`crate::ui::room::stash::save_world_to_inventory_as`]) under a free
 /// name built on the entry's, for the Inventory's Save to keep. Toasts
 /// where it landed, or why it did not.
-pub(crate) fn copy_world_entry(
+pub fn copy_world_entry(
     entry: &WorldEntry,
     did: &str,
     inventory: &mut crate::pds::InventoryRecord,
@@ -2197,7 +2197,7 @@ mod tests {
         use crate::ui::inventory::InventoryBrowser;
         use crate::ui::toolbar::UiPanels;
 
-        let a_real_slug = crate::catalogue::ENTRIES[0].slug();
+        let a_real_slug = crate::catalogue::entries()[0].slug();
 
         let mut world = World::new();
         world.init_resource::<PreviewRequest>();
@@ -2632,7 +2632,7 @@ mod tests {
     /// here, which is the drift worth catching.
     #[test]
     fn searching_for_the_word_wearable_finds_every_wearable() {
-        let worn: Vec<&str> = ENTRIES
+        let worn: Vec<&str> = entries()
             .iter()
             .filter(|e| e.role() == crate::catalogue::StructureRole::Attachment)
             .map(|e| e.slug())
@@ -2675,7 +2675,7 @@ mod tests {
         // registry in every mode - no entry is ever unreachable.
         // The avatars (#1840) and the worlds (#1841) are listed in every
         // mode too.
-        let want: HashSet<&str> = ENTRIES
+        let want: HashSet<&str> = entries()
             .iter()
             .map(|e| e.slug())
             .chain(AVATARS.iter().map(|e| e.slug))
@@ -2763,7 +2763,7 @@ mod tests {
     /// a button that would do nothing is found here.
     #[test]
     fn every_item_can_be_placed() {
-        for entry in ENTRIES {
+        for entry in entries() {
             assert!(drag_placeable(entry.slug()), "{}", entry.slug());
         }
     }
@@ -2882,7 +2882,7 @@ mod tests {
             assert!(!drag_placeable(entry.slug), "{} arms a drop", entry.slug);
         }
         assert!(
-            ENTRIES.iter().any(|e| drag_placeable(e.slug())),
+            entries().iter().any(|e| drag_placeable(e.slug())),
             "the control: an item does"
         );
     }
@@ -2896,7 +2896,7 @@ mod tests {
     fn a_guest_drags_nothing_out_of_the_catalogue() {
         assert!(drags_out(false), "an account drags rows out");
         assert!(!drags_out(true), "a guest's tree offers a drag");
-        let placeable: Vec<&str> = ENTRIES
+        let placeable: Vec<&str> = entries()
             .iter()
             .map(|e| e.slug())
             .filter(|slug| drag_placeable(slug))
@@ -3483,9 +3483,7 @@ mod tests {
         // selection: Load is armed, and both resources it may write exist.
         world_app.insert_resource(crate::ui::room::placement_focus_tests::session(OWNER));
         world_app.insert_resource(CurrentRoomDid(String::from(OWNER)));
-        world_app.insert_resource(LiveRoomRecord(crate::seeded_defaults::build_room_for_did(
-            OWNER,
-        )));
+        world_app.insert_resource(LiveRoomRecord(crate::worlds::build_room_for_did(OWNER)));
         let mut editor = RoomEditorState::default();
         editor.selected_placement = Some(0);
         world_app.insert_resource(editor);
@@ -3607,9 +3605,7 @@ mod tests {
         let did = crate::guest::guest_did(21);
         world_app.insert_resource(LiveAvatarRecord(crate::guest::guest_avatar(&did)));
         world_app.insert_resource(CurrentRoomDid(String::from(OWNER)));
-        world_app.insert_resource(LiveRoomRecord(crate::seeded_defaults::build_room_for_did(
-            OWNER,
-        )));
+        world_app.insert_resource(LiveRoomRecord(crate::worlds::build_room_for_did(OWNER)));
         if guest {
             world_app.insert_resource(crate::guest::GuestVisit::new(did));
         }
@@ -3762,7 +3758,7 @@ mod tests {
         use crate::state::LiveRoomRecord;
         use crate::ui::room::RoomEditorState;
         use crate::ui::undo::RoomUndoHistory;
-        let old = crate::shipped_records_tests::seeded_world(41);
+        let old = crate::for_tests::seeded_world(41);
         let mut app = world_app(&old);
         let before = app.world().resource::<RoomUndoHistory>().len();
         let entry = world("worlds_steampunk");
@@ -3794,7 +3790,7 @@ mod tests {
     fn loading_a_world_entry_is_refused_outside_your_world() {
         use crate::state::LiveRoomRecord;
         use crate::ui::undo::RoomUndoHistory;
-        let old = crate::shipped_records_tests::seeded_world(42);
+        let old = crate::for_tests::seeded_world(42);
         let mut app = world_app(&old);
         let before = app.world().resource::<RoomUndoHistory>().len();
         crate::listing::worlds::take_build_count();

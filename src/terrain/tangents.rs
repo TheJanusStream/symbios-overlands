@@ -303,7 +303,7 @@ mod tests {
             n ^= n >> 12;
             (n % 10_000) as f32 / 1_000.0
         };
-        let mut record = crate::seeded_defaults::build_room(90, "did:render:90");
+        let mut record = crate::worlds::build_room(90, "did:render:90");
         for generator in record.generators.values_mut() {
             if let crate::pds::GeneratorKind::Terrain(terrain) = &mut generator.kind {
                 terrain.grid_size = 97;

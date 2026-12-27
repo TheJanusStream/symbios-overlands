@@ -38,7 +38,7 @@ field into its envelope: compare after a `room set`, not before.
 ## In the catalogue
 
 Seven of these trees are catalogue entries now, copied into
-`src/catalogue/items/plants/`: four from Ashmere's room record (#1496), the
+`crates/catalogue/src/items/plants/`: four from Ashmere's room record (#1496), the
 spruce from the Understory's (#1708), and the cherry and the plane from
 their builders' own output (#1763, #1764):
 

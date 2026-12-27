@@ -26,14 +26,14 @@
 
 use super::avatars::{AVATARS, AvatarEntry};
 use super::worlds::{Ground, WORLDS, WorldEntry};
-use crate::catalogue::items::street::StreetKind;
-use crate::catalogue::{CatalogueEntry, ENTRIES, StructureRole};
+use crate::catalogue::StreetKind;
+use crate::catalogue::{CatalogueEntry, StructureRole, entries};
 use crate::seeded::ChassisFamily;
 
 /// Anything the Catalogue lists.
 #[derive(Clone, Copy)]
 pub enum Thing {
-    /// Something to place: [`ENTRIES`].
+    /// Something to place: [`entries`].
     Item(&'static dyn CatalogueEntry),
     /// A ready-made avatar, which is worn: [`AVATARS`].
     Avatar(&'static AvatarEntry),
@@ -44,7 +44,7 @@ pub enum Thing {
 impl Thing {
     /// Everything there is, in the Catalogue's own order.
     pub fn all() -> impl Iterator<Item = Thing> {
-        ENTRIES
+        entries()
             .iter()
             .map(|e| Thing::Item(*e))
             .chain(AVATARS.iter().map(Thing::Avatar))
@@ -124,7 +124,7 @@ impl Thing {
     fn everyday(self) -> impl Iterator<Item = &'static str> {
         let slug = self.slug();
         let kind = match self {
-            Self::Item(e) => match (e.role(), e.street().map(|spec| spec.kind)) {
+            Self::Item(e) => match (e.role(), e.street().map(|spec| spec.kind())) {
                 (_, Some(StreetKind::House)) => "house home building flats apartments",
                 (_, Some(StreetKind::Block)) => "building flats apartments block",
                 (_, Some(StreetKind::Low)) => "house home building shop",

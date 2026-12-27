@@ -346,44 +346,34 @@ mod tests {
 
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut found: Vec<String> = Vec::new();
-        let mut stack = vec![root.join("src"), root.join("crates/programs/src")];
-        while let Some(dir) = stack.pop() {
-            for entry in std::fs::read_dir(&dir).expect("src is readable") {
-                let path = entry.expect("a readable entry").path();
-                if path.is_dir() {
-                    stack.push(path);
-                    continue;
-                }
-                if path.extension().is_none_or(|e| e != "rs") {
-                    continue;
-                }
-                // This file quotes both needles to look for them, and the
-                // world behind the sign-in card moves nobody (#2076).
-                if path.ends_with("oauth/mod.rs") || path.ends_with("attract/ahead.rs") {
-                    continue;
-                }
-                let source = std::fs::read_to_string(&path).expect("a readable file");
-                // The definition, the teardown and the test fixtures do not
-                // move anybody: only an install of a fresh value and a
-                // mutable borrow can.
-                let writes = source.contains("commands.insert_resource(CurrentRoomDid(")
-                    || source.contains("ResMut<CurrentRoomDid>");
-                if !writes {
-                    continue;
-                }
-                let rel = path
-                    .strip_prefix(root)
-                    .expect("under the manifest dir")
-                    .to_string_lossy()
-                    .replace('\\', "/");
-                assert!(
-                    source.contains("remember_room"),
-                    "{rel} changes the current room without calling \
-                     oauth::remember_room - a reload will send the user back \
-                     to wherever they last were told to be (#1229 f2)"
-                );
-                found.push(rel);
+        // The agent and the drawing tool as well, crates of their own since they were cut out of `src`.
+        for path in crate::for_tests::source::rust_sources_under("src") {
+            // This file quotes both needles to look for them, and the
+            // world behind the sign-in card moves nobody (#2076).
+            if path.ends_with("oauth/mod.rs") || path.ends_with("attract/ahead.rs") {
+                continue;
             }
+            let source = std::fs::read_to_string(&path).expect("a readable file");
+            // The definition, the teardown and the test fixtures do not
+            // move anybody: only an install of a fresh value and a
+            // mutable borrow can.
+            let writes = source.contains("commands.insert_resource(CurrentRoomDid(")
+                || source.contains("ResMut<CurrentRoomDid>");
+            if !writes {
+                continue;
+            }
+            let rel = path
+                .strip_prefix(root)
+                .expect("under the manifest dir")
+                .to_string_lossy()
+                .replace('\\', "/");
+            assert!(
+                source.contains("remember_room"),
+                "{rel} changes the current room without calling \
+                 oauth::remember_room - a reload will send the user back \
+                 to wherever they last were told to be (#1229 f2)"
+            );
+            found.push(rel);
         }
         found.sort();
         assert_eq!(

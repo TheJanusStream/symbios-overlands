@@ -154,7 +154,7 @@ impl Sweep {
 
 /// The sets being drawn, and the forms their variants were baked into.
 #[derive(Resource, Default)]
-pub(crate) struct InstanceBuilds {
+pub struct InstanceBuilds {
     builds: Vec<build::Build>,
     forms: forms::Forms,
     far_material: Option<Handle<crate::weathered::WeatheredMaterial>>,
@@ -198,7 +198,7 @@ impl InstanceBuilds {
 
     /// Whether every set the room has spawned is drawn: what a renderer
     /// waits for before it takes its picture.
-    pub(crate) fn is_idle(&self) -> bool {
+    pub fn is_idle(&self) -> bool {
         self.builds.iter().all(build::Build::is_done)
     }
 
@@ -594,7 +594,7 @@ pub(crate) mod test_support {
     /// The resources the spawner reaches, as the compile's own test app has
     /// them, with no renderer; the record holding `sets` of a cuboid.
     pub(crate) fn instances_app(sets: Vec<Vec<InstanceCopy>>) -> App {
-        let mut record = crate::seeded_defaults::build_room_for_did("");
+        let mut record = crate::worlds::build_room_for_did("");
         record.generators.clear();
         record.placements.clear();
         record.traits.clear();

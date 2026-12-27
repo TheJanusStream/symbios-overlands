@@ -731,7 +731,7 @@ the landing first, so the budget goes to what a visitor sees first. A kilometre 
 distinct buildings, landmarks included, all of them near.
 
 - **The conventions** every street grammar keeps, and the check that holds
-  it to them, are in `src/catalogue/items/street/` (`mod.rs`'s docs and
+  it to them, are in `crates/catalogue/src/items/street/` (`mod.rs`'s docs and
   `check.rs`): the lot is `frontage x depth` with its street side local
   -Z, nothing past its sides, the front and back out 2 m at most, walls as
   high as the storeys and a crown 10 m over them at most, a door on the

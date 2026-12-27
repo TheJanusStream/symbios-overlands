@@ -27,8 +27,8 @@ pub fn stand_in_session(did: &str, handle: &str) -> Result<AtprotoSession, Strin
 /// [`stand_in_session`] whose grant is `scope` - a sign-in made before a
 /// collection joined the login's scope, for the tests of what such a
 /// sign-in is refused (#1843).
-#[cfg(test)]
-pub(crate) fn stand_in_session_scoped(
+#[cfg(any(test, feature = "test-kit"))]
+pub fn stand_in_session_scoped(
     did: &str,
     handle: &str,
     scope: &str,

@@ -163,8 +163,8 @@ impl HiddenPieces {
     }
 
     /// The pieces in `hidden`, each hidden by the game named, for a test.
-    #[cfg(test)]
-    pub(crate) fn of(hidden: &[(&str, &str)]) -> Self {
+    #[cfg(any(test, feature = "test-kit"))]
+    pub fn of(hidden: &[(&str, &str)]) -> Self {
         Self(
             hidden
                 .iter()
@@ -247,8 +247,8 @@ impl RulesState {
     }
 
     /// A state holding `games`, for a test.
-    #[cfg(test)]
-    pub(crate) fn of(games: &BTreeMap<String, RulesParams>) -> Self {
+    #[cfg(any(test, feature = "test-kit"))]
+    pub fn of(games: &BTreeMap<String, RulesParams>) -> Self {
         let mut book = RuleBook::default();
         book.load(games);
         Self { book }

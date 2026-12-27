@@ -1,0 +1,247 @@
+//! Rural "bring-it-to-life" helpers: hearth smoke and drifting chaff, plus
+//! the creak of the windmill and an evening of crickets, hung on the kit's
+//! signature elements.
+//!
+//! Particle emitters are returned as positioned [`Generator`] nodes that
+//! drop straight into an [`assemble`](super::super::util::assemble) list;
+//! counts stay small and within the particle sanitiser's bounds. Audio
+//! patches return a [`SovereignAudioConfig`] for a node's `audio` field.
+
+use bevy_symbios_audio::{
+    AudioPatch, BiquadBandpass, BiquadLowpass, Connection, Gain, GraphNode, Lfo, LfoShape,
+    NodeGraph, NodeId, NodeKind, SawtoothOsc, SineOsc, WhiteNoise,
+};
+
+use crate::items::fx::{node, patch, wired};
+use crate::making::Emitter;
+use crate::pds::{
+    EmitterShape, Fp3, Generator, ParticleBlendMode, SovereignAudioConfig, SovereignSoftDiscConfig,
+    SovereignTextureConfig,
+};
+
+// ---------------------------------------------------------------------------
+// Particle emitters
+// ---------------------------------------------------------------------------
+
+/// A lazy grey column of hearth smoke from a chimney: the shared one
+/// (`items::fx::chimney_smoke`), which a seeded world lights over its
+/// grammar houses' chimneys too (#1782).
+pub(super) fn chimney_smoke(pos: [f32; 3], seed: u64) -> Generator {
+    crate::items::fx::chimney_smoke(pos, seed)
+}
+
+/// Golden chaff and hay dust drifting on the warm evening air off the
+/// hayloft.
+pub(super) fn chaff_drift(pos: [f32; 3], seed: u64) -> Generator {
+    Emitter {
+        burst: 0,
+        shape: EmitterShape::Box {
+            half_extents: Fp3([2.0, 0.6, 1.0]),
+        },
+        rate: 6.0,
+        max: 50,
+        life: (3.0, 6.0),
+        speed: (0.15, 0.5),
+        gravity: 0.01,
+        accel: [0.2, 0.05, 0.0],
+        drag: 0.6,
+        size: (0.05, 0.03),
+        start_color: [0.92, 0.78, 0.40, 0.85],
+        end_color: [0.85, 0.66, 0.30, 0.0],
+        blend: ParticleBlendMode::Additive,
+        sprite: SovereignTextureConfig::SoftDisc(SovereignSoftDiscConfig {
+            seed: (seed ^ 0x0C4A_FF00) as u32,
+            color_core: Fp3([1.0, 0.92, 0.6]),
+            color_halo: Fp3([0.9, 0.74, 0.34]),
+            ..Default::default()
+        }),
+    }
+    .at(pos, seed)
+}
+
+// ---------------------------------------------------------------------------
+// Spatial audio patches
+// ---------------------------------------------------------------------------
+
+/// The slow groan and creak of a wind pump - a low band-passed noise rasp
+/// swelling under a deep groan, turning lazily in the breeze.
+pub(super) fn windmill_creak() -> SovereignAudioConfig {
+    let noise = node(0, NodeKind::WhiteNoise(WhiteNoise { amplitude: 0.5 }));
+    let bp = {
+        let mut bp_in = std::collections::BTreeMap::new();
+        bp_in.insert("in".to_string(), vec![Connection::from_node(NodeId(0))]);
+        GraphNode {
+            id: NodeId(1),
+            kind: NodeKind::BiquadBandpass(BiquadBandpass {
+                center_hz: 520.0,
+                q: 4.0,
+            }),
+            inputs: bp_in,
+        }
+    };
+    // Slow turn so the creak comes and goes.
+    let lfo = node(
+        2,
+        NodeKind::Lfo(Lfo {
+            rate_hz: 0.5,
+            shape: LfoShape::Sine,
+            depth: 0.416,
+            offset: 0.416,
+        }),
+    );
+    let mut vca_in = std::collections::BTreeMap::new();
+    vca_in.insert("in".to_string(), vec![Connection::from_node(NodeId(1))]);
+    vca_in.insert("gain".to_string(), vec![Connection::from_node(NodeId(2))]);
+    let creak = GraphNode {
+        id: NodeId(3),
+        kind: NodeKind::Gain(Gain { gain: 0.0 }),
+        inputs: vca_in,
+    };
+    // Low groan of the timber tower under it.
+    let groan = node(
+        4,
+        NodeKind::Sine(SineOsc {
+            freq_hz: 65.0,
+            phase_offset: 0.0,
+            amplitude: 0.16,
+        }),
+    );
+    let mut mix_in = std::collections::BTreeMap::new();
+    mix_in.insert(
+        "in".to_string(),
+        vec![
+            Connection::from_node(NodeId(3)),
+            Connection::from_node(NodeId(4)),
+        ],
+    );
+    let mix = GraphNode {
+        id: NodeId(5),
+        kind: NodeKind::Gain(Gain { gain: 0.6 }),
+        inputs: mix_in,
+    };
+    let mut lp_in = std::collections::BTreeMap::new();
+    lp_in.insert("in".to_string(), vec![Connection::from_node(NodeId(5))]);
+    let lp = GraphNode {
+        id: NodeId(6),
+        kind: NodeKind::BiquadLowpass(BiquadLowpass {
+            cutoff_hz: 1400.0,
+            q: 0.8,
+        }),
+        inputs: lp_in,
+    };
+    patch(vec![noise, bp, lfo, creak, groan, mix, lp], NodeId(6))
+}
+
+/// Evening crickets - two narrow high chirps pulsed at insect rates.
+pub(super) fn crickets() -> SovereignAudioConfig {
+    let voice = |base: u32, freq: f32, rate: f32| -> (Vec<GraphNode>, NodeId) {
+        let osc = node(
+            base,
+            NodeKind::Sine(SineOsc {
+                freq_hz: freq,
+                phase_offset: 0.0,
+                amplitude: 0.32,
+            }),
+        );
+        let lfo = node(
+            base + 1,
+            NodeKind::Lfo(Lfo {
+                rate_hz: rate,
+                shape: LfoShape::Sine,
+                depth: 0.56,
+                offset: 0.56,
+            }),
+        );
+        let mut vca_in = std::collections::BTreeMap::new();
+        vca_in.insert("in".to_string(), vec![Connection::from_node(NodeId(base))]);
+        vca_in.insert(
+            "gain".to_string(),
+            vec![Connection::from_node(NodeId(base + 1))],
+        );
+        let vca = GraphNode {
+            id: NodeId(base + 2),
+            kind: NodeKind::Gain(Gain { gain: 0.0 }),
+            inputs: vca_in,
+        };
+        (vec![osc, lfo, vca], NodeId(base + 2))
+    };
+    let (mut a, a_out) = voice(0, 4300.0, 28.0);
+    let (b, b_out) = voice(3, 4650.0, 22.0);
+    a.extend(b);
+    let mut mix_in = std::collections::BTreeMap::new();
+    mix_in.insert(
+        "in".to_string(),
+        vec![Connection::from_node(a_out), Connection::from_node(b_out)],
+    );
+    a.push(GraphNode {
+        id: NodeId(6),
+        kind: NodeKind::Gain(Gain { gain: 0.35 }),
+        inputs: mix_in,
+    });
+    SovereignAudioConfig::from_patch(&AudioPatch {
+        seed: 0,
+        graph: NodeGraph {
+            nodes: a,
+            output: NodeId(6),
+        },
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Spatial audio (#1347)
+// ---------------------------------------------------------------------------
+
+/// A tractor left ticking over: a low sawtooth note under a lowpass, punched
+/// twelve times a second by the firing strokes, with a puff of exhaust on
+/// each.
+pub(super) fn engine_idle() -> SovereignAudioConfig {
+    let block = node(
+        0,
+        NodeKind::Sawtooth(SawtoothOsc {
+            freq_hz: 36.0,
+            amplitude: 0.25,
+            ..Default::default()
+        }),
+    );
+    let muffled = wired(
+        1,
+        NodeKind::BiquadLowpass(BiquadLowpass {
+            cutoff_hz: 200.0,
+            q: 0.8,
+        }),
+        &[("in", &[0])],
+    );
+    let strokes = node(
+        2,
+        NodeKind::Lfo(Lfo {
+            rate_hz: 12.0,
+            shape: LfoShape::Sine,
+            depth: 0.45,
+            offset: 0.55,
+        }),
+    );
+    let firing = wired(
+        3,
+        NodeKind::Gain(Gain { gain: 0.0 }),
+        &[("in", &[1]), ("gain", &[2])],
+    );
+    let noise = node(4, NodeKind::WhiteNoise(WhiteNoise { amplitude: 0.3 }));
+    let stack = wired(
+        5,
+        NodeKind::BiquadBandpass(BiquadBandpass {
+            center_hz: 300.0,
+            q: 1.0,
+        }),
+        &[("in", &[4])],
+    );
+    let puffs = wired(
+        6,
+        NodeKind::Gain(Gain { gain: 0.0 }),
+        &[("in", &[5]), ("gain", &[2])],
+    );
+    let mix = wired(7, NodeKind::Gain(Gain { gain: 0.7 }), &[("in", &[3, 6])]);
+    patch(
+        vec![block, muffled, strokes, firing, noise, stack, puffs, mix],
+        NodeId(7),
+    )
+}

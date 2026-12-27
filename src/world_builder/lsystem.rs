@@ -162,7 +162,7 @@ fn bake_prop_into_bucket(bucket: &mut Mesh, mesh_type: PropMeshType, transform: 
 // counter's ground truth. The world itself counts first (`fit_lsystem`), so
 // the render tool, which is not on the web, is what is left to call it.
 #[cfg(any(test, not(target_arch = "wasm32")))]
-pub(crate) fn build_lsystem_geometry(
+pub fn build_lsystem_geometry(
     source_code: &str,
     finalization_code: &str,
     iterations: u32,
@@ -1078,7 +1078,7 @@ mod tests {
     #[test]
     fn what_is_counted_is_what_is_meshed() {
         let (mut counted, mut exact) = (0, 0);
-        for entry in crate::catalogue::ENTRIES {
+        for entry in crate::catalogue::entries() {
             let kind = entry.build("did:test:count").kind;
             let GeneratorKind::LSystem {
                 source_code,

@@ -57,7 +57,7 @@ pub struct ResetRoomTask {
 ///
 /// `base` is the STORED record's mark ([`RoomRecord::saved`]), never the live
 /// one's: what the account is expected to hold (#2068).
-pub(crate) fn spawn_room_publish_task(
+pub fn spawn_room_publish_task(
     commands: &mut Commands,
     session: &AtprotoSession,
     refresh: &crate::oauth::OauthRefreshCtx,
@@ -454,7 +454,7 @@ mod tests {
                 0.0,
             );
         }
-        let record = crate::seeded_defaults::build_room_for_did("did:plc:savedworld");
+        let record = crate::worlds::build_room_for_did("did:plc:savedworld");
         app.insert_resource(live_sync)
             .insert_resource(crate::state::LiveRoomRecord(record.clone()))
             .insert_resource(StoredRoomRecord(record.clone()));

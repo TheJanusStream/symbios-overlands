@@ -72,10 +72,16 @@ jobs:
       # the overflow checks on: unoptimised, the suite took seven to eight times
       # as long, and the redrawn vehicles took it past four hours (#2049).
       #
-      # The library's own tests are built by themselves first. Beside the
-      # library, as one `cargo test` builds them, the two rustc come to 17 GB,
-      # and the runner has 16.
-      - name: Build the library's tests
+      # The game's own tests are built by themselves first. Beside the game as
+      # the tests of the agent and the drawing tool link it, as one `cargo test`
+      # builds them, the two rustc come to 12 to 13 GB, with the catalogue and the
+      # records at 2 to 3 GB each on top, and the runner has 16.
+      # `overlands-programs` has no such tests: named beside the game, it has
+      # the game built with the features the steps after this one ask for.
+      - name: Build the game's tests
+        run: cargo test --profile test-release --lib -p symbios-overlands -p overlands-programs --no-run
+
+      - name: Build the library tests of the other crates
         run: cargo test --profile test-release --lib --no-run
 
       - name: Test

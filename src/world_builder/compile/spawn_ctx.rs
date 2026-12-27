@@ -104,7 +104,7 @@ pub struct GeneratorCaches<'w> {
     pub(crate) draw_cuts: Option<Res<'w, DrawDistanceCuts>>,
     /// The play pieces' shared look assets (#1988). `Option` for the
     /// embedders `metrics` names: without it the pieces run undrawn.
-    pub(crate) play_looks: Option<ResMut<'w, crate::play::looks::LookAssets>>,
+    pub play_looks: Option<ResMut<'w, crate::play::looks::LookAssets>>,
 }
 
 /// Hard ceiling on the number of `spawn_generator` calls a single

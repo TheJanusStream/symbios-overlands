@@ -1,6 +1,6 @@
 //! Berlin's street buildings on Berlin's footprints (#1598): where the
 //! room's theme has its street house, long block, low building, detached
-//! house and hall ([`crate::catalogue::items::street`], #1600), a
+//! house and hall (`items::street` of the catalogue, #1600), a
 //! footprint's secondary buildings are drawn from those alone, each copy
 //! shaped to its footprint - a kind by the building's storeys, use, size and
 //! block, a depth by its row, a frontage by what is left of the row - rather
@@ -19,7 +19,7 @@
 //! budget goes to what a visitor sees first.
 
 use crate::catalogue::CatalogueEntry;
-use crate::catalogue::items::street::{StreetFit, StreetKind};
+use crate::catalogue::{StreetFit, StreetKind};
 use crate::terrain::lots::fitted_scale;
 
 use super::fit::SCALE_MIN;
@@ -49,7 +49,7 @@ impl Streets {
         let mut by_kind: [Option<&'static dyn CatalogueEntry>; 5] = [None; 5];
         for &entry in pool {
             if let Some(spec) = entry.street() {
-                by_kind[index(spec.kind)].get_or_insert(entry);
+                by_kind[index(spec.kind())].get_or_insert(entry);
             }
         }
         let [house, block, low, detached, hall] = by_kind;

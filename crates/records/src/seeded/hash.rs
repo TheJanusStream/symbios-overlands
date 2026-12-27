@@ -1,9 +1,9 @@
 //! Deterministic FNV-1a 64-bit hash.
 //!
 //! Single source of truth for the DID → seed transform used across the
-//! project (terrain seed in `seeded_defaults::build_room_for_did`,
+//! project (terrain seed in `overlands_worlds::build_room_for_did`,
 //! avatar palette in `overlands_vehicles::avatar_for_did`, and
-//! every downstream `seeded_defaults` deriver). Every peer visiting the
+//! every downstream `overlands_worlds` deriver). Every peer visiting the
 //! same DID derives the identical seed locally - there is no
 //! authoritative server.
 

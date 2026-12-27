@@ -87,7 +87,7 @@ pub trait Sanitize {
 /// * **Water is child-only.** Every Water volume must inherit a parent
 ///   (typically a Terrain ancestor) so its world-space surface is
 ///   well-defined. A root Water is overwritten with a default cuboid -
-///   `crate::seeded_defaults::build_room_for_did` puts water inside the terrain root, and
+///   `overlands_worlds::build_room_for_did` puts water inside the terrain root, and
 ///   inventory-saved water should always be a child of the region it
 ///   belongs to. Water itself is a leaf (its `children` list is cleared).
 fn sanitize_generator_node(

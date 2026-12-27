@@ -509,7 +509,7 @@ mod tests {
     /// what says so out loud.
     ///
     /// Before #1157 they were two hand-typed variant lists (plus a third in
-    /// `seeded_defaults`) joined by two hand-written translation ladders,
+    /// `overlands_worlds`) joined by two hand-written translation ladders,
     /// and adding a fourth algorithm meant editing all five sites. Adding
     /// it to only one of them compiled: the ladders' arms were exhaustive
     /// per-type, not across types, so the new algorithm would simply never

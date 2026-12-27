@@ -1331,7 +1331,7 @@ mod tests {
     /// game shows and hides it, and a scattered copy's carries none.
     #[test]
     fn an_area_is_known_by_its_item_and_an_absolute_anchor_by_its_name() {
-        use crate::play::roster::tests::{absolute, area, record, scatter};
+        use crate::for_tests::{absolute, area, record, scatter};
         use crate::play::{PlacedPiece, PlayArea, PlayZone};
         let mut tower = Generator::default_cuboid();
         tower.children.push(area());
@@ -1384,8 +1384,8 @@ mod tests {
     /// (#1991). Each marker sits on the node the roster names.
     #[test]
     fn running_play_pieces_get_markers_and_looks_and_inert_ones_stay_bare() {
+        use crate::for_tests::{absolute, record, scatter, token, zone};
         use crate::pds::{ZoneLook, ZoneRole};
-        use crate::play::roster::tests::{absolute, record, scatter, token, zone};
         use crate::play::{PlayPiece, PlayRoster, PlayZone};
         let with = |mut generator: Generator, edit: &dyn Fn(&mut crate::pds::ZoneParams)| {
             if let GeneratorKind::Zone(params) = &mut generator.kind {
@@ -1517,9 +1517,9 @@ mod tests {
     /// each saying whether it runs - and a collectible none.
     #[test]
     fn every_zone_node_carries_its_outline_running_or_not() {
+        use crate::for_tests::{absolute, record, scatter, token, zone};
         use crate::pds::ZoneRole;
         use crate::play::outline::ZoneOutline;
-        use crate::play::roster::tests::{absolute, record, scatter, token, zone};
         let mut gate = zone("loop");
         if let GeneratorKind::Zone(params) = &mut gate.kind {
             params.order = 4;
@@ -1562,7 +1562,7 @@ mod tests {
     /// away - rebuilt it and ended every visitor's run.
     #[test]
     fn a_newer_clients_piece_counts_no_rebuild_for_a_plan_that_builds_nothing() {
-        use crate::play::roster::tests::{absolute, record};
+        use crate::for_tests::{absolute, record};
         let newer: Generator = serde_json::from_value(serde_json::json!({
             "$type": "network.symbios.gen.zone",
             "course": "loop",

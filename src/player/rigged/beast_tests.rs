@@ -2,7 +2,7 @@
 //! game's own schedule shape, a body built at a low atlas, and the two
 //! chassis a body hangs under.
 
-use super::tests::finished;
+use super::for_tests::finished;
 use super::*;
 use crate::pds::AvatarRecord;
 use crate::pds::avatar::locomotion::LocomotionPreset as _;
@@ -1575,7 +1575,7 @@ fn wearing(family: Family, body: &EngineAvatarRecord, slugs: &[&str]) -> AvatarR
         .iter()
         .enumerate()
         .map(|(index, slug)| {
-            let entry = crate::catalogue::ENTRIES
+            let entry = crate::catalogue::entries()
                 .iter()
                 .find(|entry| entry.slug() == *slug)
                 .expect("a catalogue entry");

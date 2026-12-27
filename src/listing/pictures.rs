@@ -1,6 +1,6 @@
 //! The Catalogue's small pictures (#2081): how a shelf's file is laid out,
 //! read here by the game and written by the drawing tool
-//! (`render --catalogue-pictures`, `src/render_tool/pictures.rs`).
+//! (`render --catalogue-pictures`, `crates/render/src/pictures.rs`).
 //!
 //! One file a shelf, `assets/catalogue/<shelf>.shelf`, so opening a shelf is
 //! one request and nothing is fetched for a shelf nobody opens. In it the

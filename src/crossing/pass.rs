@@ -73,7 +73,7 @@ pub(crate) enum Crossing {
 
 /// What [`look_for_crossing`] found this step, for [`cross`] to do.
 #[derive(Resource, Debug, Default)]
-pub(crate) struct Passing(Option<Crossing>, Landed);
+pub struct Passing(Option<Crossing>, Landed);
 
 /// Whether a body found its place after a journey ([`CrossedOver::landed`]).
 type Landed = bool;
@@ -95,7 +95,7 @@ type Airy = Or<(With<Sensor>, With<door::Pane>)>;
 /// The solid world a body is set down in: everything but itself, what one
 /// walks through, and the panes, which are hung for one's sake.
 #[derive(SystemParam)]
-pub(crate) struct Solid<'w, 's> {
+pub struct Solid<'w, 's> {
     spatial: SpatialQuery<'w, 's>,
     airy: Query<'w, 's, Entity, Airy>,
     ground: Option<Res<'w, crate::terrain::FinishedHeightMap>>,
@@ -275,7 +275,7 @@ fn on_floor(frame: &Frame, stands: f32, reach: Reach) -> bool {
 
 /// Who was in what a step ago, for [`look_for_crossing`].
 #[derive(Default)]
-pub(crate) struct Standing {
+pub struct Standing {
     /// The body, how often it was set somewhere, and the region: a change of
     /// one of them, and the body did not walk to where it is.
     body: Option<(Entity, u64, String)>,
@@ -292,7 +292,7 @@ pub(crate) struct Standing {
 /// nobody while the World Editor is open, or an owner who builds in one would
 /// be carried off.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-pub(crate) fn look_for_crossing(
+pub fn look_for_crossing(
     bodies: Query<
         (
             Entity,
@@ -476,7 +476,7 @@ type Body = (
 
 /// Set the body that went in down where it comes out.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-pub(crate) fn cross(
+pub fn cross(
     mut commands: Commands,
     mut passing: ResMut<Passing>,
     mut came_out: ResMut<CameOut>,

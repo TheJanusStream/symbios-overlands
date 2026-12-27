@@ -73,7 +73,7 @@ use crate::terrain::FinishedHeightMap;
 
 /// What stands fast in the world, as the camera meets it.
 #[derive(SystemParam)]
-pub(crate) struct Solids<'w, 's> {
+pub struct Solids<'w, 's> {
     spatial: SpatialQuery<'w, 's>,
     sensors: Query<'w, 's, (), With<Sensor>>,
     owners: Query<'w, 's, &'static ColliderOf>,
@@ -110,7 +110,7 @@ impl Solids<'_, '_> {
     /// Where a body dropped from `from` comes to stand, `far` under it at the
     /// most: for the drawing tool's walker, which has no physics of its own.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn floor_under(&self, from: Vec3, far: f32) -> Option<f32> {
+    pub fn floor_under(&self, from: Vec3, far: f32) -> Option<f32> {
         let clear = self.clear(from, Dir3::NEG_Y, far);
         (clear < far).then_some(from.y - clear - cfg::ROOF_LENS_BALL_M)
     }
@@ -118,7 +118,7 @@ impl Solids<'_, '_> {
     /// How far from `from` a ball as wide as the lens needs can go that way,
     /// `far` at the most. A ball and not a ray, or the near plane would cut
     /// into a wall the camera stands beside.
-    pub(crate) fn clear(&self, from: Vec3, way: Dir3, far: f32) -> f32 {
+    pub fn clear(&self, from: Vec3, way: Dir3, far: f32) -> f32 {
         let config = ShapeCastConfig {
             // Beside a wall the ball may touch it where it starts, and is on
             // its way out of it.
@@ -229,26 +229,26 @@ enum Phase {
 
 /// One frame's view, before a roof has its say.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Sight {
+pub struct Sight {
     /// What the orbit turns round.
-    pub(crate) focus: Vec3,
+    pub focus: Vec3,
     /// From there to the camera, a unit.
-    pub(crate) back: Dir3,
+    pub back: Dir3,
     /// The distance the player chose.
-    pub(crate) chosen: f32,
+    pub chosen: f32,
     /// How far off the camera stands under the open sky, the ground having had
     /// its say.
-    pub(crate) open_air: f32,
+    pub open_air: f32,
     /// How high over the focus the body's head is.
-    pub(crate) head: f32,
+    pub head: f32,
     /// How far the view may rise close up: to the eyes of a body framed by its
     /// middle, and nothing for one framed by its eyes, or a vehicle.
-    pub(crate) rise: f32,
+    pub rise: f32,
 }
 
 /// What a roof does with the world camera (#2109).
 #[derive(Resource, Clone, Debug, Default)]
-pub(crate) struct UnderARoof {
+pub struct UnderARoof {
     around: Around,
     phase: Phase,
     /// How long (s) `around` has said something else than `phase`.
@@ -285,7 +285,7 @@ pub(crate) struct UnderARoof {
 
 impl UnderARoof {
     /// Where the camera stands this frame, while a roof decides it.
-    pub(crate) fn stands(&self) -> Option<Vec3> {
+    pub fn stands(&self) -> Option<Vec3> {
         self.stands
     }
 
@@ -311,27 +311,27 @@ impl UnderARoof {
     }
 
     /// Whether the camera has come so near that the body is out of its view.
-    pub(crate) fn hides_body(&self) -> bool {
+    pub fn hides_body(&self) -> bool {
         self.hides_body
     }
 
     /// Whether the body is in a room, for the agent's picture and the drawing
     /// tool.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn inside(&self) -> bool {
+    pub fn inside(&self) -> bool {
         self.phase == Phase::Inside
     }
 
     /// How far off the camera stands, for the drawing tool's log.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn distance(&self) -> Option<f32> {
+    pub fn distance(&self) -> Option<f32> {
         self.distance
     }
 
     /// How many of the ways round the body are shut, 0 with no roof over it,
     /// for the drawing tool's log.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn felt(&self) -> usize {
+    pub fn felt(&self) -> usize {
         if self.around.roof {
             self.around.ways_shut()
         } else {
@@ -353,7 +353,7 @@ impl UnderARoof {
     /// One frame: feel what is around, and say where the camera stands.
     /// `wanted` is the player's setting; without it the camera only finds its
     /// way back out.
-    pub(crate) fn step(&mut self, sight: &Sight, wanted: bool, solids: &Solids, dt: f32) {
+    pub fn step(&mut self, sight: &Sight, wanted: bool, solids: &Solids, dt: f32) {
         // Set down somewhere else - a gateway, a landing, a new world: all
         // that was felt and eased belongs to the place it left.
         if self.focus.is_none_or(|was| {
@@ -540,7 +540,7 @@ impl UnderARoof {
     /// Whether the camera, where it stands now, is in the body or so near that
     /// it would see little but the back of a head. Once it is, a hand's breadth
     /// further out before the body is seen again.
-    pub(crate) fn hide_the_body(
+    pub fn hide_the_body(
         &mut self,
         sight: &Sight,
         locomotion: &LocomotionConfig,
@@ -572,7 +572,7 @@ impl UnderARoof {
     /// from there now: the player's own rule, without its easing. `None` where
     /// no roof decides it.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn for_a_picture(&self, sight: &Sight, solids: &Solids) -> Option<Vec3> {
+    pub fn for_a_picture(&self, sight: &Sight, solids: &Solids) -> Option<Vec3> {
         if !self.inside() {
             return None;
         }
@@ -598,7 +598,7 @@ fn settle(off: f32, speed: f32, rate: f32, dt: f32) -> (f32, f32) {
 
 /// How high over its orbit's focus a body's head is, and how far the view may
 /// rise toward its eyes ([`Sight::head`], [`Sight::rise`]).
-pub(crate) fn head_and_rise(
+pub fn head_and_rise(
     locomotion: Option<&LocomotionConfig>,
     framed_by_its_eyes: bool,
 ) -> (f32, f32) {

@@ -1077,7 +1077,7 @@ mod tests {
             ),
             (
                 "src/lib.rs",
-                "pub(crate) fn build_client_app(",
+                "pub fn build_client_app(",
                 "app.insert_resource::<guest::GuestSignIn>(sign_in);",
             ),
             // The tab's kept copy (#1979), beside each of the above.
@@ -1103,7 +1103,7 @@ mod tests {
             ),
             (
                 "src/lib.rs",
-                "pub(crate) fn build_client_app(",
+                "pub fn build_client_app(",
                 "if let Some(sign_in) = guest::sign_in_spot_on_boot() {",
             ),
             (
@@ -1379,14 +1379,14 @@ mod tests {
             did: "did:plc:alice".into(),
             spawned_at: 0.0,
             record_bytes: None,
-            published: crate::seeded_defaults::build_room_for_did("did:plc:alice"),
+            published: crate::worlds::build_room_for_did("did:plc:alice"),
         });
         world.spawn(crate::ui::room::ResetRoomTask {
             task: pending(),
             did: "did:plc:alice".into(),
             spawned_at: 0.0,
             record_bytes: None,
-            published: crate::seeded_defaults::build_room_for_did("did:plc:alice"),
+            published: crate::worlds::build_room_for_did("did:plc:alice"),
         });
         world.spawn(crate::ui::avatar::PublishAvatarTask {
             task: pool.spawn(std::future::pending()),

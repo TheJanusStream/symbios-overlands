@@ -280,7 +280,7 @@ mod tests {
     #[test]
     fn the_grounds_layers_wait_for_the_ground_that_wears_them() {
         bevy::tasks::AsyncComputeTaskPool::get_or_init(Default::default);
-        let mut record = crate::seeded_defaults::build_room(3, "did:plc:layers");
+        let mut record = crate::worlds::build_room(3, "did:plc:layers");
         for generator in record.generators.values_mut() {
             if let crate::pds::GeneratorKind::Terrain(terrain) = &mut generator.kind {
                 terrain.material.texture_size = 32;
@@ -314,7 +314,7 @@ mod tests {
     fn small_world() -> RoomRecord {
         // Every test of a ground starts here, and each may run by itself.
         bevy::tasks::AsyncComputeTaskPool::get_or_init(Default::default);
-        let mut record = crate::seeded_defaults::build_room_for_did(BOB);
+        let mut record = crate::worlds::build_room_for_did(BOB);
         record.geo_source = None;
         for generator in record.generators.values_mut() {
             if let GeneratorKind::Terrain(terrain) = &mut generator.kind {

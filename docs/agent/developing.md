@@ -19,13 +19,13 @@ client wherever a task goes badly.
 ## Bringing a fix live
 
 - `cargo build --profile test-release --bin agent` while the old daemon
-  keeps playing: it runs the code it started with. A change in `src/agent/`
-  builds in about 1 min 45 s; a restart (stop, start, `in_world`) takes
+  keeps playing: it runs the code it started with. A change in `crates/agent/src/`
+  builds in some 15 s, one in the game (`src/`) in about 1 min 45 s; a restart (stop, start, `in_world`) takes
   about 10 s, and the watcher dies with the old daemon - re-arm from 0.
-- A fix to the render tool (`src/render_tool/`) is live with its build:
+- A fix to the render tool (`crates/render/src/`) is live with its build:
   every render is a fresh process, and the daemon never runs it.
-- A fix to the command line alone (`src/agent/requests.rs`, `cli.rs`,
-  `mod.rs` - how an answer is printed, a new flag the daemon already
+- A fix to the command line alone (`crates/agent/src/requests.rs`, `cli.rs`,
+  `lib.rs` - how an answer is printed, a new flag the daemon already
   understands) is live with the build: every command is a fresh process.
   Only a daemon-side fix needs the restart below; batch those and restart
   once, at a pause between tasks.
@@ -208,15 +208,15 @@ checks only for rules that protect data or security. The rules are in
 
 | Path | What |
 |---|---|
-| `src/agent/cli.rs` | the CLI's commands and flags |
-| `src/agent/control/` | the socket protocol, the event log (`events.rs`) |
-| `src/agent/daemon/serve.rs` | one request answered per frame |
-| `src/agent/daemon/status.rs` | `status` |
-| `src/agent/daemon/movement/` | walk, follow, face; flight and wings |
-| `src/agent/daemon/edit/` | `place`/`move`/`remove`, `room`/`avatar` JSON, undo, save, inventory, whole avatars and worlds (`stash.rs`), `zfight.rs` |
-| `src/agent/daemon/look.rs` | `look` |
-| `src/agent/daemon/ui/` | `ui`: the game's windows through AccessKit |
-| `src/agent/daemon/gifts.rs`, `speech.rs`, `travel.rs` | gifts, `say`, `travel` |
+| `crates/agent/src/cli.rs` | the CLI's commands and flags |
+| `crates/agent/src/control/` | the socket protocol, the event log (`events.rs`) |
+| `crates/agent/src/daemon/serve.rs` | one request answered per frame |
+| `crates/agent/src/daemon/status.rs` | `status` |
+| `crates/agent/src/daemon/movement/` | walk, follow, face; flight and wings |
+| `crates/agent/src/daemon/edit/` | `place`/`move`/`remove`, `room`/`avatar` JSON, undo, save, inventory, whole avatars and worlds (`stash.rs`), `zfight.rs` |
+| `crates/agent/src/daemon/look.rs` | `look` |
+| `crates/agent/src/daemon/ui/` | `ui`: the game's windows through AccessKit |
+| `crates/agent/src/daemon/gifts.rs`, `speech.rs`, `travel.rs` | gifts, `say`, `travel` |
 
 Edit-command tests run in a small app, `edit::harness::app_in(AGENT)`,
 the agent standing in its own seeded world. Build test generators from wire

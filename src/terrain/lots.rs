@@ -63,13 +63,13 @@ use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::{RngCore, SeedableRng};
 
 use crate::catalogue::{CatalogueEntry, StructureRole, entries_for, entries_for_room};
+use crate::grown::grow_generator;
 use crate::pds::RoomRecord;
 use crate::pds::generator::{LotSettings, Placement, RoadConfig};
 use crate::pds::sanitize::limits;
 use crate::pds::types::{FP_SCALE, Fp, Fp3, Fp4, TransformData};
 use crate::seeded::sink::FOUNDATION_SINK_M;
 use crate::seeded::{EscalationTier, ProsperityTier, SceneCharacter, ThemeArchetype, fnv1a_64};
-use crate::seeded_defaults::room::grown::grow_generator;
 use crate::state::{CurrentRoomDid, LiveRoomRecord};
 use crate::water::bodies::RoomWater;
 
@@ -991,7 +991,7 @@ fn districts_complete(
 /// saved with its buildings draws them all the same; a layer the record
 /// carries is never grown twice. Returns how many it planted.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn grow_missing_districts(
+pub fn grow_missing_districts(
     record: &mut RoomRecord,
     terrain: &FinishedHeightMap,
     did: &str,
@@ -1605,7 +1605,7 @@ mod tests {
         // And it agrees with the strip, which is the thing it is
         // protecting: anything the predicate calls derived is exactly what
         // `strip_lot_buildings` removes.
-        let mut record = crate::seeded_defaults::build_room_for_did(&urban_did());
+        let mut record = crate::worlds::build_room_for_did(&urban_did());
         record.generators.clear();
         record.placements.clear();
         record.generators.insert(
@@ -1631,7 +1631,7 @@ mod tests {
     #[test]
     fn the_inject_report_names_the_cap_that_emptied_the_lots() {
         let did = urban_did();
-        let mut record = crate::seeded_defaults::build_room_for_did(&did);
+        let mut record = crate::worlds::build_room_for_did(&did);
         let free = 3;
         while record.placements.len() < limits::MAX_PLACEMENTS - free {
             record.placements.push(Placement::Absolute {
@@ -1674,7 +1674,7 @@ mod tests {
     #[test]
     fn inject_places_buildings_and_strip_removes_them() {
         let did = urban_did();
-        let mut record = crate::seeded_defaults::build_room_for_did(&did);
+        let mut record = crate::worlds::build_room_for_did(&did);
         let before_gens = record.generators.len();
         let lots: Vec<BuildingLot> = (0..20)
             .map(|i| lot(i as f32 * 8.0, 0.0, 12.0, 14.0))
@@ -1747,8 +1747,8 @@ mod tests {
         let did = urban_did();
         let lots: Vec<BuildingLot> = (0..400).map(|i| lot(i as f32, 0.0, 10.0, 10.0)).collect();
 
-        let mut a = crate::seeded_defaults::build_room_for_did(&did);
-        let mut b = crate::seeded_defaults::build_room_for_did(&did);
+        let mut a = crate::worlds::build_room_for_did(&did);
+        let mut b = crate::worlds::build_room_for_did(&did);
         let before = a.generators.len();
         let na = inject_lot_buildings(&mut a, &lots, &did, 7, &seed_prefix(7), &Default::default())
             .placed;
@@ -1941,7 +1941,7 @@ mod tests {
         let lots: Vec<BuildingLot> = (0..60)
             .map(|i| lot(i as f32 * 100.0, 0.0, 0.6 + i as f32, 70.0))
             .collect();
-        let mut record = crate::seeded_defaults::build_room_for_did(&did);
+        let mut record = crate::worlds::build_room_for_did(&did);
         let prefix = seed_prefix(4242);
         let placed = inject_lot_buildings(&mut record, &lots, &did, 4242, &prefix, &settings);
         assert_eq!(placed.placed, lots.len());
@@ -2033,7 +2033,7 @@ mod tests {
                     .count()
             };
             let scene = SceneCharacter::even_for_did(&did);
-            let mut before = crate::seeded_defaults::build_room_for_did(&did);
+            let mut before = crate::worlds::build_room_for_did(&did);
             inject_lots(
                 &mut before,
                 &lots,
@@ -2048,7 +2048,7 @@ mod tests {
                 overflow(&before) > 0,
                 "the control (fit {fit}): revision 0 outgrows a small lot"
             );
-            let mut after = crate::seeded_defaults::build_room_for_did(&did);
+            let mut after = crate::worlds::build_room_for_did(&did);
             let report = inject_lots(
                 &mut after, &lots, &did, 4242, &prefix, &settings, true, &scene,
             );
@@ -2112,7 +2112,7 @@ mod tests {
         let megatower = crate::catalogue::by_slug("neon_megatower").expect("the megatower");
         let lots = vec![lot_for(megatower)];
         let prefix = seed_prefix(4242);
-        let mut record = crate::seeded_defaults::build_room_for_did(&did);
+        let mut record = crate::worlds::build_room_for_did(&did);
         let scene = SceneCharacter::even_for_did(&did);
         let report = inject_lots(
             &mut record,
@@ -2202,7 +2202,7 @@ mod tests {
         let lots: Vec<BuildingLot> = (0..30)
             .map(|i| lot(i as f32 * 50.0, 0.0, 40.0, 40.0))
             .collect();
-        let mut record = crate::seeded_defaults::build_room_for_did(&did);
+        let mut record = crate::worlds::build_room_for_did(&did);
         let prefix = seed_prefix(7);
         let report = inject_lot_buildings(&mut record, &lots, &did, 7, &prefix, &settings);
         assert_eq!(report.placed, lots.len());
@@ -2258,7 +2258,7 @@ mod tests {
             .collect();
         assert_eq!(names.len(), 9, "one name per bucket: {names:?}");
 
-        let mut record = crate::seeded_defaults::build_room_for_did(&urban_did());
+        let mut record = crate::worlds::build_room_for_did(&urban_did());
         record.generators.clear();
         record.placements.clear();
         let fitted = lot_generator_name(&prefix, "hall", 7_071);
@@ -2346,7 +2346,7 @@ mod tests {
             };
             let (prosperity, escalation) = lot_character(&scene, &settings);
             let offers = |role| !pool_for(grows, role, prosperity, escalation).is_empty();
-            let mut record = crate::seeded_defaults::build_room_for_did(&did);
+            let mut record = crate::worlds::build_room_for_did(&did);
             let prefix = seed_prefix(99);
             inject_lot_buildings(&mut record, &lots, &did, 99, &prefix, &settings);
             let roles: Vec<StructureRole> = grown(&record, &lots, &prefix)
@@ -2397,7 +2397,7 @@ mod tests {
             .map(|i| lot(i as f32 * 60.0, 0.0, 12.0 + i as f32, 30.0))
             .collect();
         let grow = |tier_bias| {
-            let mut record = crate::seeded_defaults::build_room_for_did(&did);
+            let mut record = crate::worlds::build_room_for_did(&did);
             let settings = LotSettings {
                 tier_bias,
                 ..LotSettings::default()
@@ -2443,7 +2443,7 @@ mod tests {
             .map(|i| lot(i as f32 * 60.0, 0.0, 10.0 + i as f32 * 0.5, 30.0))
             .collect();
         let prefix = seed_prefix(11);
-        let room = crate::seeded_defaults::build_room_for_did(&did);
+        let room = crate::worlds::build_room_for_did(&did);
         let grow = |settings: &LotSettings| {
             let mut record = room.clone();
             inject_lot_buildings(&mut record, &lots, &did, 11, &prefix, settings);
@@ -2484,10 +2484,7 @@ mod tests {
                 .build(&did)
                 .with_shape_seed(11 ^ fnv1a_64(entry.slug()));
             material_finish::apply_socio_finish(&mut want, scene.prosperity, 0.0);
-            crate::seeded_defaults::room::build::scale_about_ground(
-                &mut want,
-                drawn_scale(entry, lot, &peaceful),
-            );
+            crate::grown::scale_about_ground(&mut want, drawn_scale(entry, lot, &peaceful));
             assert!(
                 calm.generators[key] == want,
                 "{key} was ruined or scorched by the scene's escalation"
@@ -2514,7 +2511,7 @@ mod tests {
         let lots: Vec<BuildingLot> = (0..40)
             .map(|i| lot(i as f32 * 60.0, 0.0, 10.0 + i as f32, 30.0))
             .collect();
-        let room = crate::seeded_defaults::build_room_for_did(&did);
+        let room = crate::worlds::build_room_for_did(&did);
         let grow = |settings: &LotSettings| {
             let mut record = room.clone();
             inject_lot_buildings(&mut record, &lots, &did, 13, &seed_prefix(13), settings);
@@ -2552,7 +2549,7 @@ mod tests {
             })
             .collect();
         let prefix = net_prefix(FURNITURE_PREFIX, 0, 3);
-        let room = crate::seeded_defaults::build_room_for_did(&did);
+        let room = crate::worlds::build_room_for_did(&did);
         let grow = |settings: &LotSettings| {
             let mut record = room.clone();
             inject_street_furniture(
@@ -2635,7 +2632,7 @@ mod tests {
     #[test]
     fn a_loaded_record_carrying_its_buildings_is_adopted_untouched() {
         let did = urban_did();
-        let mut record = crate::seeded_defaults::build_room_for_did(&did);
+        let mut record = crate::worlds::build_room_for_did(&did);
         let config = RoadConfig {
             seed: 77,
             ..RoadConfig::default()
@@ -2881,7 +2878,7 @@ mod tests {
         }
         let mut compared = 0;
         for did in [calm, fought] {
-            let seeded = crate::seeded_defaults::build_room_for_did(&did);
+            let seeded = crate::worlds::build_room_for_did(&did);
             for &(theme, bias, (lo, hi)) in &cases {
                 let settings = LotSettings {
                     theme_override: theme.label().to_string(),
@@ -2929,7 +2926,7 @@ mod tests {
     /// each carrying one saved building of its own, its heightmap and that
     /// heightmap's source.
     fn saved_road_room(did: &str, terrain_seed: Option<u64>, configs: &[RoadConfig]) -> RoomRecord {
-        let mut record = crate::seeded_defaults::build_room_for_did(did);
+        let mut record = crate::worlds::build_room_for_did(did);
         let terrain = record
             .generators
             .values_mut()
@@ -3038,10 +3035,8 @@ mod tests {
 
         // Its own ground lands.
         let source = super::super::terrain_source_key(&room_b);
-        app.world_mut().insert_resource(FinishedHeightMap(
-            crate::urban::test_support::pilot_heightmap(),
-            None,
-        ));
+        app.world_mut()
+            .insert_resource(FinishedHeightMap(crate::for_tests::pilot_heightmap(), None));
         app.world_mut().insert_resource(HeightMapSource(source));
         run_frames(&mut app, 4);
         assert!(
@@ -3123,7 +3118,7 @@ mod tests {
                 theme_override: theme.label().to_string(),
                 ..LotSettings::default()
             };
-            let mut record = crate::seeded_defaults::build_room_for_did(&did);
+            let mut record = crate::worlds::build_room_for_did(&did);
             let prefix = seed_prefix(77);
             inject_lot_buildings(&mut record, &lots, &did, 77, &prefix, &settings);
             for (key, generator) in &record.generators {
@@ -3163,7 +3158,7 @@ mod tests {
             prosperity: Some(Fp(0.05)),
             ..LotSettings::default()
         };
-        let mut record = crate::seeded_defaults::build_room_for_did(&did);
+        let mut record = crate::worlds::build_room_for_did(&did);
         let prefix = seed_prefix(19);
         let report = inject_lot_buildings(&mut record, &lots, &did, 19, &prefix, &poor);
         assert!(report.placed > 0);
@@ -3211,7 +3206,7 @@ mod tests {
         let lots: Vec<BuildingLot> = (0..68)
             .map(|i| lot(i as f32 * 50.0, 0.0, 10.0 + i as f32 * 0.5, 30.0))
             .collect();
-        let mut record = crate::seeded_defaults::build_room_for_did(&did);
+        let mut record = crate::worlds::build_room_for_did(&did);
         let prefix = seed_prefix(3);
         inject_lot_buildings(&mut record, &lots, &did, 3, &prefix, &settings);
         let landmarks = grown(&record, &lots, &prefix)
@@ -3237,10 +3232,10 @@ mod tests {
     fn the_report_grows_only_the_districts_a_record_does_not_carry() {
         let did = "did:test:report";
         let config = RoadConfig {
-            seed: crate::urban::test_support::PILOT_ROAD_SEED,
+            seed: crate::for_tests::PILOT_ROAD_SEED,
             ..RoadConfig::default()
         };
-        let mut record = crate::seeded_defaults::build_room_for_did(did);
+        let mut record = crate::worlds::build_room_for_did(did);
         let terrain = record
             .generators
             .values_mut()
@@ -3249,7 +3244,7 @@ mod tests {
         terrain
             .children
             .push(Generator::from_kind(GeneratorKind::RoadNetwork(config)));
-        let hm = FinishedHeightMap(crate::urban::test_support::pilot_heightmap(), None);
+        let hm = FinishedHeightMap(crate::for_tests::pilot_heightmap(), None);
         let planted = grow_missing_districts(&mut record, &hm, did);
         assert!(planted > 0, "an unsaved district is grown for the count");
         let grown = record.clone();
@@ -3286,7 +3281,7 @@ mod tests {
                 focus,
                 ..LotSettings::default()
             };
-            let mut record = crate::seeded_defaults::build_room_for_did(&did);
+            let mut record = crate::worlds::build_room_for_did(&did);
             let prefix = seed_prefix(5);
             inject_lot_buildings(&mut record, &lots, &did, 5, &prefix, &settings);
             let mut by_x: Vec<(f32, StructureRole)> = grown(&record, &lots, &prefix)
@@ -3334,7 +3329,7 @@ mod tests {
     /// A seeded room with the given networks under its terrain and nothing
     /// grown yet.
     fn road_room(did: &str, configs: &[RoadConfig]) -> RoomRecord {
-        let mut record = crate::seeded_defaults::build_room_for_did(did);
+        let mut record = crate::worlds::build_room_for_did(did);
         let terrain = record
             .generators
             .values_mut()
@@ -3353,7 +3348,7 @@ mod tests {
     /// Grow `record`'s districts as a first session does, and hand back the
     /// record a save would keep.
     fn grown_and_saved(record: RoomRecord, did: &str) -> RoomRecord {
-        let mut app = lot_app_on(record, did, crate::urban::test_support::pilot_heightmap());
+        let mut app = lot_app_on(record, did, crate::for_tests::pilot_heightmap());
         run_frames(&mut app, 6);
         app.world().resource::<LiveRoomRecord>().0.clone()
     }
@@ -3361,11 +3356,7 @@ mod tests {
     /// Load `saved` in a fresh session and say whether it came back as it
     /// was saved, with nothing replaced.
     fn adopted_untouched(saved: &RoomRecord, did: &str) -> bool {
-        let mut app = lot_app_on(
-            saved.clone(),
-            did,
-            crate::urban::test_support::pilot_heightmap(),
-        );
+        let mut app = lot_app_on(saved.clone(), did, crate::for_tests::pilot_heightmap());
         run_frames(&mut app, 6);
         let after = &app.world().resource::<LiveRoomRecord>().0;
         !crate::pds::records_differ(saved, after)
@@ -3378,7 +3369,7 @@ mod tests {
 
     fn pilot_network() -> RoadConfig {
         RoadConfig {
-            seed: crate::urban::test_support::PILOT_ROAD_SEED,
+            seed: crate::for_tests::PILOT_ROAD_SEED,
             ..RoadConfig::default()
         }
     }
@@ -3487,21 +3478,15 @@ mod tests {
     fn logging_out_and_back_into_the_same_room_keeps_its_district() {
         let did = "did:test:relog";
         let saved = grown_and_saved(road_room(did, &[pilot_network()]), did);
-        let mut app = lot_app_on(
-            saved.clone(),
-            did,
-            crate::urban::test_support::pilot_heightmap(),
-        );
+        let mut app = lot_app_on(saved.clone(), did, crate::for_tests::pilot_heightmap());
         run_frames(&mut app, 4);
         // Logout tears the ground down; the next login builds it again.
         app.world_mut().remove_resource::<FinishedHeightMap>();
         app.world_mut().remove_resource::<HeightMapSource>();
         run_frames(&mut app, 2);
         let source = super::super::terrain_source_key(&saved);
-        app.world_mut().insert_resource(FinishedHeightMap(
-            crate::urban::test_support::pilot_heightmap(),
-            None,
-        ));
+        app.world_mut()
+            .insert_resource(FinishedHeightMap(crate::for_tests::pilot_heightmap(), None));
         app.world_mut().insert_resource(HeightMapSource(source));
         run_frames(&mut app, 4);
         assert!(
@@ -3527,11 +3512,7 @@ mod tests {
     fn a_terrain_edit_regrows_the_district_on_the_new_ground() {
         let did = "did:test:terrain";
         let saved = grown_and_saved(road_room(did, &[pilot_network()]), did);
-        let mut app = lot_app_on(
-            saved.clone(),
-            did,
-            crate::urban::test_support::pilot_heightmap(),
-        );
+        let mut app = lot_app_on(saved.clone(), did, crate::for_tests::pilot_heightmap());
         run_frames(&mut app, 4);
         // The owner edits the terrain: the record changes now, the ground a
         // regeneration later.
@@ -3575,11 +3556,7 @@ mod tests {
     fn a_ground_colour_edit_keeps_the_saved_district() {
         let did = "did:test:recolour";
         let saved = grown_and_saved(road_room(did, &[pilot_network()]), did);
-        let mut app = lot_app_on(
-            saved.clone(),
-            did,
-            crate::urban::test_support::pilot_heightmap(),
-        );
+        let mut app = lot_app_on(saved.clone(), did, crate::for_tests::pilot_heightmap());
         run_frames(&mut app, 4);
         let mut edited = saved.clone();
         for g in edited.generators.values_mut() {
@@ -3604,10 +3581,8 @@ mod tests {
         // it settle on the record first, and then a lot layer keyed on the
         // paint passed too (#1743's critic put the bug back and it did).
         app.world_mut().resource_mut::<LiveRoomRecord>().0 = edited.clone();
-        app.world_mut().insert_resource(FinishedHeightMap(
-            crate::urban::test_support::pilot_heightmap(),
-            None,
-        ));
+        app.world_mut()
+            .insert_resource(FinishedHeightMap(crate::for_tests::pilot_heightmap(), None));
         app.world_mut().insert_resource(HeightMapSource(source));
         run_frames(&mut app, 4);
         // A regrow of a deterministic district puts back the same bytes, so
@@ -3632,7 +3607,7 @@ mod tests {
         use crate::pds::{LandShapeKind, ShapedPiece};
         let did = "did:test:shaped";
         let saved = grown_and_saved(road_room(did, &[pilot_network()]), did);
-        let land = crate::urban::test_support::pilot_heightmap;
+        let land = crate::for_tests::pilot_heightmap;
         let mut app = lot_app_on(saved.clone(), did, land());
         run_frames(&mut app, 4);
         let mut edited = saved.clone();
@@ -3683,10 +3658,8 @@ mod tests {
     fn berlin_lands(app: &mut App) {
         app.world_mut()
             .remove_resource::<super::super::geo::GeoTerrainFallback>();
-        app.world_mut().insert_resource(FinishedHeightMap(
-            crate::urban::test_support::pilot_heightmap(),
-            None,
-        ));
+        app.world_mut()
+            .insert_resource(FinishedHeightMap(crate::for_tests::pilot_heightmap(), None));
     }
 
     fn carries_lots(app: &App) -> bool {
@@ -3708,11 +3681,7 @@ mod tests {
         for lost in [GeoLoss::Terrain, GeoLoss::LandUse] {
             let did = "did:test:standin";
             let unsaved = road_room(did, &[pilot_network()]);
-            let mut app = lot_app_on(
-                unsaved.clone(),
-                did,
-                crate::urban::test_support::pilot_heightmap(),
-            );
+            let mut app = lot_app_on(unsaved.clone(), did, crate::for_tests::pilot_heightmap());
             lose(&mut app, lost);
             run_frames(&mut app, 6);
             assert!(
@@ -3761,11 +3730,7 @@ mod tests {
         let saved = grown_and_saved(road_room(did, &[pilot_network()]), did);
         assert!(layer_content(&saved, 0, &pilot_network()).0);
         for lost in [GeoLoss::Terrain, GeoLoss::LandUse] {
-            let mut app = lot_app_on(
-                saved.clone(),
-                did,
-                crate::urban::test_support::pilot_heightmap(),
-            );
+            let mut app = lot_app_on(saved.clone(), did, crate::for_tests::pilot_heightmap());
             lose(&mut app, lost);
             run_frames(&mut app, 6);
             assert!(
@@ -3787,11 +3752,7 @@ mod tests {
             );
         }
         for lost in [GeoLoss::Streets, GeoLoss::StreetLevel] {
-            let mut app = lot_app_on(
-                saved.clone(),
-                did,
-                crate::urban::test_support::pilot_heightmap(),
-            );
+            let mut app = lot_app_on(saved.clone(), did, crate::for_tests::pilot_heightmap());
             lose(&mut app, lost);
             run_frames(&mut app, 6);
             widen_the_streets(&mut app);
@@ -3814,11 +3775,7 @@ mod tests {
         use super::super::geo::GeoLoss;
         let did = "did:test:standin:terrain";
         let saved = grown_and_saved(road_room(did, &[pilot_network()]), did);
-        let mut app = lot_app_on(
-            saved.clone(),
-            did,
-            crate::urban::test_support::pilot_heightmap(),
-        );
+        let mut app = lot_app_on(saved.clone(), did, crate::for_tests::pilot_heightmap());
         run_frames(&mut app, 4);
         let mut edited = saved.clone();
         for g in edited.generators.values_mut() {
@@ -3858,18 +3815,12 @@ mod tests {
         use super::super::geo::GeoLoss;
         let did = "did:test:standin:undo";
         let saved = grown_and_saved(road_room(did, &[pilot_network()]), did);
-        let mut app = lot_app_on(
-            saved.clone(),
-            did,
-            crate::urban::test_support::pilot_heightmap(),
-        );
+        let mut app = lot_app_on(saved.clone(), did, crate::for_tests::pilot_heightmap());
         run_frames(&mut app, 4);
         // A visit later in the session lands a stand-in for the same terrain.
         lose(&mut app, GeoLoss::Terrain);
-        app.world_mut().insert_resource(FinishedHeightMap(
-            crate::urban::test_support::pilot_heightmap(),
-            None,
-        ));
+        app.world_mut()
+            .insert_resource(FinishedHeightMap(crate::for_tests::pilot_heightmap(), None));
         run_frames(&mut app, 4);
         widen_the_streets(&mut app);
         run_frames(&mut app, 4);
@@ -3902,7 +3853,7 @@ mod tests {
             ..pilot_network()
         };
         let mut record = road_room(did, &[props_only]);
-        let hm = FinishedHeightMap(crate::urban::test_support::pilot_heightmap(), None);
+        let hm = FinishedHeightMap(crate::for_tests::pilot_heightmap(), None);
         assert!(grow_missing_districts(&mut record, &hm, did) > 0);
         assert_eq!(
             grow_missing_districts(&mut record, &hm, did),
@@ -3937,7 +3888,7 @@ mod tests {
             ..pilot_network()
         };
         assert_eq!(layer_content(&saved, 0, &with_props), (true, false));
-        let mut app = lot_app_on(saved, did, crate::urban::test_support::pilot_heightmap());
+        let mut app = lot_app_on(saved, did, crate::for_tests::pilot_heightmap());
         run_frames(&mut app, 6);
         let after = &app.world().resource::<LiveRoomRecord>().0;
         assert_eq!(

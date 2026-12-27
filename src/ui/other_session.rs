@@ -144,7 +144,7 @@ mod tests {
     /// other session's history.
     #[test]
     fn keep_mine_leaves_live_alone_and_take_theirs_is_a_foreign_write() {
-        let mine = crate::seeded_defaults::build_room_for_did("did:plc:mine");
+        let mine = crate::worlds::build_room_for_did("did:plc:mine");
         let mut theirs = mine.clone();
         theirs
             .traits

@@ -87,9 +87,9 @@ pub(crate) fn looping_construct_playback(
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Emitter {
     /// Heard at full strength out to here (m).
-    pub(crate) reach: f32,
+    pub reach: f32,
     /// The least and the most silence between two passes, in seconds.
-    pub(crate) rest: Option<(f64, f64)>,
+    pub rest: Option<(f64, f64)>,
     /// What sets its place on the wall clock apart from another's of the same
     /// length ([`crate::sound_clock::SoundClock`]): read from the record, so
     /// every visitor has the same one.
@@ -99,7 +99,7 @@ pub struct Emitter {
 impl Emitter {
     /// The emitter `carry` describes. One `worn` on a body reaches no further
     /// than [`MAX_WORN_SOUND_REACH_M`](limits::MAX_WORN_SOUND_REACH_M).
-    pub(crate) fn of(carry: Option<&crate::pds::SoundCarry>, seed: u64, worn: bool) -> Self {
+    pub fn of(carry: Option<&crate::pds::SoundCarry>, seed: u64, worn: bool) -> Self {
         let reach = carry.map_or(DEFAULT_REACH_M, |carry| carry.reach.0);
         let most = if worn {
             limits::MAX_WORN_SOUND_REACH_M
@@ -127,11 +127,7 @@ impl Emitter {
 
     /// The clock its clip of `secs` plays by, looping from `loop_start` or,
     /// if it rests, whole.
-    pub(crate) fn clock(
-        &self,
-        loop_start: Option<std::time::Duration>,
-        secs: f64,
-    ) -> Option<SoundClock> {
+    pub fn clock(&self, loop_start: Option<std::time::Duration>, secs: f64) -> Option<SoundClock> {
         match self.rest {
             Some(rest) => SoundClock::resting(self.seed, secs, rest),
             None => {
@@ -157,7 +153,7 @@ impl Emitter {
 /// `Envelope` first - so the start is the sample the mixdown folded its tail
 /// into, never one a clamp moved. Shared by both looping world players: this
 /// file's construct emitters and the ambient bed's player.
-pub(crate) fn baked_loop_start(audio: &SovereignAudioConfig) -> Option<std::time::Duration> {
+pub fn baked_loop_start(audio: &SovereignAudioConfig) -> Option<std::time::Duration> {
     use bevy_symbios_audio::ClampToEnvelope as _;
     let SovereignAudioConfig::Sequence { .. } = audio else {
         return None;
@@ -638,9 +634,9 @@ pub fn poll_spatial_audio_tasks(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::tools::my_teleporter::teleporter_hum_patch;
     use crate::pds::SovereignAssetReference;
     use crate::sound_bake::bake_construct_wav_bytes;
+    use overlands_catalogue::items::tools::my_teleporter::teleporter_hum_patch;
 
     fn ready_entry() -> BakedAudioEntry {
         BakedAudioEntry::Ready(BakedClip::default())
@@ -802,7 +798,7 @@ mod tests {
     /// Seed 3's ambient recipe, as a construct can carry it.
     fn seeded_recipe() -> bevy_symbios_audio::SequenceRecipe {
         let scene = crate::seeded::SceneCharacter::for_did("did:plc:loop_start");
-        crate::seeded_defaults::AmbientRecipe::from_scene(&scene, 3).recipe
+        overlands_worlds::AmbientRecipe::from_scene(&scene, 3).recipe
     }
 
     /// #1341: a construct's looping player of a baked sequence starts every

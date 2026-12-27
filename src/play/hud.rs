@@ -375,7 +375,7 @@ pub fn panel_lines(
 /// A new world (`world_seen` is the last frame's) lets go of what the panel
 /// held: a result belongs to the world it was set in, and a journey can be
 /// shorter than the hold.
-pub(crate) fn record_results(
+pub fn record_results(
     mut messages: MessageReader<PlayEvent>,
     room: Option<Res<CurrentRoomDid>>,
     mut bests: ResMut<BestTimes>,

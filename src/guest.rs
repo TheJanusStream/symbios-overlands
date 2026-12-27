@@ -1623,7 +1623,7 @@ mod tests {
         // stale entry both fail. The render tool's avatar editor builds its
         // App around the stand-in session it has just inserted, and no guest
         // ever runs the render tool.
-        const SANCTIONED: &[(&str, usize)] = &[("src/render_tool/editor.rs", 1)];
+        const SANCTIONED: &[(&str, usize)] = &[("crates/render/src/editor.rs", 1)];
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut offenders = Vec::new();
         let mut optional = 0;

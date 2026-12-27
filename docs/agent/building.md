@@ -685,8 +685,8 @@ every trap below in their comments.
 
 **Seventy-two street grammars to read** (#1598): every theme's street
 house, long block and low building is a `.cga` file,
-`src/catalogue/items/<theme>/street_{house,block,low}.cga`, each written to
-one set of conventions (`src/catalogue/items/street/`'s docs): inset
+`crates/catalogue/src/items/<theme>/street_{house,block,low}.cga`, each written to
+one set of conventions (`crates/catalogue/src/items/street/`'s docs): inset
 facades, windows that are real openings with a room behind them, party
 walls, a door up a step, `Pick`s for what the whole building must agree
 on. Place one as any catalogue entry (`A place medieval_street_house ...`);
@@ -826,7 +826,7 @@ main eave cut) is quicker and better by hand.
   before building on it.
 - **A grammar can light a texture's windows.** The Cyberpunk towers'
   glass is a stack-bond `Brick` (cells the panes, mortar the frames,
-  `src/catalogue/items/cyberpunk/facade.rs`), and neither the texture nor
+  `crates/catalogue/src/items/cyberpunk/facade.rs`), and neither the texture nor
   `emission_strength` - which lights frames and panes alike - can light one
   pane and not the next. A Shape node laid over the glass prim, its
   footprint the prim's plus 1.5 cm a side, `Extrude` to its height and

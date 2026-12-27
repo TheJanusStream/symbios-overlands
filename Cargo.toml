@@ -17,7 +17,7 @@ autotests = false
 # the geodata decoders (crates/geodata, #1580). Keeping them in one workspace
 # gives a shared lockfile, target dir, and feature unification.
 [workspace]
-members = ["crates/gen-jobs", "crates/gen-worker", "crates/geodata", "crates/programs", "crates/records", "crates/transform-gizmo-bevy", "crates/vehicles"]
+members = ["crates/agent", "crates/catalogue", "crates/gen-jobs", "crates/gen-worker", "crates/geodata", "crates/programs", "crates/records", "crates/render", "crates/transform-gizmo-bevy", "crates/vehicles", "crates/worlds"]
 # Which packages a bare `cargo test` / `cargo clippy` / `cargo nextest run`
 # actually selects (#1147).
 #
@@ -34,7 +34,7 @@ members = ["crates/gen-jobs", "crates/gen-worker", "crates/geodata", "crates/pro
 # wasm-only binary with nothing to test on native, and the wasm check
 # already says `--workspace` explicitly to cover it. The gizmo copy is in so
 # fmt, clippy and the doc gate hold it to this repository's standard.
-default-members = [".", "crates/gen-jobs", "crates/geodata", "crates/programs", "crates/records", "crates/transform-gizmo-bevy", "crates/vehicles"]
+default-members = [".", "crates/agent", "crates/catalogue", "crates/gen-jobs", "crates/geodata", "crates/programs", "crates/records", "crates/render", "crates/transform-gizmo-bevy", "crates/vehicles", "crates/worlds"]
 
 [features]
 # Native allocation tracer (#811): wraps the global allocator and prints a
@@ -49,6 +49,9 @@ alloc-trace = []
 # that are WebGL2's rather than the web's on the `webgl2` cfg `build.rs`
 # sets (wasm32 without this feature). Native builds ignore it.
 webgpu = ["bevy/webgpu"]
+# What the tests of the crates above the game (`crates/agent`, `crates/render`) ask of it. On in tests only, through
+# `[dev-dependencies]`.
+test-kit = ["dep:inventory", "overlands-records/test-kit"]
 
 [workspace.dependencies]
 # What more than one crate of the workspace asks for, once: the versions and, above all, the features. A crate that asked
@@ -133,10 +136,48 @@ fast-surface-nets = "0.2"
 ndshape = "0.3"
 bincode = "1.3"
 tokio = { version = "1", features = ["rt", "macros"] }
+# 0.43.1, not 0.43.0: that release broke egui's shader on wasm. No default
+# features (#1576): its `bevy_ui` default would pull Bevy UI back in.
+bevy_egui = { version = "0.43.1", default-features = false, features = [
+    "manage_clipboard",
+    "open_url",
+    "default_fonts",
+    "render",
+    "picking",
+] }
+egui_ltreeview = "0.9"
+# No "bevy_egui" feature: its focus gate is all-or-nothing and privately
+# scheduled, which made right-drag dead over GUI windows. `camera.rs` owns
+# the equivalent gate with a right-button override instead (#702).
+bevy_panorbit_camera = "0.36"
+bevy_symbios_ground = { version = "0.8", features = ["physics"] }
+bevy_symbios_avatar = "0.30"
+# Only the decoders the app actually needs (#1153). Default features
+# compile all sixteen - including exr, tiff, gif and the rav1e AV1
+# encoder - and `decode_image_capped` sniffs format from magic bytes, so
+# every compiled decoder is reachable from an untrusted PDS blob or peer
+# avatar. The dimension cap bounds a pixel bomb, not decoder complexity.
+# Features are additive across the graph, so bevy_image's own png/hdr/
+# ktx2 still arrive; this is a pure subtraction of what nothing asks for.
+# png also carries the encoder the render tool writes contact sheets with.
+image = { version = "0.25", default-features = false, features = [
+    "png",
+    "jpeg",
+    "webp",
+] }
+clap = { version = "4", features = ["derive"] }
+webbrowser = "1.0"
+# What a test program is handed before its first test: see `src/vehicles.rs`, `ForTests`. In the graph already, through Bevy.
+inventory = "0.3"
 gen-jobs = { path = "crates/gen-jobs" }
 geodata = { path = "crates/geodata" }
+overlands-agent = { path = "crates/agent" }
+overlands-catalogue = { path = "crates/catalogue" }
 overlands-records = { path = "crates/records" }
+overlands-render = { path = "crates/render" }
 overlands-vehicles = { path = "crates/vehicles" }
+overlands-worlds = { path = "crates/worlds" }
+transform-gizmo-bevy = { path = "crates/transform-gizmo-bevy" }
 symbios-overlands = { path = "." }
 
 [workspace.package]
@@ -164,22 +205,11 @@ half.workspace = true
 # Both are in the program through egui already, so they add nothing to it.
 ab_glyph = "0.2.33"
 epaint_default_fonts = "0.36.2"
-# 0.43.1, not 0.43.0: that release broke egui's shader on wasm. No default
-# features (#1576): its `bevy_ui` default would pull Bevy UI back in.
-bevy_egui = { version = "0.43.1", default-features = false, features = [
-    "manage_clipboard",
-    "open_url",
-    "default_fonts",
-    "render",
-    "picking",
-] }
-egui_ltreeview = "0.9"
-# No "bevy_egui" feature: its focus gate is all-or-nothing and privately
-# scheduled, which made right-drag dead over GUI windows. `camera.rs` owns
-# the equivalent gate with a right-button override instead (#702).
-bevy_panorbit_camera = "0.36"
+bevy_egui.workspace = true
+egui_ltreeview.workspace = true
+bevy_panorbit_camera.workspace = true
 bevy_symbios = "0.12"
-bevy_symbios_ground = { version = "0.8", features = ["physics"] }
+bevy_symbios_ground.workspace = true
 # Its default features stay off proto-blue-oauth's, without which our own
 # line below cannot keep OpenSSL out of the graph (#1178). 0.8's public
 # `auth::AtprotoSession.session` is a proto-blue-oauth 0.3 session, so the two
@@ -195,14 +225,14 @@ bevy_symbios_audio.workspace = true
 # Our copy of upstream 0.11.0's Bevy integration, ported to Bevy 0.20
 # (crates/transform-gizmo-bevy, README there): upstream lags Bevy releases
 # by months, and the Bevy upgrade (#1634) should not wait on it.
-transform-gizmo-bevy = { path = "crates/transform-gizmo-bevy" }
+transform-gizmo-bevy.workspace = true
 symbios-avatar.workspace = true
 symbios.workspace = true
 symbios-turtle-3d.workspace = true
 symbios-shape.workspace = true
 bevy_symbios_shape.workspace = true
 symbios-tensor.workspace = true
-bevy_symbios_avatar = "0.30"
+bevy_symbios_avatar.workspace = true
 gen-jobs.workspace = true
 # Geodata regions (#1580): where a region's square of Berlin lies, the
 # GDI Berlin request URLs, and the decoders for what they answer. The app
@@ -222,19 +252,7 @@ serde.workspace = true
 # `wasmbind` backs the clock + local timezone with JS Date on wasm32
 # (std::time panics there - known gotcha).
 chrono.workspace = true
-# Only the decoders the app actually needs (#1153). Default features
-# compile all sixteen - including exr, tiff, gif and the rav1e AV1
-# encoder - and `decode_image_capped` sniffs format from magic bytes, so
-# every compiled decoder is reachable from an untrusted PDS blob or peer
-# avatar. The dimension cap bounds a pixel bomb, not decoder complexity.
-# Features are additive across the graph, so bevy_image's own png/hdr/
-# ktx2 still arrive; this is a pure subtraction of what nothing asks for.
-# png also carries the encoder the render tool writes contact sheets with.
-image = { version = "0.25", default-features = false, features = [
-    "png",
-    "jpeg",
-    "webp",
-] }
+image.workspace = true
 futures-lite.workspace = true
 reqwest.workspace = true
 tokio.workspace = true
@@ -287,11 +305,16 @@ hound = "3.5"
 # very packets lewton will read, before lewton allocates from them (#1560).
 ogg = "0.8"
 overlands-records.workspace = true
+inventory = { workspace = true, optional = true }
 
 [dev-dependencies]
-# The game does not know its vehicles (`src/vehicles.rs`); its tests do, and stand people and craft up by them.
+# The game knows neither its vehicles (`src/vehicles.rs`) nor its catalogue nor the seeded worlds
+# (`overlands_records::{catalogue, worlds}`); its tests know them all, and stand people, craft and worlds up by them.
+overlands-catalogue.workspace = true
 overlands-records = { workspace = true, features = ["test-kit"] }
 overlands-vehicles = { workspace = true, features = ["test-kit"] }
+overlands-worlds = { workspace = true, features = ["test-kit"] }
+inventory.workspace = true
 glam = "0.33"
 # Bevy's Vorbis decoder (already in the graph): the #1560 tests check that a
 # crafted stream's identification header is one lewton accepts, so the
@@ -300,7 +323,9 @@ lewton = "0.10"
 # The font parser epaint 0.36 reads faces with (already in the graph): the
 # UI glyph-coverage guard asks each bundled face's charmap directly, because
 # epaint's `has_glyph` compares faces, not glyphs (#1105).
-skrifa = "0.44"
+# Without the word `default`, which adds nothing to what epaint asks for: with it the tests of the game and those of the
+# other crates would each build everything above skrifa for themselves.
+skrifa = { version = "0.44", default-features = false, features = ["autohint_shaping", "std"] }
 # The web worker's codec (already in the graph, through gen-jobs): a built body
 # is read back over msgpack as the browser reads it, so what crosses the worker
 # is tested over the bytes it really crosses in (#1875).
@@ -317,25 +342,15 @@ naga = { version = "30", default-features = false, features = ["wgsl-in"] }
 wgpu-naga-bridge = "30"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-# The headless render tool's animated output (`--frames N`, `.gif`). `gif`
-# is the encoder + decoder; `color_quant` is the NeuQuant palette fit behind
-# the tool's own global-palette quantiser. Native-only like the tool itself:
-# nothing on wasm writes a GIF.
-gif = "0.14"
-color_quant = "1.1"
-# The Catalogue's pictures are packed by the render tool (#2081) as lossy WebP,
-# which `image` itself does not write; the crate it reads them with does, and is
-# in the graph already.
-image-webp = "0.2.5"
 tiny_http = "0.12"
 # The shared HTTP runtime in `src/basis/http.rs` is multi-threaded (several
 # `IoTaskPool` workers block on it at once). Named here since 0.20's graph no
 # longer brings the feature along; tokio's multi-threaded runtime does not
 # build for wasm32, hence a native-only line beside the shared one.
 tokio = { version = "1", features = ["rt-multi-thread"] }
-webbrowser = "1.0"
+webbrowser.workspace = true
 arboard = "3"
-clap = { version = "4", features = ["derive"] }
+clap.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # `Response::bytes_stream`: a body is read piece by piece in the browser too,
@@ -467,7 +482,11 @@ lto = false        # the ~25 minutes: 24 whole-program Bevy links
 #   "s" in 16 units, incremental         149 to 195 s      9 to 12 GB        4149 s
 #   as below                             90 to 112 s       8 GB              3255 s
 opt-level = 1
-codegen-units = 256
+# So many units that the compiler need not pack modules together that have nothing to do with each other. At 256 it did:
+# one changed number in `ui/catalogue.rs` built 118 of the 256 again, now it builds 19. A new line there costs the game's
+# own tests 76 s where it cost 100 (2026-12-27, 6 jobs). A build of our crates from nothing takes 5 percent longer, and
+# the tests run as fast as before; 4096 units were no better.
+codegen-units = 1024
 strip = false      # a failing gate should still print a legible backtrace
 # A test must be able to unwind, so cargo builds every test - and all it depends
 # on - with `panic = "unwind"` whatever a profile says, and heeds `abort` for the
@@ -490,3 +509,4 @@ incremental = true
 
 [profile.test-release.package."*"]
 opt-level = 2
+codegen-units = 256

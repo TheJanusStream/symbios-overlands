@@ -1,0 +1,39 @@
+[package]
+name = "overlands-agent"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "The agent client of Symbios Overlands (#1413): the game without a window, driven from the command line, signed in as an account of its own."
+
+# Unix only, like the client itself: it keeps the account's credentials in owner-only files.
+[dependencies]
+# For every target: Bevy's derives look for it here and nowhere else.
+bevy.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+avian3d.workspace = true
+bevy_egui.workspace = true
+bevy_panorbit_camera.workspace = true
+bevy_symbios_avatar.workspace = true
+bevy_symbios_ground.workspace = true
+bevy_symbios_multiuser.workspace = true
+bevy_symbios_texture.workspace = true
+chrono.workspace = true
+clap.workspace = true
+egui_ltreeview.workspace = true
+futures-lite.workspace = true
+image.workspace = true
+proto-blue-oauth.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+symbios-avatar.workspace = true
+symbios-overlands.workspace = true
+symbios-shape.workspace = true
+webbrowser.workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
+inventory.workspace = true
+overlands-catalogue.workspace = true
+overlands-vehicles.workspace = true
+overlands-worlds.workspace = true
+symbios-overlands = { workspace = true, features = ["test-kit"] }

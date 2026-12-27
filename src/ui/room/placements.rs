@@ -225,7 +225,7 @@ pub(super) fn anchor_xz(player_pose: Option<PlayerPose>) -> [f32; 2] {
 /// Fresh `Absolute` at the player's feet: snapped, so Y is a surface
 /// offset and 0 lands it exactly on the ground at the anchor. The agent's
 /// `place` (#1422) puts a catalogue item down with this too.
-pub(crate) fn new_absolute_placement(target: String, anchor: [f32; 2]) -> Placement {
+pub fn new_absolute_placement(target: String, anchor: [f32; 2]) -> Placement {
     Placement::Absolute {
         generator_ref: target,
         transform: TransformData {
@@ -1694,7 +1694,7 @@ mod tests {
                     .collect(),
                 line: None,
             }],
-            ..crate::seeded_defaults::build_room_for_did("")
+            ..crate::worlds::build_room_for_did("")
         };
         let mut selected = Some(0);
         let mut picked = Some((0, 2));
@@ -1843,7 +1843,7 @@ mod tests {
     /// 1024" forever.
     #[test]
     fn a_long_placement_list_draws_only_what_fits() {
-        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:rows");
+        let mut record = crate::worlds::build_room_for_did("did:plc:rows");
         record.generators.clear();
         record
             .generators
@@ -2404,7 +2404,7 @@ mod tests {
         house.children = vec![shape(9), wing, shape(9)];
         let mut tower = shape(5);
         tower.children = vec![shape(6)];
-        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:seeds");
+        let mut record = crate::worlds::build_room_for_did("did:plc:seeds");
         record.generators.insert("house".into(), house);
         record.generators.insert("tower".into(), tower);
         record

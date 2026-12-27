@@ -25,7 +25,7 @@ not repeat it, it says how to use it well.
 
 ## What it is
 
-`src/agent/` + `crates/programs/src/bin/agent.rs` (Unix only). A background daemon runs the
+`crates/agent/src/` + `crates/programs/src/bin/agent.rs` (Unix only). A background daemon runs the
 game's own client headless - same plugins, same physics, same network - and
 a CLI talks to it over a Unix socket. To everyone in the world the agent is
 an ordinary player: no badge, no protocol difference. Every CLI command
@@ -45,7 +45,7 @@ between commands, a wrapper script stands in for the `A()` function below.
 
 1. Build: `cargo build --profile test-release --bin agent`. **Never** plain
    `--release` (fat LTO: ~10 minutes and 8 GB per link). A first build is
-   ~8 minutes; after that, a change in `src/agent/` is a few minutes.
+   ~8 minutes; after that, a change in `crates/agent/src/` takes some 15 seconds.
 2. Sign-in is a person's job, done once in a browser (`agent login`); the
    session is saved and resumed from then on. `agent accounts` lists saved
    sessions. Never sign in as the admin's own account: the relay lets one

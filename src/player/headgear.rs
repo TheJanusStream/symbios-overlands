@@ -27,7 +27,7 @@ const OVER: f32 = 0.15;
 
 /// The hat `body` is dressed in, for its build; `None` for a bare head, and
 /// for a beast or a bird, whose hair is not a person's.
-pub(crate) fn hat_worn(body: &EngineAvatarRecord, worn: &[ResolvedAttachment]) -> Option<Hat> {
+pub fn hat_worn(body: &EngineAvatarRecord, worn: &[ResolvedAttachment]) -> Option<Hat> {
     hat_among(body, worn, hat_of)
 }
 

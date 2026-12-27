@@ -55,7 +55,7 @@ pub(crate) type Said = Result<Vec<PlacedHalf>, Why>;
 /// The openings of the regions somebody looked into. Forgotten with the
 /// session. One board with many readers: a clone reads and writes the same.
 #[derive(Resource, Clone, Default)]
-pub(crate) struct OverThere(Arc<Mutex<Board>>);
+pub struct OverThere(Arc<Mutex<Board>>);
 
 #[derive(Default)]
 struct Board {
@@ -67,14 +67,14 @@ struct Board {
 impl OverThere {
     /// Look into the region `did`: what is known of it, asking where that is
     /// nothing or old. `None` while the first answer is on its way.
-    pub(crate) fn look(&self, did: &str) -> Option<Said> {
+    pub fn look(&self, did: &str) -> Option<Said> {
         let mut board = self.board();
         board.wanted.insert(did.to_owned());
         board.known.get(did).map(|(_, said)| said.clone())
     }
 
     /// What is known of `did`, asking nobody.
-    pub(crate) fn known(&self, did: &str) -> Option<Said> {
+    pub fn known(&self, did: &str) -> Option<Said> {
         self.board().known.get(did).map(|(_, said)| said.clone())
     }
 
@@ -82,15 +82,15 @@ impl OverThere {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    #[cfg(test)]
-    pub(crate) fn told(did: &str, said: Said) -> Self {
+    #[cfg(any(test, feature = "test-kit"))]
+    pub fn told(did: &str, said: Said) -> Self {
         let there = Self::default();
         there.board().known.insert(did.to_owned(), (0.0, said));
         there
     }
 
-    #[cfg(test)]
-    pub(crate) fn asked(&self) -> Vec<String> {
+    #[cfg(any(test, feature = "test-kit"))]
+    pub fn asked(&self) -> Vec<String> {
         self.board().wanted.iter().cloned().collect()
     }
 }

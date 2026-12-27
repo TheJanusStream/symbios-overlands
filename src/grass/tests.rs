@@ -946,7 +946,7 @@ fn a_clumpier_grass_reads_the_tiles_density_anew() {
 #[test]
 fn a_share_without_colours_flowers_nowhere() {
     let mut profile =
-        crate::grass::profile::derived_profile(&crate::seeded_defaults::build_room_for_did(""));
+        crate::grass::profile::derived_profile(&crate::worlds::build_room_for_did(""));
     profile.flowers.clear();
     profile.flower_share = 0.5;
     let laid = ground_grass(&profile, &VegetationWind::default());

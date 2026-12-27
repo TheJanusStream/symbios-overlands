@@ -36,7 +36,7 @@ impl Suggestions {
         let stream = self
             .seed
             .wrapping_add(n.wrapping_mul(0x9E37_79B9_7F4A_7C15));
-        crate::seeded_defaults::room::identity::derive(&scene, stream, self.berlin)
+        crate::worlds::identity(&scene, stream, self.berlin)
     }
 }
 
@@ -183,8 +183,7 @@ mod tests {
             seed: 42,
             berlin: None,
         };
-        let own =
-            crate::seeded_defaults::room::identity::derive(&SceneCharacter::for_seed(42), 42, None);
+        let own = crate::worlds::identity(&SceneCharacter::for_seed(42), 42, None);
         assert_eq!(suggestions.nth(0), own);
         let names: std::collections::HashSet<String> =
             (0..8).map(|n| suggestions.nth(n).name).collect();

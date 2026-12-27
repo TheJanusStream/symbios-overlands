@@ -171,7 +171,7 @@ fn primitive_wire_fixture_is_a_fixed_point() {
 #[test]
 fn seeded_room_bytes_are_pinned() {
     use symbios_overlands::seeded::fnv1a_64;
-    use symbios_overlands::seeded_defaults::room::build::build_room_with_source;
+    use symbios_overlands::worlds::build_room_with_source;
 
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/seeded_rooms.txt");
     let got: Vec<String> = (1..=12u64)
@@ -241,7 +241,7 @@ fn seeded_berlin_room_bytes_are_pinned() {
         .filter(|&seed| RegionSource::for_seed(seed).kind == SourceKind::Berlin)
         .take(3)
         .map(|seed| {
-            let room = symbios_overlands::seeded_defaults::build_room(seed, "did:plc:corpus");
+            let room = symbios_overlands::worlds::build_room(seed, "did:plc:corpus");
             let source = room.geo_source.as_ref().expect("a Berlin draw");
             let mut names: Vec<&String> = room.generators.keys().collect();
             names.sort();

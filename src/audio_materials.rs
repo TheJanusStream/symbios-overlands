@@ -12,7 +12,7 @@
 //! Impact sounds need consistency across rooms: hitting rock should
 //! always sound like rock regardless of which DID owns the world. The
 //! room seed varies the *ambient* track (see
-//! [`crate::seeded_defaults::room::audio`]); impact patches are part
+//! `overlands_worlds::room::audio`); impact patches are part
 //! of the world-builder's invariant asset bank.
 //!
 //! # Patch shape
@@ -589,7 +589,7 @@ mod tests {
     fn the_teleporter_hum_is_not_touched_by_the_bake_envelope() {
         use bevy_symbios_audio::{ClampToEnvelope, Envelope};
 
-        let patch = crate::catalogue::items::tools::my_teleporter::teleporter_hum_patch();
+        let patch = overlands_catalogue::items::tools::my_teleporter::teleporter_hum_patch();
         let mut clamped = patch.clone();
         clamped.clamp_to_envelope(&Envelope::default());
         assert_eq!(clamped, patch);

@@ -438,7 +438,7 @@ impl Slot<'_> {
 /// Shared with the agent client's saved sessions (#1414), which are kept per
 /// account under the same rule.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn account_file_name(did: &str) -> String {
+pub fn account_file_name(did: &str) -> String {
     format!("{}.json", account_file_stem(did))
 }
 
@@ -446,7 +446,7 @@ pub(crate) fn account_file_name(did: &str) -> String {
 /// name could be `.` or `..`; the agent client names its per-account control
 /// sockets with it (#1416).
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn account_file_stem(did: &str) -> String {
+pub fn account_file_stem(did: &str) -> String {
     use std::fmt::Write as _;
     let mut name = String::with_capacity(did.len() + 16);
     for byte in did.bytes() {
@@ -570,7 +570,7 @@ impl PrefsStore {
 /// The prefs live directly in it; the agent client keeps its saved sessions
 /// and its own settings in a subdirectory (#1414).
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn config_dir() -> Option<std::path::PathBuf> {
+pub fn config_dir() -> Option<std::path::PathBuf> {
     config_dir_from(|var| std::env::var_os(var))
 }
 

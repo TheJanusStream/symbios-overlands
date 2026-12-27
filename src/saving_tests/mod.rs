@@ -15,7 +15,7 @@ fn run<T>(future: impl Future<Output = T>) -> T {
 
 /// An owner's world to edit, small.
 fn world(did: &str) -> RoomRecord {
-    let mut world = crate::seeded_defaults::build_room_for_did(did);
+    let mut world = crate::worlds::build_room_for_did(did);
     world.placements.clear();
     world.generators.clear();
     world
@@ -337,7 +337,7 @@ fn a_build_never_warns_about_its_own_worlds() {
     .enumerate()
     {
         let server = Server::start(did);
-        let mut mine = crate::seeded_defaults::build_room_for_did(did);
+        let mut mine = crate::worlds::build_room_for_did(did);
         landed(save_world(&server, &mine, &SavedMark::default()));
         let loaded = load_world(&server);
         add(&mut mine, &format!("extra {i}"));
@@ -603,7 +603,7 @@ fn a_save_runs_its_bounded_requests_with_or_without_a_runtime() {
 #[test]
 fn a_save_without_the_parts_grant_reads_and_writes_nothing() {
     use crate::pds::inventory::{InventoryRecord, WorldItem, publish_inventory_record, world};
-    let home = crate::shipped_records_tests::seeded_world(7);
+    let home = crate::for_tests::seeded_world(7);
     let mut with_world = InventoryRecord::default();
     with_world.put_world(
         String::from("home"),

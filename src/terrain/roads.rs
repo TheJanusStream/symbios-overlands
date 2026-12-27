@@ -651,7 +651,7 @@ mod tests {
 
     /// [`record_with_network`] with `road` as the network.
     fn record_with_road(road: RoadConfig, water_y: f32) -> RoomRecord {
-        let mut record = crate::seeded_defaults::build_room(0, "did:test:1552");
+        let mut record = crate::worlds::build_room(0, "did:test:1552");
         let terrain = record
             .generators
             .values_mut()

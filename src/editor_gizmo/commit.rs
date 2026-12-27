@@ -544,7 +544,7 @@ pub(crate) fn append_sibling_at_path(
 /// Crate-visible because the agent's `move` (#1422) is a drag with no
 /// mouse: it writes a placement's new pose through this same rule, so a
 /// move and a drag of the same thing leave the same record.
-pub(crate) fn write_transform_into_placement(
+pub fn write_transform_into_placement(
     placement: &mut Placement,
     transform: &Transform,
     drag_start: &Transform,

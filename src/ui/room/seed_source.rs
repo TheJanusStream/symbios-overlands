@@ -254,7 +254,7 @@ mod tests {
             min_n: 5_819_500,
             size_m: 1_000,
         };
-        let mut record = crate::seeded_defaults::build_room(0, "did:plc:row");
+        let mut record = crate::worlds::build_room(0, "did:plc:row");
         record.geo_source = Some(GeoSource::berlin(square));
         let mut row = SourceRow::default();
         // Unlocked: seed 3 draws its own Berlin square, seed 0 none.
@@ -299,14 +299,14 @@ mod tests {
     #[test]
     fn a_new_world_keeps_the_shapes_only_when_asked() {
         use crate::pds::{LandShapeKind, ShapedPiece};
-        let mut old = crate::seeded_defaults::build_room(0, "did:plc:row");
+        let mut old = crate::worlds::build_room(0, "did:plc:row");
         shapes::add(
             &mut old,
             ShapedPiece::new(LandShapeKind::Hill, [[20.0, 20.0]]),
         )
         .expect("a hill");
         let mut row = SourceRow::default();
-        let mut next = crate::seeded_defaults::build_room(1, "did:plc:row");
+        let mut next = crate::worlds::build_room(1, "did:plc:row");
         row.carry_shapes(&old, &mut next);
         assert!(shapes::shapes(&next).is_empty(), "off by default");
         row.keep_shapes = true;

@@ -332,7 +332,7 @@ fn loss_line(kind: RecordKind, lost: &[String]) -> String {
 /// A failed save's reason as the agent reads it: a held-back one with what
 /// to do about it, any other as it stands.
 #[cfg(any(unix, test))] // the agent's, and so is its module
-pub(crate) fn agent_reason(record: &str, message: &str) -> String {
+pub fn agent_reason(record: &str, message: &str) -> String {
     if !message.starts_with(SAVED_ELSEWHERE) {
         return message.to_owned();
     }
@@ -351,11 +351,7 @@ pub(crate) fn agent_reason(record: &str, message: &str) -> String {
 /// table; the text says what happened. Keeping mine makes the copy that was
 /// shown the one the next save goes over; the caller starts that save.
 /// `Err` when there is no such question, or no copy to take.
-pub(crate) fn answer(
-    world: &mut World,
-    kind: RecordKind,
-    choice: Choice,
-) -> Result<&'static str, String> {
+pub fn answer(world: &mut World, kind: RecordKind, choice: Choice) -> Result<&'static str, String> {
     let none = || format!("no save of the {} is waiting for an answer", noun(kind));
     let mut questions = world.remove_resource::<SaveQuestions>().ok_or_else(none)?;
     let done = match kind {
@@ -800,7 +796,7 @@ mod tests {
     use crate::pds::{Generator, GeneratorKind, Placement};
 
     fn world_of(names: &[&str]) -> RoomRecord {
-        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:savequestion");
+        let mut record = crate::worlds::build_room_for_did("did:plc:savequestion");
         for name in names {
             record.generators.insert(
                 (*name).to_owned(),

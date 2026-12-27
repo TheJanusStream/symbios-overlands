@@ -288,7 +288,7 @@ fn spread(value: f32, share: f32) -> f32 {
 
 /// What sets a weather's timeline apart from another's: its kind and its
 /// spell length, hashed as every release has hashed them.
-pub(crate) fn salt(weather: &Weather) -> u64 {
+pub fn salt(weather: &Weather) -> u64 {
     let kind = WeatherKind::ALL
         .iter()
         .position(|k| *k == weather.kind)

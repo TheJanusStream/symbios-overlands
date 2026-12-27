@@ -1863,8 +1863,7 @@ mod tests {
     fn seeded_recipe() -> bevy_symbios_audio::SequenceRecipe {
         let mut scene = crate::seeded::scene::SceneCharacter::for_seed(3);
         scene.escalation = 0.0;
-        let recipe =
-            crate::seeded_defaults::room::audio::AmbientRecipe::from_scene(&scene, 3).recipe;
+        let recipe = overlands_worlds::room::audio::AmbientRecipe::from_scene(&scene, 3).recipe;
         assert_eq!(
             (recipe.instruments.len(), recipe.tracks.len()),
             (4, 4),
@@ -2940,7 +2939,7 @@ mod tests {
         };
         editor.stage_for_test("ambient", sine_slot(441.234_56));
         let landed = editor.land("ambient").expect("the commit lands");
-        let mut room = crate::seeded_defaults::build_room(3, "did:plc:settle");
+        let mut room = crate::worlds::build_room(3, "did:plc:settle");
         room.environment.ambient_audio = landed;
         crate::ui::room::settle_edit(&mut room);
         assert_eq!(

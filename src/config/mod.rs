@@ -26,27 +26,23 @@
 
 pub(crate) mod asset;
 pub(crate) mod attract;
-pub(crate) mod camera;
+pub mod camera;
 pub(crate) mod detail;
-pub(crate) mod diagnostics;
+pub mod diagnostics;
 pub(crate) mod draw_distance;
 pub(crate) mod grass;
 pub(crate) mod interaction;
 pub(crate) mod lighting;
-pub(crate) mod login;
+pub mod login;
 pub(crate) mod material;
-pub(crate) mod network;
+pub mod network;
 pub(crate) mod rover;
 pub(crate) mod state;
-pub(crate) mod terrain;
+pub mod terrain;
 pub(crate) mod textures;
 pub(crate) mod vegetation_wind;
 
-// Unix-only like the client itself: the wasm check denies warnings, and a
-// constant nothing on that target reads is one.
-#[cfg(unix)]
-pub(crate) mod agent;
-pub(crate) mod ui;
+pub mod ui;
 
 // ---------------------------------------------------------------------------
 // Invariants

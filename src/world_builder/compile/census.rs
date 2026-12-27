@@ -42,7 +42,7 @@ use super::scatter::{
 };
 
 /// One scatter placement's measured outcome.
-pub(crate) struct ScatterCensusRow {
+pub struct ScatterCensusRow {
     pub generator_ref: String,
     /// `Placement::Scatter::count` - instances asked for.
     pub requested: u32,
@@ -101,7 +101,7 @@ pub(crate) struct ScatterCensusRow {
 }
 
 /// Every seeded scatter in one room, measured.
-pub(crate) struct ScatterCensus {
+pub struct ScatterCensus {
     pub rows: Vec<ScatterCensusRow>,
 }
 
@@ -111,7 +111,7 @@ pub(crate) struct ScatterCensus {
 /// Rebuilding the heightmap is the expensive part (seconds per seed), so it
 /// is done once and shared across the room's scatters - the same map every
 /// peer's terrain pass produces for that record.
-pub(crate) fn scatter_census(record: &RoomRecord) -> ScatterCensus {
+pub fn scatter_census(record: &RoomRecord) -> ScatterCensus {
     let heightmap = crate::terrain::rebuild_terrain_for_record(record);
     let water = super::water::drawn_water(record, Some(&heightmap));
 
@@ -180,10 +180,7 @@ pub(crate) fn scatter_census(record: &RoomRecord) -> ScatterCensus {
 /// (#1471), which multiplies a scatter's triangles by this and not by its
 /// `count`: the sampler gives up after `count * 10` tries, and a scatter
 /// whose filters refuse most of its ground places fewer than it asks for.
-pub(crate) fn scatter_yields(
-    record: &RoomRecord,
-    heightmap: &FinishedHeightMap,
-) -> Vec<Option<u32>> {
+pub fn scatter_yields(record: &RoomRecord, heightmap: &FinishedHeightMap) -> Vec<Option<u32>> {
     scatter_points(record, heightmap)
         .into_iter()
         .map(|placed| placed.map(|placed| placed.len() as u32))
@@ -194,7 +191,7 @@ pub(crate) fn scatter_yields(
 /// placement index: the world XZ of every copy for a scatter, `None` for
 /// anything else - the replay [`scatter_yields`] counts. `render
 /// --first-view` (#1768) asks which copies stand in an arrival's view.
-pub(crate) fn scatter_points(
+pub fn scatter_points(
     record: &RoomRecord,
     heightmap: &FinishedHeightMap,
 ) -> Vec<Option<Vec<(f32, f32)>>> {

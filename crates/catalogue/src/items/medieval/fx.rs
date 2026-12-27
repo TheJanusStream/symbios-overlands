@@ -1,0 +1,141 @@
+//! Medieval "bring-it-to-life" helpers: small nested particle emitters
+//! and a spatial-audio patch that the kit's structures hang on signature
+//! elements - sooty smoke and leaping sparks off the blacksmith's forge,
+//! a thin curl of woodsmoke from the hovel's roof hole, and a fire crackle
+//! on the forge hearth.
+//!
+//! Particle emitters are returned as [`Generator`] nodes (a
+//! `GeneratorKind::ParticleSystem`) positioned in the prop's world frame,
+//! so they drop straight into an [`assemble`](super::super::util::assemble)
+//! list. Counts stay small (signature, not spectacle) and well within the
+//! particle sanitiser's bounds. The audio patch returns a
+//! [`SovereignAudioConfig`] to assign to a node's `audio` field; the world
+//! compiler plays it spatially at that node's position.
+
+use crate::items::fx::FireCrackle;
+use crate::items::fx::fire::{Blaze, Fire, as_embers, as_smoke};
+use crate::making::Emitter;
+use crate::pds::{
+    EmitterShape, Fp, Fp3, Generator, ParticleBlendMode, SovereignAudioConfig, SovereignPuffConfig,
+    SovereignSparkConfig, SovereignTextureConfig,
+};
+
+// ---------------------------------------------------------------------------
+// Particle emitters
+// ---------------------------------------------------------------------------
+
+/// A dark, lazy column of sooty woodsmoke rising and spreading from the
+/// forge chimney.
+pub(super) fn forge_smoke(pos: [f32; 3], seed: u64) -> Generator {
+    as_smoke(
+        Emitter {
+            burst: 0,
+            shape: EmitterShape::Cone {
+                half_angle: Fp(0.26),
+                height: Fp(0.4),
+            },
+            rate: 9.0,
+            max: 80,
+            life: (2.5, 5.0),
+            speed: (0.4, 1.0),
+            gravity: -0.05,
+            accel: [0.12, 0.25, 0.0],
+            drag: 0.6,
+            size: (0.3, 1.5),
+            start_color: [0.34, 0.33, 0.31, 0.45],
+            end_color: [0.52, 0.51, 0.50, 0.0],
+            blend: ParticleBlendMode::Alpha,
+            sprite: SovereignTextureConfig::Puff(SovereignPuffConfig {
+                seed: (seed ^ 0x0057_0E00) as u32,
+                color_base: Fp3([0.40, 0.39, 0.37]),
+                color_shadow: Fp3([0.20, 0.19, 0.18]),
+                ..Default::default()
+            }),
+        }
+        .at(pos, seed),
+    )
+}
+
+/// Glowing sparks struck off hot iron and carried up on the forge heat.
+pub(super) fn forge_sparks(pos: [f32; 3], seed: u64) -> Generator {
+    as_embers(
+        Emitter {
+            burst: 0,
+            shape: EmitterShape::Sphere { radius: Fp(0.18) },
+            rate: 6.0,
+            max: 48,
+            life: (0.5, 1.4),
+            speed: (0.7, 1.7),
+            gravity: -0.18,
+            accel: [0.05, 0.35, 0.0],
+            drag: 0.25,
+            size: (0.05, 0.0),
+            start_color: [1.0, 0.82, 0.40, 1.0],
+            end_color: [0.92, 0.30, 0.06, 0.0],
+            blend: ParticleBlendMode::Additive,
+            sprite: SovereignTextureConfig::Spark(SovereignSparkConfig {
+                seed: (seed ^ 0x0E_3BE0) as u32,
+                points: 4,
+                color_core: Fp3([1.0, 0.95, 0.7]),
+                color_tip: Fp3([1.0, 0.5, 0.12]),
+                ..Default::default()
+            }),
+        }
+        .at(pos, seed),
+    )
+}
+
+/// The fire on the forge's coals, blown by its bellows; the chimney has its
+/// smoke.
+pub(super) fn forge_flame(pos: [f32; 3], seed: u64) -> Generator {
+    Fire::of(Blaze::Forge, 0.75).on(0.24).at(pos, seed)
+}
+
+/// A thin grey-blue curl of woodsmoke seeping from a cottage roof hole.
+pub(super) fn hearth_smoke(pos: [f32; 3], seed: u64) -> Generator {
+    as_smoke(
+        Emitter {
+            burst: 0,
+            shape: EmitterShape::Cone {
+                half_angle: Fp(0.24),
+                height: Fp(0.3),
+            },
+            rate: 6.0,
+            max: 60,
+            life: (2.5, 5.0),
+            speed: (0.35, 0.9),
+            gravity: -0.05,
+            accel: [0.1, 0.22, 0.0],
+            drag: 0.6,
+            size: (0.25, 1.2),
+            start_color: [0.60, 0.61, 0.64, 0.32],
+            end_color: [0.70, 0.71, 0.74, 0.0],
+            blend: ParticleBlendMode::Alpha,
+            sprite: SovereignTextureConfig::Puff(SovereignPuffConfig {
+                seed: (seed ^ 0x00A1_7E00) as u32,
+                color_base: Fp3([0.68, 0.69, 0.72]),
+                color_shadow: Fp3([0.40, 0.41, 0.44]),
+                ..Default::default()
+            }),
+        }
+        .at(pos, seed),
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Spatial audio patch
+// ---------------------------------------------------------------------------
+
+/// A warm, irregular fire crackle - band-passed noise pulsed by a slow LFO
+/// over a low ember rumble. The voice of the forge hearth.
+pub(super) fn fire_crackle() -> SovereignAudioConfig {
+    FireCrackle {
+        noise: 0.6,
+        pulse_hz: 13.0,
+        pulse: 0.494,
+        pitch_hz: 1700.0,
+        rumble_hz: 72.0,
+        rumble: 0.18,
+    }
+    .patch()
+}

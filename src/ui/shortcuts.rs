@@ -552,7 +552,7 @@ fn topmost<T: Copy>(ctx: &egui::Context, candidates: &[(egui::Id, T)]) -> Option
 /// The title a toolbar-managed window is drawn with - which is also its
 /// egui identity, see [`window_area_id`]. `pub(crate)` for the agent's
 /// interface channel (#1424), which names windows as a person reads them.
-pub(crate) fn window_title(window: UiWindow) -> &'static str {
+pub fn window_title(window: UiWindow) -> &'static str {
     match window {
         UiWindow::Chat => "Chat",
         UiWindow::People => "People",
@@ -597,7 +597,7 @@ pub(crate) fn window_area_id(window: UiWindow) -> egui::Id {
 /// made. The body runs again on the very next pass - the open animation
 /// starts above zero, `stable_dt` into it - which is what lets the
 /// selection survive.
-pub(crate) fn expand_window(ctx: &egui::Context, window: UiWindow) {
+pub fn expand_window(ctx: &egui::Context, window: UiWindow) {
     let id = window_area_id(window).with("collapsing");
     if let Some(mut state) = egui::collapsing_header::CollapsingState::load(ctx, id)
         && !state.is_open()

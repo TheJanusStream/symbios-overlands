@@ -17,8 +17,25 @@ alloc-trace = ["symbios-overlands/alloc-trace"]
 webgpu = ["symbios-overlands/webgpu"]
 
 [dependencies]
+overlands-catalogue.workspace = true
+overlands-records.workspace = true
 overlands-vehicles.workspace = true
+overlands-worlds.workspace = true
 symbios-overlands.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+overlands-render.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+overlands-agent.workspace = true
+
+[dev-dependencies]
+# No test here needs them. The everyday commands name this package beside the crate they test, and with these the crate
+# is built for its own tests as the gate builds it, so that the gate after them finds it done.
+overlands-records = { workspace = true, features = ["test-kit"] }
+overlands-vehicles = { workspace = true, features = ["test-kit"] }
+overlands-worlds = { workspace = true, features = ["test-kit"] }
+symbios-overlands = { workspace = true, features = ["test-kit"] }
 
 [[bin]]
 name = "symbios-overlands"

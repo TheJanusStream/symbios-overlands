@@ -340,14 +340,14 @@ impl PlayResets {
     }
 
     /// The names waiting, for a test to read.
-    #[cfg(test)]
-    pub(crate) fn pending(&self) -> &[String] {
+    #[cfg(any(test, feature = "test-kit"))]
+    pub fn pending(&self) -> &[String] {
         &self.names
     }
 
     /// The courses waiting, for a test to read.
-    #[cfg(test)]
-    pub(crate) fn pending_courses(&self) -> &[String] {
+    #[cfg(any(test, feature = "test-kit"))]
+    pub fn pending_courses(&self) -> &[String] {
         &self.courses
     }
 }

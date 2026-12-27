@@ -410,7 +410,7 @@ pub(super) mod tests {
                 ))
             })
             .collect();
-        let record = crate::seeded_defaults::build_room_for_did(DID);
+        let record = crate::worlds::build_room_for_did(DID);
         let (mut far, mut mirror) = built(&mut game, record);
         let theirs = far.world.query::<&Mesh3d>().iter(&far.world).count();
         assert!(theirs > 20, "{theirs} thing(s) is no region");
@@ -441,12 +441,11 @@ pub(super) mod tests {
     /// It asks nobody for anything and makes no sound.
     #[test]
     fn a_region_that_is_only_seen_is_silent() {
-        let mut record = crate::seeded_defaults::build_room_for_did(DID);
+        let mut record = crate::worlds::build_room_for_did(DID);
         silence(&mut record);
         let said = serde_json::to_string(&record.generators).expect("it is a record");
-        let as_sent =
-            serde_json::to_string(&crate::seeded_defaults::build_room_for_did(DID).generators)
-                .expect("it is a record");
+        let as_sent = serde_json::to_string(&crate::worlds::build_room_for_did(DID).generators)
+            .expect("it is a record");
         assert!(said.len() <= as_sent.len());
         fn hushed(node: &Generator) -> bool {
             node.sound.is_none()

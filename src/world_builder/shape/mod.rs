@@ -857,8 +857,8 @@ fn units(bake: &TerminalBake<'_>) -> Cost {
 /// transform it is spawned with under its node, and its mesh's vertex
 /// positions. For tests that hold another reader of a grammar - the
 /// agent's z-fighting check - to what the world draws.
-#[cfg(all(test, unix))]
-pub(crate) fn spawned(def: &ShapeDef<'_>) -> Result<Vec<(Transform, Vec<Vec3>)>, String> {
+#[cfg(all(any(test, feature = "test-kit"), unix))]
+pub fn spawned(def: &ShapeDef<'_>) -> Result<Vec<(Transform, Vec<Vec3>)>, String> {
     let mut meshes = Assets::<Mesh>::default();
     let mut cache = UpstreamShapeMeshCache::default();
     // Each terminal is read, so none is merged.
@@ -2166,7 +2166,7 @@ mod merge_probe {
     /// each turned and so a mesh of its own.
     #[test]
     fn the_castle_draws_a_mesh_a_material_not_a_terminal() {
-        let castle = crate::catalogue::items::ENTRIES
+        let castle = crate::catalogue::entries()
             .iter()
             .find(|e| e.slug() == "medieval_castle")
             .expect("the catalogue has its castle")
@@ -2248,7 +2248,7 @@ mod merge_probe {
     #[test]
     #[ignore = "probe for #1578: times building the castle, merged and not"]
     fn probe_how_long_merging_the_castle_takes() {
-        let castle = crate::catalogue::items::ENTRIES
+        let castle = crate::catalogue::entries()
             .iter()
             .find(|e| e.slug() == "medieval_castle")
             .expect("the catalogue has its castle")
@@ -2409,7 +2409,7 @@ mod merge_probe {
     #[ignore = "probe for #1578: prints the merge's cost per grammar building"]
     fn probe_what_merging_grammar_buildings_costs() {
         let mut rows = Vec::new();
-        for entry in crate::catalogue::items::ENTRIES {
+        for entry in crate::catalogue::entries() {
             let built = entry.build("");
             let mut nodes = Vec::new();
             shape_nodes(&built, &mut nodes);

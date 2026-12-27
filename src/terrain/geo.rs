@@ -44,7 +44,7 @@ mod ground;
 pub(crate) mod street_level;
 pub(crate) mod streets;
 
-pub(crate) use ground::GeoGround;
+pub use ground::GeoGround;
 
 use std::sync::Arc;
 

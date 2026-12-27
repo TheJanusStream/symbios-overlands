@@ -2354,7 +2354,7 @@ mod tests {
     /// rather than falling back to the family floor.
     ///
     /// The last is why this lives here rather than beside `AvatarPins`:
-    /// `seeded_defaults` cannot see a builder, and a pin that resolves to a
+    /// `overlands_worlds` cannot see a builder, and a pin that resolves to a
     /// seed drawn as somebody else's craft is exactly the failure an owner
     /// would report as "the lock does not work".
     #[test]

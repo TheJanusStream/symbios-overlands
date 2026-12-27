@@ -176,7 +176,7 @@ pub(super) struct RiggedBuild {
 /// [`crate::world_builder::AvatarVisualRoot`], so the procedural gait layer
 /// cannot see it.
 #[derive(Component)]
-pub(crate) struct RiggedRoot;
+pub struct RiggedRoot;
 
 /// Where this body's chassis was on the last frame the fill saw it, and that
 /// frame's delta, or `None` before the first.
@@ -305,6 +305,8 @@ mod aloft;
 #[cfg(test)]
 mod beast_tests;
 mod build;
+#[cfg(any(test, feature = "test-kit"))]
+pub mod for_tests;
 mod motion;
 mod placeholder;
 #[cfg(test)]
@@ -322,9 +324,9 @@ pub(crate) use motion::InFirstPerson;
 // The render tool's walker reads its heading as the game does (#1746); the
 // render tool is native only.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use motion::heading_of;
+pub use motion::heading_of;
 // And is handed the ground under it as the game hands it over (#1833).
 pub(crate) use placeholder::StandIn;
 pub(super) use placeholder::{announce_slow_builds, sync_local_placeholder};
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use underfoot::{RestsOn, Underfoot};
+pub use underfoot::{RestsOn, Underfoot};

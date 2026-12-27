@@ -536,8 +536,8 @@ mod tests {
     use super::super::play::tests::{Pass, click, context, opened, pass, select};
     use super::super::{RoomTreeSource, TreeSelection};
     use super::*;
+    use crate::for_tests::{absolute, record};
     use crate::pds::{Generator, GeneratorKind, RoomRecord};
-    use crate::play::roster::tests::{absolute, record};
     use egui::accesskit::Role;
 
     const HERE: &str = "did:plc:here";

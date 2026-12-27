@@ -145,7 +145,7 @@ mod tests {
 
     #[test]
     fn only_what_the_moved_ground_reaches_is_built_again() {
-        let record = crate::seeded_defaults::build_room_for_did("did:plc:moved");
+        let record = crate::worlds::build_room_for_did("did:plc:moved");
         let on = |area: &GroundArea, placement: &Placement| stands_on(area, &record, placement);
         assert!(on(&area(-5.0), &thing(true, false)), "it stands on it");
         assert!(

@@ -11,7 +11,7 @@
 //! so a whole line, and a whole move of a point, is one step of the undo
 //! list.
 
-pub(crate) mod rows;
+pub mod rows;
 
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};

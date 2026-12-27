@@ -808,7 +808,7 @@ pub(super) fn scene_context_menu_ui(
                     ui.close();
                 }
             }
-            if !crate::catalogue::ENTRIES.is_empty() {
+            if !crate::catalogue::entries().is_empty() {
                 ui.separator();
                 ui.menu_button("From Catalogue", |ui| {
                     catalogue_menu(ui, &did, |slug, g| {

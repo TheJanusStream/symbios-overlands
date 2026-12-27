@@ -91,7 +91,7 @@ use super::humanoid::{JumpQueued, WaterColumn, WaterState, water_state};
 use super::{HumanoidPreset, VisualsEditFreeze};
 
 #[cfg(test)]
-pub(crate) mod tests;
+mod tests;
 
 /// What a flying body is doing (#1861). Runtime state on the chassis, never
 /// on the record; sent to peers by its [`Self::wire`] code.
@@ -325,7 +325,7 @@ impl Default for Flight {
 /// last word as soon as it is heard, which a generator body's gait reads as
 /// it always has.
 #[derive(Component, Clone, Debug, PartialEq)]
-pub(crate) struct PeerFlight {
+pub struct PeerFlight {
     /// The mode the last word named, as soon as it was heard.
     pub(crate) heard: FlightMode,
     /// The last few words, oldest first.
@@ -517,7 +517,7 @@ fn toward(value: f32, target: f32, step: f32) -> f32 {
 
 /// The heading of a body turned `rotation` (radians, as [`Flight`] counts
 /// it): the way its nose points over the ground.
-pub(crate) fn heading_of(rotation: Quat) -> f32 {
+pub fn heading_of(rotation: Quat) -> f32 {
     let forward = rotation * Vec3::NEG_Z;
     (-forward.x).atan2(-forward.z)
 }
@@ -597,8 +597,8 @@ impl Flight {
 
     /// Put it in `mode`, as a flight there would be, for a test elsewhere in
     /// the crate.
-    #[cfg(test)]
-    pub(crate) fn set_mode_for_tests(&mut self, mode: FlightMode) {
+    #[cfg(any(test, feature = "test-kit"))]
+    pub fn set_mode_for_tests(&mut self, mode: FlightMode) {
         self.enter(mode);
     }
 

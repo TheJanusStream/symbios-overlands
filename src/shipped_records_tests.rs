@@ -16,7 +16,7 @@ use crate::pds::*;
 /// beyond serializability so it never goes stale.
 #[test]
 fn default_room_record_section_breakdown() {
-    let room = crate::seeded_defaults::build_room_for_did("did:plc:sizebudgetcanary");
+    let room = crate::worlds::build_room_for_did("did:plc:sizebudgetcanary");
     let value = serde_json::to_value(&room).unwrap();
     let obj = value.as_object().unwrap();
     eprintln!(
@@ -105,7 +105,7 @@ fn assert_json_eq(label: &str, actual: &serde_json::Value, expected: &serde_json
 fn eliding_serialization_round_trips_seeded_records() {
     for seed in [0u64, 1, 42, 0xDEAD_BEEF, u64::MAX] {
         let did = format!("did:plc:roundtrip{seed}");
-        let room = crate::seeded_defaults::build_room(seed, &did);
+        let room = crate::worlds::build_room(seed, &did);
         let wire = serde_json::to_value(&room).unwrap();
         let mut decoded: crate::pds::RoomRecord = serde_json::from_value(wire.clone()).unwrap();
         assert_json_eq(
@@ -176,7 +176,7 @@ fn eliding_serialization_round_trips_seeded_records() {
 #[test]
 fn seeded_default_records_fit_the_soft_budget() {
     let did = "did:plc:sizebudgetcanary";
-    let room = crate::seeded_defaults::build_room_for_did(did);
+    let room = crate::worlds::build_room_for_did(did);
     let avatar = crate::vehicles::avatar_for_did(did);
     let inventory = crate::pds::InventoryRecord::default();
 
@@ -240,7 +240,7 @@ fn no_theme_publishes_a_record_over_the_budget() {
             .map(|i| format!("did:plc:probe{i}"))
             .find(|d| SceneCharacter::for_seed(fnv1a_64(d)).theme == theme)
             .unwrap_or_else(|| panic!("{theme:?} unreachable by any probe DID"));
-        let room = crate::seeded_defaults::build_room_for_did(&did);
+        let room = crate::worlds::build_room_for_did(&did);
         let bytes = crate::pds::room::max_publish_record_bytes(&room).expect("a room serialises");
         if bytes > worst.0 {
             worst = (bytes, format!("{theme:?}"));
@@ -263,7 +263,7 @@ fn no_theme_publishes_a_record_over_the_budget() {
 /// draws. One DID a theme (above) cannot see a building that runs heavy
 /// in some worlds only: seven in 443 published a vertical farm's at 107
 /// to 112 KB, and those seven are of the fleet. Every entry is held to
-/// the budget at every finish as well (`seeded_defaults::room::build`'s
+/// the budget at every finish as well (`overlands_worlds::room::build`'s
 /// `every_entry_a_world_places_publishes_within_the_budget`).
 #[test]
 fn no_world_of_a_fleet_publishes_a_record_over_the_budget() {
@@ -279,7 +279,7 @@ fn no_world_of_a_fleet_publishes_a_record_over_the_budget() {
     let mut worst = (0usize, String::new());
     let fleet = (0..200).map(|i| format!("did:plc:fleet{i}"));
     for did in fleet.chain(OVER_ONCE.map(String::from)) {
-        let room = crate::seeded_defaults::build_room_for_did(&did);
+        let room = crate::worlds::build_room_for_did(&did);
         let bytes = crate::pds::room::max_publish_record_bytes(&room).expect("a room serialises");
         if bytes > worst.0 {
             worst = (bytes, did.clone());
@@ -310,7 +310,7 @@ fn no_world_of_a_fleet_publishes_a_record_over_the_budget() {
 /// distribution fails here instead of in somebody's stash.
 #[test]
 fn a_full_stash_fits_the_fetch_budget() {
-    let mut sizes: Vec<usize> = crate::catalogue::ENTRIES
+    let mut sizes: Vec<usize> = crate::catalogue::entries()
         .iter()
         .map(|e| {
             let g = e.build("did:plc:canary");
@@ -364,7 +364,7 @@ fn every_catalogue_entry_fits_one_apply_writes_batch() {
     let cap = crate::pds::xrpc::MAX_APPLY_WRITES_BYTES;
     let mut over: Vec<(&str, usize)> = Vec::new();
     let mut largest = ("", 0usize);
-    for entry in crate::catalogue::ENTRIES {
+    for entry in crate::catalogue::entries() {
         let g = entry.build("did:plc:canary");
         let item = InventoryItemRecord::new(entry.name(), &g, None);
         // The write, not the record: what the limit measures is the
@@ -406,7 +406,7 @@ fn every_catalogue_entry_fits_one_apply_writes_batch() {
 fn a_seeded_rooms_placements_keep_the_bytes_they_had() {
     let (mut unseeded, mut seeded) = (0, 0);
     for seed in 1..=12u64 {
-        let room = crate::seeded_defaults::build_room(seed, "did:plc:corpus");
+        let room = crate::worlds::build_room(seed, "did:plc:corpus");
         for placement in &room.placements {
             let Some(before) = crate::pds::generator::before_1505::as_before(placement) else {
                 continue;
@@ -440,18 +440,11 @@ fn a_seeded_rooms_placements_keep_the_bytes_they_had() {
 #[test]
 fn split_publish_reassembles_to_the_same_record() {
     for seed in [0u64, 1, 42, 0xDEAD_BEEF] {
-        let record = crate::seeded_defaults::build_room(seed, "did:plc:split");
+        let record = crate::worlds::build_room(seed, "did:plc:split");
         assert_eq!(
             serde_json::to_value(crate::pds::room::read_back(&record)).unwrap(),
             serde_json::to_value(&record).unwrap(),
             "seed {seed}: split round-trip diverged"
         );
     }
-}
-
-/// A seeded world, as an owner's fresh one is.
-pub(crate) fn seeded_world(seed: u64) -> RoomRecord {
-    let mut world = crate::seeded_defaults::build_room(seed, "did:plc:worlds");
-    world.sanitize();
-    world
 }

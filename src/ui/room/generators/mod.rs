@@ -86,13 +86,13 @@ type TreeViewState = egui_ltreeview::TreeViewState<GenNodeId>;
 /// selected as a *generator* rather than as a node, and the room's undo
 /// restore validates it as such.
 #[derive(Default, Clone, PartialEq, Eq, Debug)]
-pub(crate) struct TreeSelection {
+pub struct TreeSelection {
     /// The named root the selection is under. `None` = nothing selected.
-    pub(crate) root: Option<String>,
+    pub root: Option<String>,
     /// Path through that root's tree to the selected node: an empty `Vec`
     /// is the root node itself, `Some([i0, i1, …])` the `i_n`-th child at
     /// each depth. `None` = no *node* is selected.
-    pub(crate) path: Option<Vec<usize>>,
+    pub path: Option<Vec<usize>>,
 }
 
 impl TreeSelection {
@@ -122,19 +122,19 @@ impl TreeSelection {
 /// job was to satisfy the signature: the avatar's single-root sources have
 /// no rename, but the parameter still had to be given something.
 #[derive(Default)]
-pub(crate) struct TreePanelState {
+pub struct TreePanelState {
     /// Which row is selected. For the room this is the state; the avatar
     /// editor's aim ([`crate::ui::avatar::GizmoTarget`]) is the truth
     /// there, and this is seeded from it before each draw and folded back
     /// after - see `avatar_ui`.
-    pub(crate) selection: TreeSelection,
+    pub selection: TreeSelection,
     /// The [`egui_ltreeview`] widget's own expansion + selection across
     /// frames, so resizing or scrolling does not reset what is open.
-    pub(crate) view: TreeViewState,
+    pub view: TreeViewState,
     /// Set for one frame when an in-world pick selects a node (#719,
     /// #823, #1098): the next draw grabs keyboard focus so the picked row
     /// highlights like a direct click. Consumed by [`tree::draw_tree_panel`].
-    pub(crate) pending_focus: bool,
+    pub pending_focus: bool,
     /// Active rename modal: `(original_key, draft_key)`. Only multi-root
     /// sources offer a rename, so it stays `None` for both avatar trees -
     /// which is the honest version of the `renaming_unused` field this
@@ -1254,7 +1254,7 @@ mod source_facts_tests {
         let note = |placements: Vec<Placement>| {
             let mut record = RoomRecord {
                 placements,
-                ..crate::seeded_defaults::build_room_for_did("")
+                ..crate::worlds::build_room_for_did("")
             };
             RoomTreeSource::new(&mut record).grammar_seed_note("house")
         };
@@ -1302,7 +1302,7 @@ mod source_facts_tests {
         let berlin = |geo_source| {
             let mut record = RoomRecord {
                 geo_source,
-                ..crate::seeded_defaults::build_room_for_did("")
+                ..crate::worlds::build_room_for_did("")
             };
             RoomTreeSource::new(&mut record).ground_is_berlin()
         };
@@ -1352,7 +1352,7 @@ mod source_facts_tests {
                 ..Default::default()
             })
         };
-        let mut record = crate::seeded_defaults::build_room_for_did("");
+        let mut record = crate::worlds::build_room_for_did("");
         for key in ["lamp", "plate", "other"] {
             record
                 .generators
@@ -1447,7 +1447,7 @@ mod water_layer_tests {
             ..Default::default()
         };
         terrain.children.push(brimmed);
-        let mut record = crate::seeded_defaults::build_room_for_did("");
+        let mut record = crate::worlds::build_room_for_did("");
         record.generators.clear();
         record.generators.insert("land".into(), terrain);
         let child = |i: usize| GenNodeId {
@@ -1542,7 +1542,7 @@ mod attachment_source_tests {
     /// click-to-deselect everywhere else in the app.
     #[test]
     fn only_trees_a_scene_click_can_address_offer_the_face_picker() {
-        let mut record = crate::seeded_defaults::build_room_for_did("");
+        let mut record = crate::worlds::build_room_for_did("");
         assert!(RoomTreeSource::new(&mut record).resolves_face_picks());
 
         let mut visuals = Generator::default();
@@ -1569,7 +1569,7 @@ mod attachment_source_tests {
     #[test]
     fn a_catalogue_stamp_from_the_tree_carries_the_owner() {
         let owner = "did:plc:owner";
-        let entry = crate::catalogue::ENTRIES
+        let entry = crate::catalogue::entries()
             .iter()
             .find(|e| e.slug() == "ancient_monument")
             .expect("the ancient monument is catalogued");
@@ -1612,7 +1612,7 @@ mod attachment_source_tests {
     /// the tree, the detail panel or the empty state mentioned it.
     #[test]
     fn a_room_root_with_no_placement_is_known_to_be_unplaced() {
-        let mut record = crate::seeded_defaults::build_room_for_did("");
+        let mut record = crate::worlds::build_room_for_did("");
         record.placements.clear();
         record.generators.clear();
         {

@@ -6,9 +6,9 @@
 
 use bevy::prelude::*;
 
+use crate::grounds::keep_off::looks_aside;
 use crate::pds::{RoomRecord, WaterSurface};
 use crate::seeded::names::GATEWAY;
-use crate::seeded_defaults::room::keep_off::looks_aside;
 use crate::water::bodies::RoomWater;
 
 /// The room's water as drawn on `heightmap` (#1594): its sea and its lakes
@@ -21,7 +21,7 @@ use crate::water::bodies::RoomWater;
 /// Every reader of the water that has a heightmap asks this, so the planes,
 /// the damp ground, the dry-land walks, the scatter bands and the streets
 /// all agree on it.
-pub(crate) fn drawn_water(
+pub fn drawn_water(
     record: &RoomRecord,
     heightmap: Option<&crate::terrain::FinishedHeightMap>,
 ) -> RoomWater {
@@ -285,7 +285,7 @@ fn is_open_and_dry(
 /// (#1777) - walks off water and steep ground as its gate does
 /// ([`super::pad::relocate_snapped_anchor`]), off what the probe that sited
 /// it missed; any other stays where it is, its owner's spot.
-pub(crate) fn landing_ashore(
+pub fn landing_ashore(
     record: &RoomRecord,
     heightmap: &crate::terrain::FinishedHeightMap,
     (x, z): (f32, f32),
@@ -332,8 +332,8 @@ pub(crate) fn landing_ashore(
 /// facing.
 ///
 /// A viewpoint's camera is lifted over ground that rises behind it as well
-/// ([`pitch_over_ground`](crate::seeded_defaults::room::viewpoint::pitch_over_ground)).
-pub(crate) fn landing_on(
+/// ([`pitch_over_ground`](crate::grounds::view::pitch_over_ground)).
+pub fn landing_on(
     record: &RoomRecord,
     heightmap: &crate::terrain::FinishedHeightMap,
 ) -> Option<crate::pds::DefaultLanding> {
@@ -397,7 +397,7 @@ pub(crate) fn landing_on(
             .is_some_and(|(placed, _)| looks_aside(&given, placed).is_some())
     {
         let asked = pitch.0.to_radians();
-        let lifted = crate::seeded_defaults::room::viewpoint::pitch_over_ground(
+        let lifted = crate::grounds::view::pitch_over_ground(
             |x, z| heightmap.world_height_at(x, z),
             landing.pos.0,
             landing.yaw_deg.0,
@@ -457,7 +457,7 @@ mod water_avoidance_tests {
     fn berlins_water_is_its_own_bodies_where_the_region_has_any() {
         use crate::terrain::FinishedHeightMap;
         use crate::terrain::geo::GeoGround;
-        let record = crate::seeded_defaults::build_room_for_did("did:test:water");
+        let record = crate::worlds::build_room_for_did("did:test:water");
         let own = RoomWater::sea_alone(Some(
             room_water_level(&record).expect("seeded rooms carry water"),
         ));
@@ -501,7 +501,7 @@ mod water_avoidance_tests {
 
     #[test]
     fn room_water_level_reads_seeded_record() {
-        let record = crate::seeded_defaults::build_room_for_did("did:test:water");
+        let record = crate::worlds::build_room_for_did("did:test:water");
         let level = room_water_level(&record).expect("seeded rooms always carry water");
         assert!(
             level >= 0.0,
@@ -511,7 +511,7 @@ mod water_avoidance_tests {
 
     #[test]
     fn landmark_placement_opts_into_water_avoidance() {
-        let record = crate::seeded_defaults::build_room_for_did("did:test:water");
+        let record = crate::worlds::build_room_for_did("did:test:water");
         let landmark_avoids = record.placements.iter().any(|p| {
             matches!(
                 p,
@@ -567,7 +567,7 @@ mod water_avoidance_tests {
     #[test]
     fn a_landing_on_berlins_water_comes_ashore() {
         let (berlin, hm) = lake_and_street();
-        let record = crate::seeded_defaults::build_room_for_did("did:test:ashore");
+        let record = crate::worlds::build_room_for_did("did:test:ashore");
         // On the jetty's bearing: walked out along it, onto the jetty.
         let (x, z) = landing_ashore(&record, &berlin, (0.0, -10.0));
         assert!(x == 0.0 && z <= -30.0 && z > -40.0, "({x}, {z})");
@@ -646,13 +646,7 @@ mod water_avoidance_tests {
     #[test]
     fn a_viewpoint_landing_walks_ashore_and_faces_its_landmark_where_it_stands() {
         let record = (0u64..)
-            .map(|seed| {
-                crate::seeded_defaults::room::build::build_room_with_source(
-                    seed,
-                    "did:test:viewpoint",
-                    None,
-                )
-            })
+            .map(|seed| crate::worlds::build_room_with_source(seed, "did:test:viewpoint", None))
             .find(|record| room_water_level(record).is_some())
             .expect("a seeded world with water");
         let sea = room_water_level(&record).expect("its sea");
@@ -748,7 +742,7 @@ mod water_avoidance_tests {
 
         // #2092: a seeded arrival that looks past its landmark, to either
         // side, goes on looking as far past it wherever the two stand.
-        let turn = crate::seeded_defaults::room::layout::LOOK_ASIDE_DEG;
+        let turn = crate::grounds::keep_off::LOOK_ASIDE_DEG;
         for turn in [turn, -turn] {
             let mut aside = seeded.clone();
             if let Some(l) = aside.default_landing.as_mut() {

@@ -564,7 +564,7 @@ const PATH_LAG_SECS: f32 = 0.15;
 /// wasm32.
 #[cfg(unix)]
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Handling {
+pub struct Handling {
     /// The record's `roll_rate` (rad/s).
     roll_rate: f32,
     /// How fast the controller and her own angular damping together close
@@ -577,7 +577,7 @@ pub(crate) struct Handling {
 
 #[cfg(unix)]
 impl Handling {
-    pub(crate) fn of(p: &AirplaneParams) -> Self {
+    pub fn of(p: &AirplaneParams) -> Self {
         Self {
             roll_rate: p.roll_rate.0.to_radians(),
             response: RESPONSE + p.angular_damping.0,
@@ -586,13 +586,13 @@ impl Handling {
     }
 
     /// Her stall speed as her wings fly it (m/s): the record's, floored.
-    pub(crate) fn stall(self) -> f32 {
+    pub fn stall(self) -> f32 {
         self.stall
     }
 
     /// How long a turn takes to die once its key is let go with nothing
     /// else asked of that axis (s) - as a steer on the ground does.
-    pub(crate) fn settle_secs(self) -> f32 {
+    pub fn settle_secs(self) -> f32 {
         1.0 / self.response
     }
 
@@ -603,7 +603,7 @@ impl Handling {
     /// rate's cap, then easing in at her own pull ([`bank_gain`]) - and her
     /// path turns as a bank [`PATH_LAG_SECS`] behind hers does, so it is run
     /// at the physics' own step rather than solved.
-    pub(crate) fn roll_out_turn(self, bank: f32, rolling: f32, speed: f32) -> f32 {
+    pub fn roll_out_turn(self, bank: f32, rolling: f32, speed: f32) -> f32 {
         const STEP: f32 = 1.0 / 64.0;
         let most = MAX_BANK_DEG.to_radians();
         let speed = speed.max(self.stall);

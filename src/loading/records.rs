@@ -54,7 +54,7 @@ impl LoadedRecord for RoomRecord {
         // Zero-configuration homeworld: the owner has not customised
         // their overland yet (or it can't be read), so synthesise the
         // canonical default recipe keyed to their DID.
-        crate::seeded_defaults::build_room_for_did(did)
+        crate::worlds::build_room_for_did(did)
     }
 
     fn install(mut self, commands: &mut Commands) {
@@ -380,7 +380,7 @@ mod tests {
             Update,
             super::super::check_loading_complete.run_if(in_state(crate::state::AppState::Loading)),
         );
-        let room = crate::seeded_defaults::build_room_for_did("did:plc:bob");
+        let room = crate::worlds::build_room_for_did("did:plc:bob");
         app.insert_resource(crate::terrain::FinishedHeightMap(
             bevy_symbios_ground::HeightMap::new(8, 8, 1.0),
             None,
@@ -741,7 +741,7 @@ mod tests {
         let (ended, _) = answer_the_room(&mut app, 0, Ok(None));
         let world = app.world();
         assert_eq!(ended, crate::state::AppState::InGame);
-        let mut want = crate::seeded_defaults::build_room_for_did("did:plc:bob");
+        let mut want = crate::worlds::build_room_for_did("did:plc:bob");
         want.sanitize();
         assert_eq!(
             serde_json::to_value(&world.resource::<LiveRoomRecord>().0).expect("writes"),
@@ -767,7 +767,7 @@ mod tests {
             let (ended, _) = answer_the_room(&mut app, attempt, Err(error));
             let world = app.world();
             assert_eq!(ended, crate::state::AppState::InGame, "{status:?}");
-            let mut want = crate::seeded_defaults::build_room_for_did("did:plc:bob");
+            let mut want = crate::worlds::build_room_for_did("did:plc:bob");
             want.sanitize();
             assert_eq!(
                 serde_json::to_value(&world.resource::<LiveRoomRecord>().0).expect("writes"),

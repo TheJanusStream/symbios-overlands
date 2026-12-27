@@ -4,9 +4,7 @@
 
 use bevy_egui::egui;
 
-use crate::catalogue::items::fx::renew;
-use crate::catalogue::items::street::StreetKind;
-use crate::catalogue::items::street::dials::House;
+use crate::catalogue::{HouseDials, StreetKind, house_in, renew};
 use crate::pds::sign_words::{words_of, words_of_mut};
 use crate::pds::{GrammarParams, Placement, RoomRecord};
 use crate::ui::undo::LabelSlot;
@@ -21,7 +19,7 @@ pub(crate) fn way_in(record: &RoomRecord, at: usize) -> Option<(&'static str, &'
         return Some(("Write on it", "Change what it says"));
     }
     if let Placement::Absolute { seed, params, .. } = placement
-        && House::in_item(item).is_some_and(|house| has_dials(house, *seed, params))
+        && house_in(item).is_some_and(|house| has_dials(&*house, *seed, params))
     {
         return Some((
             "Change this house",
@@ -67,11 +65,11 @@ pub(super) fn draw_this_thing(
         return false;
     };
     let mut changed = draw_what_it_says(ui, record, &item);
-    let house = record.generators.get(&item).and_then(House::in_item);
+    let house = record.generators.get(&item).and_then(house_in);
     if let (Some(house), Some(Placement::Absolute { seed, params, .. })) =
         (house, record.placements.get_mut(at))
     {
-        changed |= draw_this_house(ui, house, seed, params);
+        changed |= draw_this_house(ui, &*house, seed, params);
     }
     changed |= draw_this_fire(ui, record, &item, label);
     changed
@@ -163,7 +161,7 @@ fn draw_what_it_says(ui: &mut egui::Ui, record: &mut RoomRecord, item: &str) -> 
 }
 
 /// Whether a house has anything to turn.
-fn has_dials(house: House, seed: Option<u64>, values: &GrammarParams) -> bool {
+fn has_dials(house: &dyn HouseDials, seed: Option<u64>, values: &GrammarParams) -> bool {
     house.floors(values, seed).len() > 1
         || house.may_turn_trade(values, seed)
         || house.next_look(values, seed).is_some()
@@ -172,7 +170,7 @@ fn has_dials(house: House, seed: Option<u64>, values: &GrammarParams) -> bool {
 /// A street building's dials.
 fn draw_this_house(
     ui: &mut egui::Ui,
-    house: House,
+    house: &dyn HouseDials,
     seed: &mut Option<u64>,
     values: &mut GrammarParams,
 ) -> bool {
@@ -232,7 +230,7 @@ mod tests {
     /// A world with one of each `slugs` put down in it, and where the first
     /// of them is.
     fn with(slugs: &[&str]) -> (RoomRecord, usize) {
-        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:words");
+        let mut record = crate::worlds::build_room_for_did("did:plc:words");
         let first = record.placements.len();
         for slug in slugs {
             let item = crate::catalogue::by_slug(slug).expect(slug).build("");
@@ -250,7 +248,7 @@ mod tests {
     /// The same with the play pieces' old, solid Flame put down last.
     fn with_an_old_fire(slugs: &[&str]) -> (RoomRecord, usize) {
         let (mut record, first) = with(slugs);
-        let old = crate::catalogue::items::play::flame::solid_tree();
+        let old = overlands_catalogue::items::play::flame::solid_tree();
         record.generators.insert("old_fire".to_owned(), old);
         record
             .placements

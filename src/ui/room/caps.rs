@@ -20,7 +20,7 @@ use crate::pds::sanitize::limits;
 
 /// One bounded thing in the room record.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Cap {
+pub enum Cap {
     /// Top-level generators (`RoomRecord::generators`).
     Generators,
     /// Placements (`RoomRecord::placements`).
@@ -52,7 +52,7 @@ pub(crate) enum CapTone {
 
 impl Cap {
     /// The sanitiser's number.
-    pub(crate) fn max(self) -> usize {
+    pub fn max(self) -> usize {
         match self {
             Self::Generators => limits::MAX_GENERATORS,
             Self::Placements => limits::MAX_PLACEMENTS,
@@ -66,14 +66,14 @@ impl Cap {
     }
 
     /// Whether `used` leaves no room for one more.
-    pub(crate) fn is_full(self, used: usize) -> bool {
+    pub fn is_full(self, used: usize) -> bool {
         used >= self.max()
     }
 
     /// Why an add is refused - the disabled control's hover, and the toast
     /// for the doors that cannot be disabled (a drop, a drag, a menu that
     /// buffered its action).
-    pub(crate) fn full_reason(self) -> String {
+    pub fn full_reason(self) -> String {
         let max = self.max();
         match self {
             Self::Generators => format!("World full ({max}/{max} items) - delete one first"),

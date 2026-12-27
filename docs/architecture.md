@@ -507,8 +507,8 @@ does `BlobGroup`, whose mesher consumes the mapping itself.
 **Authoring.** In the editor: the **Faces** section of any primitive's panel,
 either from its dropdown or by clicking the face in the viewport ("Pick from
 scene"). In code: `with_face(kind, FaceKey::Top, material)` in the catalogue's
-[`util`](../src/catalogue/items/util/mod.rs) vocabulary - see
-[`pv_panel`](../src/catalogue/items/space_outpost/mod.rs), whose photovoltaic
+[`util`](../crates/catalogue/src/items/util/mod.rs) vocabulary - see
+[`pv_panel`](../crates/catalogue/src/items/space_outpost/mod.rs), whose photovoltaic
 face and aluminium backsheet are one prim with one override.
 
 ## Avatars: two body kinds
@@ -634,7 +634,7 @@ its solver could not reach, and orphaned worn props swept. See
 
 **Cold start (a fresh account):** DID → `fnv1a_64(did)` seeds a
 `SceneCharacter` (landform × biome × theme + prosperity/escalation axes) →
-per-domain derivers in `src/seeded_defaults/`, choosing with the words and dice of
+per-domain derivers in `crates/worlds/src/`, choosing with the words and dice of
 `crates/records/src/seeded/`, fill in terrain and its grass,
 palette, textures, atmosphere, scatters, a themed mini-settlement drawn from the
 catalogue, and a layered ambient soundtrack → the result *is* a `RoomRecord`,
@@ -688,24 +688,26 @@ The app is a library crate with a thin `main.rs` shim so integration tests in
 Cargo workspace - the [`crates/`](../crates/) members are the Bevy-free
 generation cores shared with the wasm Web Worker.
 
-The program is several crates, and inside the game its modules still stand in layers. A crate or a layer reads only
-what lies below it:
+The program is several crates. Each reads only what lies below it:
 
 | Part | Where | May read |
 | --- | --- | --- |
 | records | the crate `overlands-records`, [`crates/records`](../crates/records/) | itself |
 | vehicles | the crate `overlands-vehicles`, [`crates/vehicles`](../crates/vehicles/) | records |
-| catalogue | the game's module `catalogue` | records |
-| worlds | the game's module `seeded_defaults` | records, catalogue |
-| game | the crate `symbios-overlands`, every other module of [`src/`](../src/) | records, catalogue, worlds |
+| catalogue | the crate `overlands-catalogue`, [`crates/catalogue`](../crates/catalogue/) | records |
+| worlds | the crate `overlands-worlds`, [`crates/worlds`](../crates/worlds/): the seeded worlds | records, and the catalogue through its table |
+| game | the crate `symbios-overlands`, [`src/`](../src/) | records, and the vehicles, the catalogue and the worlds through their tables |
+| render | the crate `overlands-render`, [`crates/render`](../crates/render/): the drawing tool | everything below the programs but the agent |
+| agent | the crate `overlands-agent`, [`crates/agent`](../crates/agent/): the agent client | everything below the programs but the drawing tool |
 | programs | the crate `overlands-programs`, [`crates/programs`](../crates/programs/): the app, `render`, `agent` | all of them |
 
-The game does not know its vehicles: a program hands their table in when it starts
-([`src/vehicles.rs`](../src/vehicles.rs), [`bodies.rs`](../crates/records/src/bodies.rs)), so a new hull does not
-build the game again. The game re-exports the records' modules at its root, so `crate::pds` reads as it always did.
+The game knows neither its vehicles nor its catalogue nor the seeded worlds: a program hands in the table of each
+when it starts ([`src/vehicles.rs`](../src/vehicles.rs) and [`bodies.rs`](../crates/records/src/bodies.rs);
+[`catalogue.rs`](../crates/records/src/catalogue.rs); [`worlds.rs`](../crates/records/src/worlds.rs)), so neither a
+new hull nor a new piece nor a change to what a seed draws builds the game again. The drawing tool and the agent stand above the game and beside each other: the web build has
+neither, and a change in one builds that one. The game re-exports the records' modules at its root, so `crate::pds` reads as it always did.
 What two parts both need goes to the lower one, or to the records when neither may read the other. The compiler holds
-the crates; [`tests/layers.rs`](../tests/layers.rs) reads the source and holds the layers inside the game, and counts
-the tests that still reach up, a number that only goes down. What a test above needs of a crate below, beyond what
+the order; [`tests/layers.rs`](../tests/layers.rs) holds that every crate is tested and none ships what is made for tests. What a test above needs of a crate below, beyond what
 the game asks, stands behind that crate's feature `test-kit`, which only `[dev-dependencies]` switch on.
 
 - [`crates/records/src/pds/`](../crates/records/src/pds/) - the record schemas and their PDS mapping:
@@ -799,7 +801,7 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   [`src/ui/room/generators/play.rs`](../src/ui/room/generators/play.rs),
   and the volumes the World Editor draws round every zone
   [`src/editor_gizmo/zones.rs`](../src/editor_gizmo/zones.rs). Ready pieces
-  are in the catalogue's [`play`](../src/catalogue/items/play/) folder.
+  are in the catalogue's [`play`](../crates/catalogue/src/items/play/) folder.
 - [`src/ground_cover/`](../src/ground_cover/) - what the ground offers
   whatever grows on it (#1674): the terrain's height as a GPU texture, the
   splat weight map shared with the ground's material, and a cover mask of
@@ -967,7 +969,7 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   [`src/audio_mute.rs`](../src/audio_mute.rs),
   [`src/world_builder/spatial_audio.rs`](../src/world_builder/spatial_audio.rs) /
   [`audio_resolver.rs`](../src/world_builder/audio_resolver.rs),
-  [`src/seeded_defaults/room/audio/`](../src/seeded_defaults/room/audio/) - the
+  [`crates/worlds/src/room/audio/`](../crates/worlds/src/room/audio/) - the
   procedural-audio subsystem: DAG-CBOR-safe `Sovereign*` mirrors of
   `bevy_symbios_audio` patches / sequences, material-keyed impact-SFX patches,
   the construct- and ambient-emitter spatial spawners, the URL/blob audio
@@ -1091,7 +1093,7 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   A grant older than a collection cannot write it: a save that needs one -
   a long instance set's copy parts, a world item's parts (#1839) - is refused
   up front with a sign-in-again sentence rather than after a partial write.
-- [`src/seeded_defaults/`](../src/seeded_defaults/) - DID-seeded deterministic
+- [`crates/worlds/src/`](../crates/worlds/src/) - DID-seeded deterministic
   defaults, derived along two orthogonal axes: a natural *biome* and an
   artificial *theme*, plus continuous prosperity/escalation dials. Room side:
   terrain, a realistic-first palette (with a bounded exotic lean reserved for
@@ -1129,7 +1131,7 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   to the engine's range (#1882), fitted - as one made in the editor is - by its
   leading family's posture, with the flight section its body flies by
   ([`fit.rs`](../crates/records/src/pds/avatar/locomotion/fit.rs)).
-- [`src/catalogue/`](../src/catalogue/) - code-shipped read-only library of
+- [`crates/catalogue/src/`](../crates/catalogue/src/) - code-shipped read-only library of
   starter generator blueprints (576 entries by the count of 2026-11-18,
   `items::ENTRIES` the one to trust: themed buildings and props across the 24
   themes, their street buildings, the plants, the cross-theme civic
@@ -1266,7 +1268,7 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   nor the WESL loader's import guesses reach the server, and it asks again,
   with growing waits, when the server or the network fails rather than
   answers. Native builds read the folder from disk.
-- [`src/render_tool/`](../src/render_tool/) +
+- [`crates/render/src/`](../crates/render/src/), a crate of its own, +
   [`crates/programs/src/bin/render.rs`](../crates/programs/src/bin/render.rs) - a native-only headless tool:
   contact-sheet renders through the real spawn path (`--avatar` - vehicle seeds
   only, since a rigged body has no tree to walk - `--catalogue` / `--prim` /

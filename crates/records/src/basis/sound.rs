@@ -12,7 +12,7 @@
 ///
 /// Named here because three places have to agree about it and
 /// used to do so by coincidence: the seeded ambient bed
-/// (`seeded_defaults::room::audio`), the recipe a NEW Sequence
+/// (`overlands_worlds::room::audio`), the recipe a NEW Sequence
 /// slot is born as (`ui::room::audio::new_sequence_recipe`), and
 /// the rates that editor's picker offers. The second of the three
 /// was 44 100, so every hand-authored bed cost twice the generated

@@ -60,8 +60,8 @@ use geodata::berlin::{BuildingUse, Development};
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::{RngCore, SeedableRng};
 
-use crate::catalogue::items::street::{StreetFit, StreetKind};
 use crate::catalogue::{CatalogueEntry, StructureRole};
+use crate::catalogue::{StreetFit, StreetKind};
 use crate::seeded::fnv1a_64;
 use crate::seeded::sink::FOUNDATION_SINK_M;
 use crate::terrain::geo::street_level::{CoreBuilding, centroid, contains, yaw_towards};
@@ -1131,8 +1131,8 @@ mod tests {
         for slot in &slots {
             let (fit, _) = slot.street.expect("a street building");
             let spec = slot.entry.street().expect("a street building");
-            assert_eq!(fit.snapped(spec.kind), fit, "on its kind's steps");
-            if spec.kind == StreetKind::Block {
+            assert_eq!(fit.snapped(spec.kind()), fit, "on its kind's steps");
+            if spec.kind() == StreetKind::Block {
                 // Nine storeys: of eight and ten, as near, the lower.
                 assert_eq!((fit.depth, fit.storeys), (14, 8), "{fit:?}");
             }

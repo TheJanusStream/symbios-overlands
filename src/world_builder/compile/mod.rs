@@ -40,19 +40,19 @@ mod environment;
 mod executor;
 pub(super) mod job;
 mod moved;
-pub(crate) mod pad;
+pub mod pad;
 pub(crate) mod scatter;
 #[cfg(test)]
 mod seeded_worlds_tests;
 mod slope;
 mod spawn_ctx;
-pub(crate) mod water;
+pub mod water;
 
 // External callers (`super::compile::SpawnCtx` etc.) reach these names
 // through this re-export. Behavioural surface is identical to the
 // pre-refactor flat `compile.rs`.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use census::{scatter_census, scatter_points, scatter_yields};
+pub use census::{scatter_census, scatter_points, scatter_yields};
 pub(super) use contact_recipes::apply_contact_recipes;
 pub use dispatch::spawn_generator;
 /// The key a node's caches and grammar diagnostics are filed under (#1250
@@ -68,7 +68,7 @@ pub(crate) use environment::apply_environment_state;
 pub(super) use executor::compile_room_record;
 pub use job::{BuildSlice, CompileJob, CompiledWorld, ReplanRequest};
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use scatter::ScatterPreview;
+pub use scatter::ScatterPreview;
 pub(crate) use spawn_ctx::MAX_ROOM_ENTITIES;
 pub use spawn_ctx::{GeneratorCaches, SpawnCtx, budget_exceeded};
 /// Re-exported so the terrain splat pass reads the room's water from the
@@ -77,4 +77,4 @@ pub use spawn_ctx::{GeneratorCaches, SpawnCtx, budget_exceeded};
 /// placed in would sit at different heights (#913). Every reader with a
 /// heightmap asks [`drawn_water`], so in a geodata region they all read
 /// Berlin's own bodies (#1724), and round a lake its own level (#1760).
-pub(crate) use water::{drawn_water, landing_ashore, landing_on};
+pub use water::{drawn_water, landing_ashore, landing_on};

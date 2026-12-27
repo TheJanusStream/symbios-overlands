@@ -15,7 +15,7 @@ fn default_inventory_is_empty() {
 #[test]
 fn inventory_round_trips_through_json() {
     let mut inv = InventoryRecord::default();
-    let template = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID)
+    let template = symbios_overlands::worlds::build_room_for_did(TEST_DID)
         .generators
         .get("base_terrain")
         .cloned()
@@ -41,7 +41,7 @@ fn sanitize_bounds_the_stash_at_the_dos_backstop_not_the_gameplay_cap() {
     let cap = symbios_overlands::basis::bounds::MAX_INVENTORY_ITEMS;
     let bound = symbios_overlands::basis::bounds::MAX_INVENTORY_SANITIZE_ITEMS;
     let mut inv = InventoryRecord::default();
-    let template = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID)
+    let template = symbios_overlands::worlds::build_room_for_did(TEST_DID)
         .generators
         .get("base_terrain")
         .cloned()
@@ -96,7 +96,7 @@ fn inventory_stores_every_serde_renamed_variant() {
     // Each major generator variant must survive a round-trip from the
     // inventory - this is the stash's whole point.
     let mut inv = InventoryRecord::default();
-    let room = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
+    let room = symbios_overlands::worlds::build_room_for_did(TEST_DID);
     for (k, g) in &room.generators {
         inv.generators.insert(k.clone(), g.clone());
     }
@@ -114,7 +114,7 @@ fn inventory_stores_every_serde_renamed_variant() {
 #[test]
 fn inventory_serialises_without_float_literals() {
     let mut inv = InventoryRecord::default();
-    let template = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID)
+    let template = symbios_overlands::worlds::build_room_for_did(TEST_DID)
         .generators
         .get("base_terrain")
         .cloned()

@@ -1,0 +1,47 @@
+[package]
+name = "overlands-render"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "The drawing tool of Symbios Overlands: pictures, clips, measurements and reports of anything the game can build, without a window."
+
+# Native only, like the tool itself: for the browser this package is empty.
+[dependencies]
+# For every target: Bevy's derives look for it here and nowhere else.
+bevy.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+avian3d.workspace = true
+bevy_egui.workspace = true
+bevy_symbios_audio.workspace = true
+bevy_symbios_avatar.workspace = true
+bevy_symbios_ground.workspace = true
+bevy_symbios_multiuser.workspace = true
+bevy_symbios_texture.workspace = true
+clap.workspace = true
+gen-jobs.workspace = true
+geodata.workspace = true
+image.workspace = true
+# Its reports on the catalogue itself: the fit of a gateway, the depth of a foundation, a street house on its lot.
+overlands-catalogue.workspace = true
+# And on what a seeded world was planned as (`first_view`), which its record does not say.
+overlands-worlds.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+symbios-avatar.workspace = true
+symbios-overlands.workspace = true
+transform-gizmo-bevy.workspace = true
+# The animated output (`--frames N`, `.gif`). `gif`
+# is the encoder + decoder; `color_quant` is the NeuQuant palette fit behind
+# the tool's own global-palette quantiser.
+gif = "0.14"
+color_quant = "1.1"
+# The Catalogue's pictures are packed by the render tool (#2081) as lossy WebP,
+# which `image` itself does not write; the crate it reads them with does, and is
+# in the graph already.
+image-webp = "0.2.5"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+inventory.workspace = true
+overlands-vehicles.workspace = true
+symbios-overlands = { workspace = true, features = ["test-kit"] }

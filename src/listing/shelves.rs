@@ -14,8 +14,8 @@
 //! rows are at the file's start.
 
 use super::Thing;
+use crate::catalogue::StreetKind;
 use crate::catalogue::StructureRole;
-use crate::catalogue::items::street::StreetKind;
 
 /// One shelf of the Catalogue.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -305,7 +305,7 @@ fn place_of(thing: Thing) -> (Shelf, &'static str, (usize, usize)) {
     let (shelf, heading, rank) = match thing {
         Thing::World(_) => (Shelf::Worlds, WORLDS, 0),
         Thing::Avatar(_) => (Shelf::Vehicles, AVATARS, 0),
-        Thing::Item(entry) => match (entry.street().map(|spec| spec.kind), entry.role()) {
+        Thing::Item(entry) => match (entry.street().map(|spec| spec.kind()), entry.role()) {
             (Some(StreetKind::Detached | StreetKind::Low), _) => (Shelf::Houses, HOUSES, 0),
             (Some(_), _) => (Shelf::Houses, TOWN, 50),
             (None, StructureRole::Plant) => (Shelf::Nature, PLANTS, 0),

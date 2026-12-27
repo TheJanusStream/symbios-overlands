@@ -23,7 +23,7 @@ use crate::ui::room::caps::Cap;
 
 /// What a group of pieces is called on the panel, in the order it shows them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Group {
+pub enum Group {
     Fence,
     Hedge,
     Trees,
@@ -31,9 +31,9 @@ pub(crate) enum Group {
 }
 
 impl Group {
-    pub(crate) const ALL: [Group; 4] = [Group::Fence, Group::Hedge, Group::Trees, Group::Lamps];
+    pub const ALL: [Group; 4] = [Group::Fence, Group::Hedge, Group::Trees, Group::Lamps];
 
-    pub(crate) fn word(self) -> &'static str {
+    pub fn word(self) -> &'static str {
         match self {
             Group::Fence => "Fence",
             Group::Hedge => "Hedge",
@@ -55,10 +55,10 @@ enum Item {
 
 /// One thing the panel offers to lay.
 #[derive(Clone, Copy)]
-pub(crate) struct Piece {
+pub struct Piece {
     pub(crate) group: Group,
     /// What an agent calls it, and the item's name in a world.
-    pub(crate) slug: &'static str,
+    pub slug: &'static str,
     pub(crate) name: &'static str,
     item: Item,
     /// How far apart they stand; how long one is, for a joined piece (m).
@@ -112,7 +112,7 @@ const fn lamps(slug: &'static str, name: &'static str) -> Piece {
 }
 
 /// What the panel offers: the first of each group is the one it starts with.
-pub(crate) const PIECES: &[Piece] = &[
+pub const PIECES: &[Piece] = &[
     fence(
         "wooden_fence",
         "Wooden fence",
@@ -149,7 +149,7 @@ pub(crate) const PIECES: &[Piece] = &[
 ];
 
 /// The first piece of `group`.
-pub(crate) fn first_of(group: Group) -> usize {
+pub fn first_of(group: Group) -> usize {
     PIECES
         .iter()
         .position(|piece| piece.group == group)
@@ -260,19 +260,19 @@ fn garden_hedge() -> Generator {
 
 /// Something to lay in a row.
 #[derive(Clone)]
-pub(crate) struct Row {
+pub struct Row {
     /// The item's name in the world, or the one it is given.
     pub(crate) name: String,
     /// The item, or `None` for one the world holds under `name`.
     pub(crate) item: Option<Generator>,
-    pub(crate) every: f32,
+    pub every: f32,
     pub(crate) style: LineStyle,
     pub(crate) solid: InstanceSolid,
 }
 
 impl Row {
     /// The row of `piece`, for the world of `did`.
-    pub(crate) fn of(piece: &Piece, did: &str) -> Option<Self> {
+    pub fn of(piece: &Piece, did: &str) -> Option<Self> {
         let item = match piece.item {
             Item::Catalogue(slug) => crate::catalogue::by_slug(slug)?.build(did),
             Item::Own(make) => make(),
@@ -293,7 +293,7 @@ impl Row {
 
     /// A row of any item, `wide` metres across: one beside the next with
     /// half its width between.
-    pub(crate) fn of_item(name: &str, item: Option<Generator>, wide: f32) -> Self {
+    pub fn of_item(name: &str, item: Option<Generator>, wide: f32) -> Self {
         Self {
             name: name.to_string(),
             item,
@@ -305,7 +305,7 @@ impl Row {
 }
 
 /// How long `item` is from its left to its right (m).
-pub(crate) fn long(item: &Generator) -> Option<f32> {
+pub fn long(item: &Generator) -> Option<f32> {
     crate::measure::tree_bounds(item)
         .map(|bounds| bounds.size().x)
         .filter(|long| *long > 0.05)
@@ -315,9 +315,7 @@ pub(crate) fn long(item: &Generator) -> Option<f32> {
 /// one of itself - a course's gate, a thing to find - cannot, nor can what
 /// is no thing at all.
 fn lays(item: &Generator) -> Result<(), String> {
-    if crate::pds::play::holds_a_course_gate(item)
-        || crate::catalogue::items::play::keeps_its_own_item(item)
-    {
+    if crate::pds::play::holds_a_course_gate(item) || crate::catalogue::keeps_its_own_item(item) {
         return Err("Play pieces are set out one at a time.".into());
     }
     if matches!(
@@ -343,11 +341,7 @@ const TOO_SHORT: &str = "A line needs two different points.";
 
 /// Lay `row` along `points` (world XZ) as one placement. Its index, or why
 /// it could not be laid; a refused row leaves the record as it was.
-pub(crate) fn add_row(
-    record: &mut RoomRecord,
-    row: &Row,
-    points: &[Vec2],
-) -> Result<usize, String> {
+pub fn add_row(record: &mut RoomRecord, row: &Row, points: &[Vec2]) -> Result<usize, String> {
     if points.len() < 2 || !points.iter().all(|p| p.is_finite()) {
         return Err(TOO_SHORT.into());
     }
@@ -435,7 +429,7 @@ fn paths_mut(record: &mut RoomRecord) -> Option<&mut SovereignPathsConfig> {
 }
 
 /// The world's painted paths.
-pub(crate) fn paths(record: &RoomRecord) -> Option<&SovereignPathsConfig> {
+pub fn paths(record: &RoomRecord) -> Option<&SovereignPathsConfig> {
     crate::pds::find_terrain_config(record).map(|cfg| &cfg.paths)
 }
 
@@ -467,7 +461,7 @@ fn path_refusal(
 
 /// Paint a path through `points` on the ground. Its number among the
 /// world's paths.
-pub(crate) fn add_path(record: &mut RoomRecord, points: &[Vec2]) -> Result<usize, String> {
+pub fn add_path(record: &mut RoomRecord, points: &[Vec2]) -> Result<usize, String> {
     if points.len() < 2 || !points.iter().all(|p| p.is_finite()) {
         return Err(TOO_SHORT.into());
     }
@@ -565,7 +559,7 @@ fn frame(transform: &TransformData) -> Transform {
 
 /// The points of the row `index` in the world, or `None` where it is no
 /// row that remembers its line.
-pub(crate) fn row_points(record: &RoomRecord, index: usize) -> Option<Vec<Vec2>> {
+pub fn row_points(record: &RoomRecord, index: usize) -> Option<Vec<Vec2>> {
     let Placement::Instances {
         transform,
         line: Some(line),
@@ -584,7 +578,7 @@ pub(crate) fn row_points(record: &RoomRecord, index: usize) -> Option<Vec<Vec2>>
 
 /// Lay the row `index` anew: through `points` (world XZ), and with its
 /// things `every` metres apart, where given.
-pub(crate) fn set_row(
+pub fn set_row(
     record: &mut RoomRecord,
     index: usize,
     points: Option<&[Vec2]>,
@@ -641,7 +635,7 @@ mod tests {
     use super::*;
 
     fn room() -> RoomRecord {
-        crate::seeded_defaults::build_room_for_did("did:plc:rows")
+        crate::worlds::build_room_for_did("did:plc:rows")
     }
 
     fn xz(points: &[[f32; 2]]) -> Vec<Vec2> {

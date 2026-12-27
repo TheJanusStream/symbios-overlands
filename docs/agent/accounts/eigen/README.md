@@ -241,7 +241,7 @@ colour, and a rainy night the dark city the windows and neon were made for
 **The windows light** (#1742, the same word: "Let's light the windows
 (edit approved buildings as you see fit)"). The approved towers' glass is a
 stack-bond Brick texture - its cells the panes, its mortar the frames
-(`src/catalogue/items/cyberpunk/facade.rs`) - and neither a texture nor
+(`crates/catalogue/src/items/cyberpunk/facade.rs`) - and neither a texture nor
 emission can light one cell and not the next. So each glass core carries a
 Shape node over it, 1.5 cm proud: its side faces split into the facade's own
 floors and panels, read off the core's material (`uv_scale`, `scale`,

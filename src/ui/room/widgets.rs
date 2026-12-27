@@ -890,10 +890,10 @@ pub(crate) fn unique_key<T>(map: &std::collections::HashMap<String, T>, prefix: 
 /// Catalogue" submenu (full list) or the Catalogue window
 /// (drag-to-place).
 pub(super) fn default_lsystem_kind() -> GeneratorKind {
-    use crate::catalogue::CatalogueEntry;
     // Only the kind discriminant is consumed here; the local-DID
-    // parameter is irrelevant for TernaryPropsTree (no DID slot).
-    crate::catalogue::items::plants::lsys_ternary_props::TernaryPropsTree
+    // parameter is irrelevant for this tree (no DID slot).
+    crate::catalogue::by_slug("lsys_ternary_props")
+        .expect("the catalogue has its first tree")
         .build("")
         .kind
 }
@@ -910,7 +910,7 @@ pub(super) fn default_lsystem_kind() -> GeneratorKind {
 /// plinth with the grammar beneath it, and its ROOT's kind made "Shape
 /// grammar" in the kind picker a Box (#1721).
 pub(super) fn default_shape_kind() -> GeneratorKind {
-    crate::catalogue::items::ancient::villa::build_kind()
+    crate::catalogue::shape_to_start_from()
 }
 
 #[cfg(test)]

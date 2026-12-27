@@ -834,7 +834,7 @@ pub(super) fn beast_unworn_line(socket: symbios_avatar::Socket) -> String {
 /// The attachment record wearing the named inventory item (#1096): its
 /// generator, its wear metadata, and its name as provenance. `None` when
 /// the item is missing or is not wearable.
-pub(crate) fn record_for_inventory_item(
+pub fn record_for_inventory_item(
     inventory: &InventoryRecord,
     name: &str,
 ) -> Option<AttachmentRecord> {
@@ -868,7 +868,7 @@ pub(crate) fn record_for_inventory_item(
 /// Ordered so the most fundamental obstacle wins: an unresolved rig has no
 /// attachment list to be full, so asking about the cap first would name
 /// the wrong reason.
-pub(crate) fn wear_blocked_reason(
+pub fn wear_blocked_reason(
     avatar: Option<&AvatarRecord>,
     inventory_loaded: bool,
 ) -> Option<String> {
@@ -910,7 +910,7 @@ pub(crate) fn wear_blocked_reason(
 /// which is about the body whatever the item, and asked after it by every
 /// surface that offers to wear something, so a click that would leave a prop
 /// in the outfit and off the body says so first.
-pub(crate) fn wear_refused_reason(
+pub fn wear_refused_reason(
     avatar: Option<&AvatarRecord>,
     socket: &str,
     fit_beast_mm: u32,
@@ -962,7 +962,7 @@ fn cut_for(kind: crate::pds::avatar::RiggedKind, socket: symbios_avatar::Socket)
 /// a seventeenth prop and `RiggedBody::sanitize` would truncate it back
 /// out on the way to the wire: the same silently-ineffective click this
 /// issue is about, one layer down.
-pub(crate) fn attach_record(
+pub fn attach_record(
     rig: &mut crate::pds::avatar::RiggedBody,
     mut record: AttachmentRecord,
     did: &str,
@@ -999,11 +999,7 @@ pub(crate) fn attach_record(
 /// restores the item rather than duplicating it. Rename is the case where
 /// the name is still taken and the write lands beside the thing it came
 /// from.
-pub(crate) fn rename_worn_source(
-    rig: &mut crate::pds::avatar::RiggedBody,
-    old: &str,
-    new: &str,
-) -> usize {
+pub fn rename_worn_source(rig: &mut crate::pds::avatar::RiggedBody, old: &str, new: &str) -> usize {
     let Some(resolved) = rig.resolved.as_mut() else {
         return 0;
     };
@@ -1021,7 +1017,7 @@ pub(crate) fn rename_worn_source(
 /// (#1096) - the Inventory window's Take off. Returns how many came off;
 /// their records are retired by the next save, which derives the delete set
 /// from the reference list this drops them from (#1110).
-pub(crate) fn take_off_source(rig: &mut crate::pds::avatar::RiggedBody, source: &str) -> usize {
+pub fn take_off_source(rig: &mut crate::pds::avatar::RiggedBody, source: &str) -> usize {
     let mut taken = 0;
     loop {
         let Some(index) = rig.resolved.as_ref().and_then(|resolved| {
@@ -1039,7 +1035,7 @@ pub(crate) fn take_off_source(rig: &mut crate::pds::avatar::RiggedBody, source: 
 
 /// Take off the worn prop with this record key (#1097) - the scene menu's
 /// Take off. `false` when nothing worn has that key.
-pub(crate) fn take_off_rkey(rig: &mut crate::pds::avatar::RiggedBody, rkey: &str) -> bool {
+pub fn take_off_rkey(rig: &mut crate::pds::avatar::RiggedBody, rkey: &str) -> bool {
     let Some(index) = rig.resolved.as_ref().and_then(|resolved| {
         resolved
             .attachments
@@ -1055,7 +1051,7 @@ pub(crate) fn take_off_rkey(rig: &mut crate::pds::avatar::RiggedBody, rkey: &str
 /// The record keys of every worn prop that came from the named inventory
 /// item - what [`take_off_source`] is about to drop, read before it does so
 /// the caller can retire a gizmo aimed at one of them.
-pub(crate) fn worn_rkeys_from(rig: &crate::pds::avatar::RiggedBody, source: &str) -> Vec<String> {
+pub fn worn_rkeys_from(rig: &crate::pds::avatar::RiggedBody, source: &str) -> Vec<String> {
     rig.resolved
         .as_ref()
         .map(|resolved| {
@@ -1070,7 +1066,7 @@ pub(crate) fn worn_rkeys_from(rig: &crate::pds::avatar::RiggedBody, source: &str
 }
 
 /// Whether any worn prop came from the named inventory item.
-pub(crate) fn is_worn_from(rig: &crate::pds::avatar::RiggedBody, source: &str) -> bool {
+pub fn is_worn_from(rig: &crate::pds::avatar::RiggedBody, source: &str) -> bool {
     rig.resolved.as_ref().is_some_and(|resolved| {
         resolved
             .attachments
@@ -1085,7 +1081,7 @@ pub(crate) fn is_worn_from(rig: &crate::pds::avatar::RiggedBody, source: &str) -
 /// after its socket. The record's `source` is left as it was: the caller
 /// that wants the fresh name to become provenance reads it from the
 /// return. Refuses only when a NEW item would breach the stash cap.
-pub(crate) fn save_worn_to_inventory(
+pub fn save_worn_to_inventory(
     record: &AttachmentRecord,
     inventory: &mut InventoryRecord,
 ) -> Result<String, String> {

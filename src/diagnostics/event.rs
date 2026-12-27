@@ -1336,27 +1336,15 @@ mod tests {
         })
     }
 
+    /// The game and every crate cut out of it.
     fn crate_sources() -> Vec<(String, String)> {
-        fn walk(dir: &std::path::Path, out: &mut Vec<(String, String)>) {
-            let Ok(entries) = std::fs::read_dir(dir) else {
-                return;
-            };
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    walk(&path, out);
-                } else if path.extension().is_some_and(|e| e == "rs")
-                    && let Ok(text) = std::fs::read_to_string(&path)
-                {
-                    out.push((path.to_string_lossy().replace('\\', "/"), text));
-                }
-            }
-        }
-        let mut out = Vec::new();
-        walk(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
-            &mut out,
-        );
+        let out: Vec<(String, String)> = crate::for_tests::source::rust_sources_under("src")
+            .into_iter()
+            .map(|path| {
+                let text = std::fs::read_to_string(&path).expect("a source file reads");
+                (path.to_string_lossy().replace('\\', "/"), text)
+            })
+            .collect();
         assert!(!out.is_empty(), "found no sources to scan");
         out
     }

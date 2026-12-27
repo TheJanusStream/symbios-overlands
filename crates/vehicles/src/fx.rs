@@ -391,7 +391,7 @@ pub(super) fn drive_of(family: ChassisFamily, seed: u64) -> Propulsion {
 
 /// The aura a craft driven by `drive` actually trails (#1377).
 ///
-/// The aura is PICKED in `seeded_defaults`, by style and chassis family, and
+/// The aura is PICKED in `overlands_worlds`, by style and chassis family, and
 /// that layer cannot see the drawn craft - so it floors every skiff to an
 /// exhaust. A rolling wagon has no pipe and no boiler: its exhaust floor and
 /// a Steampunk style's steam are both dropped here, where the drive is known.

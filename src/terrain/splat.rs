@@ -1075,7 +1075,7 @@ pub(super) fn free_referenced_splat_sources(
 /// One builder for every reader of the weights: the GPU weight map, the
 /// contact classifier's CPU mirror, and the render tool's terrain report,
 /// which prints each layer's share at a point (#1461).
-pub(crate) fn record_splat_mapper(record: Option<&crate::pds::RoomRecord>) -> SplatMapper {
+pub fn record_splat_mapper(record: Option<&crate::pds::RoomRecord>) -> SplatMapper {
     let (rules, hs) = record
         .and_then(|r| {
             crate::pds::find_terrain_config(r).map(|c| (c.material.rules, c.height_scale.0))

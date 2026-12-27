@@ -1398,7 +1398,7 @@ mod tests {
     /// work and not from the fixture.
     fn world_with_a_saved_room() -> App {
         let mut app = App::new();
-        let mut record = crate::seeded_defaults::build_room_for_did("");
+        let mut record = crate::worlds::build_room_for_did("");
         record.generators.insert(
             "oak".to_string(),
             Generator {

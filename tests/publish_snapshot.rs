@@ -88,7 +88,7 @@ fn a_room_edit_made_during_a_save_stays_dirty() {
     app.add_systems(Update, symbios_overlands::ui::room::poll_publish_tasks);
     app.init_resource::<PublishFeedback<RoomRecord>>();
 
-    let published = symbios_overlands::seeded_defaults::build_room_for_did("did:plc:snapshot-room");
+    let published = symbios_overlands::worlds::build_room_for_did("did:plc:snapshot-room");
     // The edit the owner makes while the save is in flight: a new trait
     // entry, which `records_differ` sees through the serde model.
     let mut edited = published.clone();
@@ -99,7 +99,7 @@ fn a_room_edit_made_during_a_save_stays_dirty() {
 
     app.insert_resource(LiveRoomRecord(edited.clone()));
     app.insert_resource(StoredRoomRecord(
-        symbios_overlands::seeded_defaults::build_room_for_did("did:plc:stale"),
+        symbios_overlands::worlds::build_room_for_did("did:plc:stale"),
     ));
 
     app.world_mut()
@@ -363,14 +363,13 @@ fn the_reset_path_pins_the_same_way() {
     app.add_systems(Update, symbios_overlands::ui::room::poll_publish_tasks);
     app.init_resource::<PublishFeedback<RoomRecord>>();
 
-    let published =
-        symbios_overlands::seeded_defaults::build_room_for_did("did:plc:snapshot-reset");
+    let published = symbios_overlands::worlds::build_room_for_did("did:plc:snapshot-reset");
     let mut edited = published.clone();
     edited.traits.insert("mid-flight".into(), vec!["x".into()]);
 
     app.insert_resource(LiveRoomRecord(edited.clone()));
     app.insert_resource(StoredRoomRecord(
-        symbios_overlands::seeded_defaults::build_room_for_did("did:plc:stale"),
+        symbios_overlands::worlds::build_room_for_did("did:plc:stale"),
     ));
 
     app.world_mut()
@@ -429,8 +428,7 @@ fn a_recovery_marker_outlives_a_failed_write_and_retires_on_a_landed_one() {
             cause: symbios_overlands::state::RecoveryCause::Decode,
             reason: "decode error".into(),
         });
-        let published =
-            symbios_overlands::seeded_defaults::build_room_for_did("did:plc:recovery-room");
+        let published = symbios_overlands::worlds::build_room_for_did("did:plc:recovery-room");
         app.insert_resource(LiveRoomRecord(published.clone()));
         app.insert_resource(StoredRoomRecord(published.clone()));
         app.world_mut()
@@ -465,8 +463,7 @@ fn a_recovery_marker_outlives_a_failed_write_and_retires_on_a_landed_one() {
             cause: symbios_overlands::state::RecoveryCause::Decode,
             reason: "decode error".into(),
         });
-        let published =
-            symbios_overlands::seeded_defaults::build_room_for_did("did:plc:recovery-room");
+        let published = symbios_overlands::worlds::build_room_for_did("did:plc:recovery-room");
         app.insert_resource(StoredRoomRecord(published.clone()));
         app.world_mut()
             .spawn(symbios_overlands::ui::room::PublishRoomTask {
@@ -587,9 +584,7 @@ fn a_running_reset_counts_as_a_publish_in_flight() {
             did: "did:plc:reset-in-flight".into(),
             spawned_at: 0.0,
             record_bytes: Some(1),
-            published: symbios_overlands::seeded_defaults::build_room_for_did(
-                "did:plc:reset-in-flight",
-            ),
+            published: symbios_overlands::worlds::build_room_for_did("did:plc:reset-in-flight"),
         });
     app.update();
     let (travel, logout) = guard_probe(&app);
@@ -683,9 +678,8 @@ fn a_save_that_lands_after_the_room_changed_does_not_pin_stored() {
     app.add_systems(Update, symbios_overlands::ui::room::poll_publish_tasks);
     app.init_resource::<PublishFeedback<RoomRecord>>();
 
-    let previous_room =
-        symbios_overlands::seeded_defaults::build_room_for_did("did:plc:previous-room");
-    let destination = symbios_overlands::seeded_defaults::build_room_for_did("did:plc:destination");
+    let previous_room = symbios_overlands::worlds::build_room_for_did("did:plc:previous-room");
+    let destination = symbios_overlands::worlds::build_room_for_did("did:plc:destination");
     app.insert_resource(CurrentRoomDid("did:plc:destination".into()));
     app.insert_resource(StoredRoomRecord(destination.clone()));
 
@@ -728,7 +722,7 @@ fn a_save_held_back_over_another_sessions_copy_asks_and_pins_nothing() {
     app.add_systems(Update, symbios_overlands::ui::room::poll_publish_tasks);
     app.init_resource::<PublishFeedback<RoomRecord>>();
     let did = "did:plc:held-back";
-    let stored = symbios_overlands::seeded_defaults::build_room_for_did(did);
+    let stored = symbios_overlands::worlds::build_room_for_did(did);
     let mut live = stored.clone();
     live.generators.remove("base_terrain");
     let mut theirs = stored.clone();

@@ -11,7 +11,7 @@
 //! a camera.
 //!
 //! The owner chose render-on-selection over a baked atlas: nothing here
-//! goes stale when [`crate::catalogue::ENTRIES`] gains a row or #972
+//! goes stale when [`crate::catalogue::entries`] gains a row or #972
 //! reworks one, and no image asset enters the repo or the wasm bundle.
 //! The accepted cost is that the picture exists only for the SELECTED
 //! item - the browse tree and the Inventory's rows stay text-only - and
@@ -1593,7 +1593,7 @@ mod tests {
     /// Any real slug, so the tests below say something about the actual
     /// catalogue rather than about a string literal.
     fn a_real_slug() -> &'static str {
-        crate::catalogue::ENTRIES[0].slug()
+        crate::catalogue::entries()[0].slug()
     }
 
     /// The Catalogue's bid alone, with the Inventory shut and no stash -

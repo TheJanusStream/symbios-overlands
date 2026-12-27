@@ -53,7 +53,7 @@ pub struct WorldLoadsEnded(pub Vec<(String, Result<(), String>)>);
 
 /// Why the selected world cannot be loaded right now, or `None` when it
 /// can: it loads into your own world only, and one at a time.
-pub(crate) fn world_load_blocked_reason(owns_world: bool, loading: bool) -> Option<&'static str> {
+pub fn world_load_blocked_reason(owns_world: bool, loading: bool) -> Option<&'static str> {
     if !owns_world {
         Some("A world loads into your own world only - go home first.")
     } else if loading {
@@ -76,7 +76,7 @@ pub(crate) fn load_confirm_text(name: &str) -> (String, String) {
 }
 
 /// Start loading `item` into `did`'s world.
-pub(crate) fn spawn_world_load_task(
+pub fn spawn_world_load_task(
     commands: &mut Commands,
     did: &str,
     name: &str,
@@ -232,7 +232,7 @@ pub fn poll_world_load_tasks(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shipped_records_tests::seeded_world;
+    use crate::for_tests::seeded_world;
     use crate::ui::room::placement_focus_tests::session;
     use crate::ui::undo::{PendingUndoLabels, RoomUndoHistory};
     use bevy::ecs::system::RunSystemOnce;

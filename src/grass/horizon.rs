@@ -243,7 +243,7 @@ mod tests {
     /// own height (#1702).
     fn bounds() -> BladeBounds {
         let mut grass =
-            crate::grass::profile::derived_profile(&crate::seeded_defaults::build_room_for_did(""));
+            crate::grass::profile::derived_profile(&crate::worlds::build_room_for_did(""));
         grass.height = crate::basis::ground::BLADE_HEIGHT * 1.4;
         BladeBounds::of(&grass, &crate::config::grass::HIGH)
     }
@@ -376,7 +376,7 @@ mod tests {
         // The tallest grass a world grows unset, and the most any world can
         // set (#1702): its tallest, widest, clumpiest blades.
         let mut most =
-            crate::grass::profile::derived_profile(&crate::seeded_defaults::build_room_for_did(""));
+            crate::grass::profile::derived_profile(&crate::worlds::build_room_for_did(""));
         most.height = crate::pds::sanitize::limits::MAX_GRASS_HEIGHT;
         most.width = crate::pds::sanitize::limits::MAX_GRASS_WIDTH;
         most.clumpiness = crate::pds::sanitize::limits::MAX_GRASS_CLUMPINESS;

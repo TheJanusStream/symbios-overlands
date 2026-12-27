@@ -1804,7 +1804,7 @@ pub enum GeneratorKind {
     /// Water volume. Vertical position comes from the placement
     /// transform's translation.y - no separate level_offset field
     /// (removed as redundant; see
-    /// `crate::seeded_defaults` for how the canonical homeworld places its
+    /// `overlands_worlds` for how the canonical homeworld places its
     /// water at the historical altitude via the placement transform).
     #[serde(rename = "network.symbios.gen.water")]
     Water {

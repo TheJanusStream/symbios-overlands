@@ -557,7 +557,7 @@ pub(crate) mod tests {
     /// the seeded worlds come to no more than half of theirs.
     #[test]
     fn nothing_that_exists_is_near_its_budget() {
-        for entry in crate::catalogue::ENTRIES {
+        for entry in crate::catalogue::entries() {
             let (sum, one) = tree_costs(&entry.build("did:plc:budget"));
             let slug = entry.slug();
             assert!(2 * one <= WORLD_GRAMMAR_BUDGET, "{slug}: one costs {one}");
@@ -607,7 +607,7 @@ pub(crate) mod tests {
         };
         top(
             "catalogue",
-            crate::catalogue::ENTRIES
+            crate::catalogue::entries()
                 .iter()
                 .map(|entry| {
                     let (sum, one) = tree_costs(&entry.build("did:plc:measure"));
@@ -633,7 +633,7 @@ pub(crate) mod tests {
         };
         let mut seeded = Vec::new();
         for seed in 0..200u64 {
-            let record = crate::seeded_defaults::build_room(seed, "did:plc:measure");
+            let record = crate::worlds::build_room(seed, "did:plc:measure");
             seeded.push(world(format!("seed {seed}"), &record));
         }
         for entry in &crate::listing::worlds::WORLDS {

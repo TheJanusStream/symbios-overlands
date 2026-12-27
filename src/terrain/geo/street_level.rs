@@ -60,7 +60,7 @@ pub(crate) const STAND_CLEAR_M: f32 = 8.0;
 
 /// One building of the walkable ground, in the world frame round the core.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct CoreBuilding {
+pub struct CoreBuilding {
     /// Its ALKIS uuid.
     pub id: Arc<str>,
     /// Its footprint's outer ring, closed, in world `(x, z)`.
@@ -82,7 +82,7 @@ pub(crate) struct CoreBuilding {
 
 /// One tree of the inventory, in the world frame round the core.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct CoreTree {
+pub struct CoreTree {
     /// Its inventory gisid.
     pub id: Arc<str>,
     pub x: f32,
@@ -97,7 +97,7 @@ pub(crate) struct CoreTree {
 
 /// One item of street furniture, in the world frame round the core.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct CoreFurniture {
+pub struct CoreFurniture {
     /// Its survey id.
     pub id: Arc<str>,
     pub kind: FurnitureKind,
@@ -114,7 +114,7 @@ pub(crate) struct CoreFurniture {
 /// The walkable ground's street level, each layer nearest the core's
 /// centre first.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct StreetLevel {
+pub struct StreetLevel {
     pub buildings: Vec<CoreBuilding>,
     pub trees: Vec<CoreTree>,
     pub furniture: Vec<CoreFurniture>,
@@ -128,7 +128,7 @@ pub(crate) struct StreetLevel {
 impl StreetLevel {
     /// Whether every layer was read (#1647): only a complete level is
     /// seeded into a record.
-    pub(crate) fn is_complete(&self) -> bool {
+    pub fn is_complete(&self) -> bool {
         self.complete
     }
 

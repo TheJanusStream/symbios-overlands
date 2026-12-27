@@ -145,7 +145,7 @@ pub(super) fn draw_tree_panel(
                 // Catalogue submenu - the client-shipped sibling of Inventory.
                 // Same shape as "+ From Inventory": click an entry to stamp a
                 // fresh copy into the tree as a new root.
-                if !crate::catalogue::ENTRIES.is_empty() {
+                if !crate::catalogue::entries().is_empty() {
                     ui.menu_button("+ From Catalogue", |ui| {
                         let mut picked: Option<(String, Generator)> = None;
                         catalogue_menu(ui, owner_did, |slug, g| picked = Some((slug, g)));
@@ -536,7 +536,7 @@ fn build_tree_node(
             }
             // Catalogue stamps parent to the clicked node exactly like an
             // inventory clone - same buffered insert path, fresh blueprint.
-            if menu_allows_children && !crate::catalogue::ENTRIES.is_empty() {
+            if menu_allows_children && !crate::catalogue::entries().is_empty() {
                 ui.menu_button("+ From Catalogue", |ui| {
                     catalogue_menu(ui, owner_did, |_slug, g| {
                         *pending.borrow_mut() = Some(PendingAction::AddChildPrebuilt {

@@ -880,7 +880,7 @@ pub(crate) fn spawn_token(
 /// course or hunt, a value this build does not know) draws nothing here
 /// either; the runtime's marker is never added, so nothing here is
 /// detected, glows or dims.
-pub(crate) fn picture_looks(
+pub fn picture_looks(
     commands: &mut Commands,
     parent: Entity,
     generator: &Generator,

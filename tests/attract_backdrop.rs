@@ -27,7 +27,7 @@ fn app_with_demo_world(demo_did: &str) -> App {
     let mut app = App::new();
     app.insert_resource(AttractScene);
     app.insert_resource(LiveRoomRecord(
-        symbios_overlands::seeded_defaults::build_room_for_did(demo_did),
+        symbios_overlands::worlds::build_room_for_did(demo_did),
     ));
     for _ in 0..3 {
         app.world_mut().spawn(RoomEntity);
@@ -69,7 +69,7 @@ fn reroll_swaps_the_world_but_holds_the_marker() {
         .expect("re-roll must seed a replacement record");
     assert_ne!(
         json(&record.0),
-        json(&symbios_overlands::seeded_defaults::build_room_for_did(
+        json(&symbios_overlands::worlds::build_room_for_did(
             "did:test:old"
         )),
         "the replacement must be a different seed, not the same world rebuilt"
@@ -133,7 +133,7 @@ fn exit_is_inert_without_the_marker() {
     // a world it does not own.
     let mut app = App::new();
     app.insert_resource(LiveRoomRecord(
-        symbios_overlands::seeded_defaults::build_room_for_did("did:test:real"),
+        symbios_overlands::worlds::build_room_for_did("did:test:real"),
     ));
     app.world_mut().spawn(RoomEntity);
     app.add_systems(Update, end_attract_scene);

@@ -917,7 +917,7 @@ mod tests {
             assert_eq!(avatar_by_slug(slug).map(|e| e.slug), Some(*slug));
         }
         assert!(
-            crate::catalogue::ENTRIES
+            crate::catalogue::entries()
                 .iter()
                 .all(|e| !e.slug().starts_with("avatar_")),
             "an item took the avatars' prefix"

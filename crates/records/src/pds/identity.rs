@@ -17,7 +17,7 @@
 //! banner" ([`crate::pds::SignSource::WorldBanner`]) shares.
 //!
 //! A seeded world derives both from its own stream
-//! (`seeded_defaults::room::identity`); an owner changes them in the World
+//! (`overlands_worlds::room::identity`); an owner changes them in the World
 //! Editor. A record with no identity - every record saved before it - is
 //! elided on the wire and keeps its bytes.
 

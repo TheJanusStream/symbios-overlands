@@ -202,7 +202,7 @@ const SET_DOWN_CLEARANCE_M: f32 = 0.1;
 /// (#1658-#1663). An airplane reaches below her box by her gear (#1615):
 /// set down on gear taller than the metre leaves, she started with her
 /// wheels pressed into the ground and sprang up off them.
-pub(crate) fn set_down_height(locomotion: &LocomotionConfig) -> f32 {
+pub fn set_down_height(locomotion: &LocomotionConfig) -> f32 {
     let reach = chassis_spec(locomotion).map_or(0.0, |spec| spec.shape.half_height());
     let gear = match locomotion {
         LocomotionConfig::Airplane(p) => p.gear_height.0,

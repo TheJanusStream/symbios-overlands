@@ -17,13 +17,13 @@ pub(crate) enum Grow {
     Built,
     /// A street building (#1598) at `fit`, the fit its footprint gives it:
     /// its kind's one generator drawn at the fit's grammar values (#1646,
-    /// [`crate::catalogue::items::street::StreetSpec::fit_values`]), with
+    /// [`crate::catalogue::Street::fit_values`]), with
     /// its `variant`th seed
     /// ([`super::streets::variant_seed`]); then as [`Self::Built`], but
     /// ruined in place: it stands flush in a row
-    /// ([`crate::seeded_defaults::room::grown::grow_flush`]).
+    /// ([`crate::grown::grow_flush`]).
     Street {
-        fit: crate::catalogue::items::street::StreetFit,
+        fit: crate::catalogue::StreetFit,
         variant: u8,
     },
     /// A plant, re-skinned by its named variant, its growth held to the
@@ -137,13 +137,9 @@ pub(crate) fn grow_plant(
     } = &mut tree.kind
     {
         if let Some(variant) = variant {
-            crate::catalogue::items::plants::variant::apply_named(
-                entry.variants(),
-                variant,
-                materials,
-            );
+            crate::catalogue::apply_named(entry.variants(), variant, materials);
         }
-        let budget = crate::seeded_defaults::room::build::TREE_ENTITY_BUDGET;
+        let budget = crate::grown::TREE_ENTITY_BUDGET;
         while *iterations > 2
             && crate::growing::lsystem_entity_estimate(
                 source_code,
@@ -179,13 +175,7 @@ mod tests {
         let spec = entry.street().expect("a street building");
         let built = spec.generator();
         for seed in 0..8u64 {
-            let tree = crate::seeded_defaults::room::grown::grow_flush(
-                entry,
-                built.clone(),
-                seed,
-                (0.5, 0.95),
-                1.0,
-            );
+            let tree = crate::grown::grow_flush(entry, built.clone(), seed, (0.5, 0.95), 1.0);
             assert_eq!(tree.transform.scale, built.transform.scale, "seed {seed}");
             assert_eq!(
                 tree.transform.rotation, built.transform.rotation,
@@ -246,9 +236,7 @@ mod tests {
             entry.slug(),
         );
         assert!(
-            *iterations == 2
-                || entities
-                    .is_some_and(|n| n <= crate::seeded_defaults::room::build::TREE_ENTITY_BUDGET),
+            *iterations == 2 || entities.is_some_and(|n| n <= crate::grown::TREE_ENTITY_BUDGET),
             "{iterations} iterations, {entities:?} entities"
         );
     }

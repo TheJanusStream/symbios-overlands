@@ -9,6 +9,8 @@
 
 mod mesh;
 
+pub(crate) use crate::for_tests::{PILOT_ROAD_SEED, pilot_heightmap};
+
 /// The water every urban test hands the tracer, by name.
 pub(crate) use crate::water::bodies::RoomWater;
 pub(crate) use mesh::*;
@@ -113,30 +115,6 @@ pub(crate) fn cfg(seed: u64) -> RoadConfig {
 pub(crate) fn surfaces(p: &RoadParts) -> [&RoadGeometry; 3] {
     [&p.deck, &p.structure, &p.neon]
 }
-
-/// The pilot room's heightmap at real ~1 km scale (256², cyberpunk terrain
-/// seed) - big enough that the road network encloses real city blocks.
-pub(crate) fn pilot_heightmap() -> HeightMap {
-    let mut hm = HeightMap::new(256, 256, 2.0);
-    FbmNoise {
-        seed: 4167901772298833237,
-        octaves: 6,
-        persistence: 0.5,
-        lacunarity: 2.0,
-        base_frequency: 0.012,
-    }
-    .generate(&mut hm);
-    hm.normalize();
-    for v in hm.data_mut() {
-        *v *= 60.0;
-    }
-    hm
-}
-
-/// The pilot room's road seed - frozen from the era when seeded urban rooms
-/// derived one (terrain seed ^ the then road-seed salt), so the fixture
-/// geometry these tests assert against stays byte-identical.
-pub(crate) const PILOT_ROAD_SEED: u64 = 4167901772298833237_u64 ^ 0xA0D5_EED5_A170_0001;
 
 /// #583 weld scenario helper: build a graph from XZ node positions and minor
 /// edges (by node index). Uses glam 0.30 (a dev-dependency matching tensor) so

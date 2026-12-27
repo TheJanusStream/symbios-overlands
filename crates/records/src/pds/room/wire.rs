@@ -14,7 +14,7 @@
 //! planner and a six-hundred-line seeded-world assembler in one file. The
 //! record's shape and the transport that carries it are related; the
 //! *derivation* of a seeded world is not, and it now lives in
-//! `seeded_defaults::room::build`.
+//! `overlands_worlds::room::build`.
 //!
 //! The manifest is the source of truth for what a room references - a
 //! reference set recomputed from `generators` would miss the opaque refs a

@@ -15,7 +15,7 @@
 //! ([`fog_for`], #1688). [`follow`] writes it to the sun when a bound
 //! really moves, and never otherwise. [`follow_orbit_zoom`] feeds it the
 //! world camera every frame; the render tool's rig camera, which has no orbit
-//! controller, feeds it through `render_tool::headless::follow_rig_zoom`, so
+//! controller, feeds it through `overlands_render`'s `headless::follow_rig_zoom`, so
 //! a far `--world` shot is shaded the way the game shades it.
 //!
 //! There is no fade at the far edge, and there must not be one made from a
@@ -38,7 +38,7 @@ use crate::state::LiveRoomRecord;
 
 /// Where a cascade set is cut, in metres from the camera along its view axis.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Reach {
+pub struct Reach {
     /// Far bound of the first - the sharpest - cascade.
     pub(crate) first_far: f32,
     /// Far bound of the last cascade: nothing further gets a shadow.
@@ -62,7 +62,7 @@ impl Reach {
 
 /// The chase camera at rest: the bounds the sun was always built with, and
 /// the ones it spawns with.
-pub(crate) const REST: Reach = Reach {
+pub const REST: Reach = Reach {
     first_far: lighting::CASCADE_FIRST_FAR,
     max: lighting::CASCADE_MAX_DIST,
 };
@@ -128,7 +128,7 @@ const RETUNE_SHARE: f32 = 1.0e-3;
 ///
 /// A distance that is not a finite number is a fault upstream; it gets the
 /// rest cuts rather than bounds Bevy cannot split.
-pub(crate) fn reach(view_dist: f32, fog_visibility: f32) -> Reach {
+pub fn reach(view_dist: f32, fog_visibility: f32) -> Reach {
     let d = if view_dist.is_finite() {
         view_dist.max(0.0)
     } else {
@@ -145,7 +145,7 @@ pub(crate) fn reach(view_dist: f32, fog_visibility: f32) -> Reach {
 
 /// The sun's cascade config for `reach`, on Bevy's defaults for everything
 /// else - four cascades, one in the WebGL2 build, 20% overlap, 0.1 m near.
-pub(crate) fn cascades(reach: Reach) -> CascadeShadowConfig {
+pub fn cascades(reach: Reach) -> CascadeShadowConfig {
     CascadeShadowConfigBuilder {
         first_cascade_far_bound: reach.first_far,
         maximum_distance: reach.max,
@@ -168,13 +168,13 @@ fn moved(current: &CascadeShadowConfig, wanted: &CascadeShadowConfig) -> bool {
 }
 
 /// Every sun's cascade config.
-pub(crate) type SunCascades<'w, 's> =
+pub type SunCascades<'w, 's> =
     Query<'w, 's, &'static mut CascadeShadowConfig, With<DirectionalLight>>;
 
 /// Cut the sun's cascades to `reach`. Writes only a
 /// config that [`moved`]: reading through the `Mut` stamps nothing, and a
 /// write stamps whether or not the value changed.
-pub(crate) fn follow(reach: Reach, suns: &mut SunCascades) {
+pub fn follow(reach: Reach, suns: &mut SunCascades) {
     let wanted = cascades(reach);
     for mut config in suns.iter_mut() {
         if moved(&config, &wanted) {
@@ -187,7 +187,7 @@ pub(crate) fn follow(reach: Reach, suns: &mut SunCascades) {
 /// it is drawn - its weather's fog in it, or the config's before a room is
 /// entered - held by the feeder's own `held`, so a weather that comes and
 /// goes does not re-cut the sun at every step.
-pub(crate) fn fog_for(
+pub fn fog_for(
     record: Option<&LiveRoomRecord>,
     drawn: Option<&DrawnEnvironment>,
     held: &mut HeldFog,
@@ -227,7 +227,7 @@ pub(crate) fn follow_orbit_zoom(
 /// clamp both write it before propagation - and before Bevy cuts this
 /// frame's cascades from the config, so a zoom is shaded on the frame it is
 /// drawn.
-pub(crate) fn register<M>(app: &mut App, feeder: impl IntoScheduleConfigs<ScheduleSystem, M>) {
+pub fn register<M>(app: &mut App, feeder: impl IntoScheduleConfigs<ScheduleSystem, M>) {
     app.add_systems(
         PostUpdate,
         feeder
@@ -576,7 +576,7 @@ mod tests {
     #[test]
     fn a_weathers_fog_pulls_the_reach_in() {
         let mut s = scene();
-        let record = crate::seeded_defaults::build_room_for_did("");
+        let record = crate::worlds::build_room_for_did("");
         let mut env = record.environment.clone();
         env.fog_visibility = Fp(60.0);
         s.app.insert_resource(LiveRoomRecord(record));
@@ -644,7 +644,7 @@ mod tests {
     #[test]
     fn the_room_s_fog_caps_the_reach() {
         let mut s = scene();
-        let mut record = crate::seeded_defaults::build_room_for_did("");
+        let mut record = crate::worlds::build_room_for_did("");
         record.environment.fog_visibility = Fp(260.0);
         s.app.insert_resource(LiveRoomRecord(record));
         s.zoom(camera::ZOOM_UPPER_LIMIT);

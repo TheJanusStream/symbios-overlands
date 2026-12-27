@@ -1,0 +1,30 @@
+[package]
+name = "overlands-worlds"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "The seeded worlds of Symbios Overlands: what somebody's world is before they change it, worked out of their DID alone, the same on every machine."
+
+[features]
+# What the game's tests ask of the seeded worlds beside their build (`for_tests`). On in tests only, through
+# `[dev-dependencies]`.
+test-kit = []
+
+[dependencies]
+bevy.workspace = true
+bevy_symbios_audio.workspace = true
+bevy_symbios_ground.workspace = true
+futures-lite.workspace = true
+gen-jobs.workspace = true
+geodata.workspace = true
+libm.workspace = true
+overlands-records.workspace = true
+rand_chacha.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+inventory.workspace = true
+overlands-catalogue.workspace = true
+overlands-records = { workspace = true, features = ["test-kit"] }
+symbios-overlands = { workspace = true, features = ["test-kit"] }

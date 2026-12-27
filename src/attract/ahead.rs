@@ -443,7 +443,7 @@ mod tests {
     #[test]
     fn a_saved_world_and_an_unsaved_one_both_come() {
         let alice = BackdropWish::World(of(ALICE));
-        let saved = || answered(Ok(Some(crate::seeded_defaults::build_room_for_did(""))));
+        let saved = || answered(Ok(Some(crate::worlds::build_room_for_did(""))));
         let (next, _) = settle(&mut AheadLoad::default(), &alice, saved);
         assert!(matches!(next, Next::World(world, Some(_)) if world.did == ALICE));
         let (next, _) = settle(&mut AheadLoad::default(), &alice, || answered(Ok(None)));
@@ -503,7 +503,7 @@ mod tests {
         let mut map = bevy_symbios_ground::HeightMap::new(33, 33, 2.0);
         map.data_mut().fill(4.0);
         let ground = FinishedHeightMap(map, None);
-        let mut record = crate::seeded_defaults::build_room_for_did("");
+        let mut record = crate::worlds::build_room_for_did("");
         record
             .generators
             .retain(|_, g| !matches!(g.kind, GeneratorKind::Water { .. }));

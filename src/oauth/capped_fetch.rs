@@ -356,10 +356,10 @@ mod tests {
         // blank them and their two `with_fetch_handler` calls would satisfy a
         // bare threshold on their own.
         let must_cap = [
-            "src/oauth/mod.rs",            // the shared OAuthClient
-            "src/oauth/auth_flow.rs",      // the session a login builds
-            "src/ui/login/wasm_resume.rs", // the session a reload rebuilds
-            "src/agent/daemon/resume.rs",  // the session an agent daemon rebuilds (#1415)
+            "src/oauth/mod.rs",                  // the shared OAuthClient
+            "src/oauth/auth_flow.rs",            // the session a login builds
+            "src/ui/login/wasm_resume.rs",       // the session a reload rebuilds
+            "crates/agent/src/daemon/resume.rs", // the session an agent daemon rebuilds (#1415)
         ];
 
         let mut uncapped: Vec<String> = Vec::new();

@@ -44,7 +44,7 @@ pub(crate) const NOT_NATURAL: u8 = u8::MAX;
 /// Rides in [`super::super::FinishedHeightMap`] with the heights it was
 /// decoded beside, so the two land, and go, together.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct GeoGround {
+pub struct GeoGround {
     /// Cells per side: the heightmap's grid.
     grid: u32,
     /// Metres between cells: the heightmap's scale.
@@ -146,7 +146,7 @@ impl GeoGround {
     }
 
     /// The walkable ground's buildings, trees and street furniture.
-    pub(crate) fn street_level(&self) -> Option<&Arc<StreetLevel>> {
+    pub fn street_level(&self) -> Option<&Arc<StreetLevel>> {
         self.street_level.as_ref()
     }
 
@@ -176,13 +176,13 @@ impl GeoGround {
     /// The four layers' weights at heightmap-local `(lx, lz)` metres,
     /// interpolated between the cells around it as the GPU samples the
     /// weight map. Clamped to the core's edge.
-    pub(crate) fn weights_at_local(&self, lx: f32, lz: f32) -> [f32; 4] {
+    pub fn weights_at_local(&self, lx: f32, lz: f32) -> [f32; 4] {
         weights_between(&self.cover, self.grid as usize, self.cell, lx, lz)
     }
 
     /// The splat layer a scatter's biome filter sees at world `(x, z)`: the
     /// nearest cell's layer where it is natural ground, else [`NOT_NATURAL`].
-    pub(crate) fn scatter_layer_at(&self, world_x: f32, world_z: f32) -> u8 {
+    pub fn scatter_layer_at(&self, world_x: f32, world_z: f32) -> u8 {
         let cover = self.cover_at(world_x, world_z);
         if is_natural(cover) {
             layer(cover) as u8
@@ -194,7 +194,7 @@ impl GeoGround {
     /// The land use of the ground's cell nearest world `(x, z)`, the world
     /// centring the ground on the origin as it does the heightmap - held at
     /// its edge past it.
-    pub(crate) fn cover_at(&self, world_x: f32, world_z: f32) -> Option<LandUse> {
+    pub fn cover_at(&self, world_x: f32, world_z: f32) -> Option<LandUse> {
         let last = self.grid.saturating_sub(1) as usize;
         let half = last as f32 * self.cell * 0.5;
         let cell_of = |w: f32| (((w + half) / self.cell).round().clamp(0.0, last as f32)) as usize;
@@ -202,11 +202,11 @@ impl GeoGround {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-kit"))]
 impl GeoGround {
     /// A core of `grid` x `grid` cells `cell` metres apart, `cover` row by
     /// row from the north-west corner, its water `water`.
-    pub(crate) fn from_cover(
+    pub fn from_cover(
         grid: u32,
         cell: f32,
         cover: Vec<Option<LandUse>>,
@@ -226,7 +226,7 @@ impl GeoGround {
     /// `cover`'s water on `heights` as a test's ground has it: every body
     /// of its water cells, 4-connected, at `level`, drawn over those cells
     /// and the ring round them, whatever the heights under them.
-    pub(crate) fn water_of_cover(
+    pub fn water_of_cover(
         heights: &bevy_symbios_ground::HeightMap,
         cover: &[Option<LandUse>],
         level: f32,
@@ -268,13 +268,13 @@ impl GeoGround {
     }
 
     /// This ground with `parts` as its streets.
-    pub(crate) fn with_streets(mut self, parts: RoadParts) -> Self {
+    pub fn with_streets(mut self, parts: RoadParts) -> Self {
         self.set_streets(parts);
         self
     }
 
     /// This ground with `level` as its street level.
-    pub(crate) fn with_street_level(mut self, level: StreetLevel) -> Self {
+    pub fn with_street_level(mut self, level: StreetLevel) -> Self {
         self.set_street_level(level);
         self
     }

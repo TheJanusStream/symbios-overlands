@@ -1,6 +1,6 @@
 //! Avatar-scope DID-seeded derivers.
 //!
-//! Mirrors `seeded_defaults::room` in shape: a shared seed-derived anchor feeds a set
+//! Mirrors `overlands_worlds::room` in shape: a shared seed-derived anchor feeds a set
 //! of independent per-domain derivers. The anchor is [`AvatarCharacter`] (the
 //! avatar analogue of [`super::scene::SceneCharacter`]): chassis +
 //! [`ThemeArchetype`](super::scene::ThemeArchetype) style + continuous

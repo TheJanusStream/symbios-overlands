@@ -2,7 +2,8 @@
 //!
 //! The bodies themselves are the crate `overlands-vehicles`, which the game does not name: a change to a hull builds the
 //! vehicles and links the programs, and leaves the game as it is. A program hands their table in once, first thing,
-//! with [`install`]; the game's own tests take the crate as it is.
+//! with [`install`]; the game's own tests take the crate as it is, and the tests of what stands above the game hand it in
+//! with one line of their crate, `ForTests`.
 
 use crate::bodies::SeededBodies;
 use crate::pds::avatar::AvatarRecord;
@@ -25,7 +26,25 @@ pub fn install(bodies: &'static SeededBodies) {
 fn bodies() -> &'static SeededBodies {
     BODIES
         .get()
+        .copied()
+        .or_else(handed_to_tests)
         .expect("no seeded bodies: the program must call `symbios_overlands::vehicles::install` before anything else")
+}
+
+/// The bodies a test program is linked with. It has no beginning of its own to [`install`] them at: each of its tests may
+/// be the first. `inventory::submit! { ForTests(&overlands_vehicles::BODIES) }` in the crate is there before all of them.
+#[cfg(all(not(test), feature = "test-kit"))]
+pub struct ForTests(pub &'static SeededBodies);
+
+#[cfg(all(not(test), feature = "test-kit"))]
+inventory::collect!(ForTests);
+
+#[cfg(not(test))]
+fn handed_to_tests() -> Option<&'static SeededBodies> {
+    #[cfg(feature = "test-kit")]
+    return inventory::iter::<ForTests>().next().map(|handed| handed.0);
+    #[cfg(not(feature = "test-kit"))]
+    None
 }
 
 #[cfg(test)]
@@ -50,16 +69,13 @@ pub(crate) fn build_humanoid_for_seed(seed: u64) -> (AvatarBody, LocomotionConfi
 
 /// What `seed` is drawn as, painted in the `livery`-th scheme of its list where one is named.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn build_in_livery(seed: u64, livery: Option<usize>) -> (AvatarBody, LocomotionConfig) {
+pub fn build_in_livery(seed: u64, livery: Option<usize>) -> (AvatarBody, LocomotionConfig) {
     (bodies().build_in_livery)(seed, livery)
 }
 
 /// [`build_in_livery`] of a DID.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn build_for_did_in_livery(
-    did: &str,
-    livery: Option<usize>,
-) -> (AvatarBody, LocomotionConfig) {
+pub fn build_for_did_in_livery(did: &str, livery: Option<usize>) -> (AvatarBody, LocomotionConfig) {
     build_in_livery(fnv1a_64(did), livery)
 }
 
@@ -75,26 +91,26 @@ pub(crate) fn seeded_travel_speed(step_cadence: f32) -> f32 {
 
 /// How far over the ground a vehicle's frame rides (m); `None` for what does not ride.
 #[cfg(any(test, not(target_arch = "wasm32")))]
-pub(crate) fn ground_ride_height(locomotion: &LocomotionConfig) -> Option<f32> {
+pub fn ground_ride_height(locomotion: &LocomotionConfig) -> Option<f32> {
     (bodies().ground_ride_height)(locomotion)
 }
 
 /// The scheme the craft of `seed` is painted in; `None` for a body that is no craft.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn livery_name(seed: u64) -> Option<&'static str> {
+pub fn livery_name(seed: u64) -> Option<&'static str> {
     (bodies().livery_name)(seed)
 }
 
 /// Which voice the avatar of `seed` idles with.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn voice_label(seed: u64) -> String {
+pub fn voice_label(seed: u64) -> String {
     (bodies().voice_label)(seed)
 }
 
 /// A record wearing `family`'s default body on foot, its locomotion fitted
 /// to it - what the editor's refit will leave (#1802).
-#[cfg(test)]
-pub(crate) fn beast_record(family: symbios_avatar::plan::Family) -> AvatarRecord {
+#[cfg(any(test, feature = "test-kit"))]
+pub fn beast_record(family: symbios_avatar::plan::Family) -> AvatarRecord {
     use crate::pds::avatar::locomotion::{
         HumanoidParams, LocomotionPreset as _, default_beast, fit_on_foot,
     };

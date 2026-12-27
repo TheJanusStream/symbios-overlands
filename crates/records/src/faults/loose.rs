@@ -4,7 +4,7 @@
 //! [`CONTACT_M`] of each other or one lies wholly
 //! inside the other's closed solid ([`super::body`]); what the ground holds up
 //! holds up all it touches. A world's own ground is `--floating-report`'s
-//! (`render_tool::floating`); here a thing is asked by itself, on a level
+//! (`overlands_render::floating`); here a thing is asked by itself, on a level
 //! plane, as a catalogue entry is checked.
 
 use super::body::{Body, CONTACT_M};
@@ -65,7 +65,7 @@ pub fn plan_reach(root: &crate::pds::Generator, over: f32) -> f32 {
 /// `catalogue::items::overhaul`): a catalogue item is checked as it is
 /// built, with no world under it, so class b - over falling ground - is not
 /// asked, and what the report cannot see it cannot judge here either
-/// (`render_tool::floating::NOT_CHECKED`): a part resting on an L-system or a sign reads as free.
+/// (`overlands_render::floating::NOT_CHECKED`): a part resting on an L-system or a sign reads as free.
 /// A street building's check asks it too (#1598).
 pub fn free_parts(root: &crate::pds::Generator) -> Vec<(Vec<usize>, String)> {
     let body = Body::of(root);

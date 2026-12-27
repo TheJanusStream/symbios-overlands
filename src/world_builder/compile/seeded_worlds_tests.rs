@@ -5,9 +5,9 @@
 
 use crate::pds::WaterSurface;
 use crate::pds::generator::{GeneratorKind, Placement};
-use crate::seeded_defaults::room::build::{build_room_planned, build_room_with_source};
-use crate::seeded_defaults::room::layout::{GATE_BEHIND, Layout};
-use crate::seeded_defaults::room::viewpoint::Viewpoint;
+use overlands_worlds::room::build::{build_room_planned, build_room_with_source};
+use overlands_worlds::room::layout::{GATE_BEHIND, Layout};
+use overlands_worlds::room::viewpoint::Viewpoint;
 
 /// How far over the ground a body is looked at.
 const FOCUS_UP: f32 = crate::basis::bodies::SPAWN_HEIGHT_OFFSET;
@@ -82,7 +82,7 @@ fn a_mesa_world_holds_its_lake_clear_of_its_settlement() {
 #[test]
 fn a_seeded_hamlet_stands_dry_and_whole_on_the_full_map() {
     use crate::seeded::names::HAMLET;
-    use crate::seeded_defaults::room::hamlet::most_houses;
+    use overlands_worlds::room::hamlet::most_houses;
     let (mut worlds, mut hamlets, mut houses, mut daylight) = (0, 0, 0, 0);
     for seed in 0u64..120 {
         let scene = crate::seeded::SceneCharacter::for_seed(seed);
@@ -169,8 +169,8 @@ fn a_seeded_hamlet_stands_dry_and_whole_on_the_full_map() {
                 "{seed}: a house at ({x}, {z}) in its lake"
             );
             assert!(high - floor <= 0.4, "{seed}: a house at ({x}, {z}) buried");
-            let reach = crate::seeded_defaults::room::hamlet::house_reach(frontage, depth);
-            let covers = crate::catalogue::items::foundation::required_depth(reach);
+            let reach = crate::grounds::hamlet::house_reach(frontage, depth);
+            let covers = crate::foundation::required_depth(reach);
             daylight += usize::from(floor - covers > low);
             for &(at, r) in &walked {
                 let apart = (at[0] - x).hypot(at[1] - z) - r - reach;
@@ -407,11 +407,7 @@ fn proxy_tracks_the_full_map_closely_enough_to_relax_bands_against() {
     for seed in [1u64, 3, 9, 12] {
         // The procedural terrain the proxy stands for, whatever source
         // the seed draws (#1589): seed 3 draws Berlin.
-        let record = crate::seeded_defaults::room::build::build_room_with_source(
-            seed,
-            "did:plc:probe",
-            None,
-        );
+        let record = crate::worlds::build_room_with_source(seed, "did:plc:probe", None);
         let cfg = crate::pds::find_terrain_config(&record)
             .cloned()
             .unwrap_or_default();

@@ -198,7 +198,7 @@ pub(super) fn has_whole(record: &RoomRecord, index: usize) -> bool {
 /// What a person calls the placement `index`: the Catalogue's name for its
 /// item where it came from there, or the item's own name with its
 /// underscores as spaces.
-pub(crate) fn name_of(record: &RoomRecord, index: usize) -> String {
+pub fn name_of(record: &RoomRecord, index: usize) -> String {
     record
         .placements
         .get(index)
@@ -375,7 +375,7 @@ mod tests {
     }
 
     fn room(items: &[&str], placed: &[&str]) -> RoomRecord {
-        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:hold");
+        let mut record = crate::worlds::build_room_for_did("did:plc:hold");
         record.generators.clear();
         record.traits.clear();
         record.placements = placed.iter().map(|name| absolute(name)).collect();

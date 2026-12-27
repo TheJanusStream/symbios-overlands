@@ -318,12 +318,12 @@ fn a_grammar_is_read_as_the_spawner_draws_it() {
 /// equalities - a wider catalogue is not a failure.
 #[test]
 fn the_gate_constants_clear_every_seeded_gateway() {
-    use crate::catalogue::items::gateway_fit::measure;
-    use crate::catalogue::{ENTRIES, StructureRole};
+    use crate::catalogue::{StructureRole, entries};
+    use overlands_catalogue::items::gateway_fit::measure;
     let (mut narrowest, mut lowest) = (f32::MAX, f32::MAX);
     let (mut narrow_who, mut low_who) = ("", "");
     let mut checked = 0;
-    for entry in ENTRIES {
+    for entry in entries() {
         if entry.role() != StructureRole::Gateway {
             continue;
         }

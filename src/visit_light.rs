@@ -46,7 +46,7 @@ pub const GOOD_HOUR: f32 = 10.5;
 
 /// The lowest a standing hour's sun may stand for its light to be good
 /// (degrees): under the golden hour's lowest, 7
-/// (`seeded_defaults::room::hour`), so every golden hour is a good one.
+/// (`overlands_worlds::room::hour`), so every golden hour is a good one.
 const GOOD_SUN_DEG: f32 = 4.0;
 
 /// How long a day takes while the light of an unsaved land runs on to the
@@ -257,7 +257,7 @@ mod tests {
     }
 
     fn env(hour: f32, day_minutes: f32) -> Environment {
-        let mut env = crate::seeded_defaults::build_room_for_did("").environment;
+        let mut env = crate::worlds::build_room_for_did("").environment;
         env.time_of_day = Some(TimeOfDay {
             hour: Fp(hour),
             day_minutes: Fp(day_minutes),
@@ -393,7 +393,7 @@ mod tests {
             app.insert_resource(CurrentRoomDid("did:plc:host".into()))
                 .insert_resource(LiveRoomRecord(RoomRecord {
                     environment: env(hour, day_minutes),
-                    ..crate::seeded_defaults::build_room_for_did("")
+                    ..crate::worlds::build_room_for_did("")
                 }))
                 .insert_resource(BuiltAhead::unsaved("did:plc:host"));
             register(&mut app);
@@ -421,7 +421,7 @@ mod tests {
     fn the_first_frame_is_lit_and_company_or_an_edit_ends_it() {
         let record = RoomRecord {
             environment: env(23.0, 0.0),
-            ..crate::seeded_defaults::build_room_for_did("")
+            ..crate::worlds::build_room_for_did("")
         };
         let mut app = visit_app(false, record.clone(), FetchStatus::NotFound);
         assert!((drawn_hour(&app) - GOOD_HOUR).abs() < 0.05);

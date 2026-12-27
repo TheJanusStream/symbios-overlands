@@ -789,7 +789,7 @@ pub struct OfferAnswering<'w, 's> {
 
 /// How an incoming offer is answered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum OfferAnswer {
+pub enum OfferAnswer {
     /// Take the gift into the live inventory. With `publish`, save the
     /// stash as saved plus the gift at once, as the dialog's Accept always
     /// does; the agent client saves only when it was allowed to.
@@ -992,7 +992,7 @@ impl OfferAnswering<'_, '_> {
     /// the live inventory - saving it at once when `publish` says to - and
     /// say where it landed. `None` for anything but an accepted gift that
     /// landed.
-    pub(crate) fn answer(
+    pub fn answer(
         &mut self,
         dialog: &IncomingOfferDialog,
         answer: OfferAnswer,
@@ -1304,7 +1304,7 @@ pub(crate) fn accept_blocked_reason(
 /// their own, which a grant from before it cannot write. The part of
 /// [`accept_blocked_reason`] the agent client asks on its own (#1847),
 /// where the stash's other answers are its own words.
-pub(crate) fn accept_grant_refusal(item: &GiftItem, scope: Option<&str>) -> Option<&'static str> {
+pub fn accept_grant_refusal(item: &GiftItem, scope: Option<&str>) -> Option<&'static str> {
     (matches!(item, GiftItem::World(_))
         && scope.is_some_and(|scope| !crate::pds::inventory::world::grant_covers_parts(scope)))
     .then_some(crate::pds::inventory::world::SIGN_IN_AGAIN)
@@ -1531,12 +1531,10 @@ mod gate_tests {
     /// thing is not refused by the same grant.
     #[test]
     fn accept_of_a_world_is_disabled_and_says_why_on_a_grant_without_parts() {
-        let head = crate::pds::inventory::WorldItem::snapshot(
-            &crate::shipped_records_tests::seeded_world(61),
-        )
-        .expect("copies")
-        .head()
-        .clone();
+        let head = crate::pds::inventory::WorldItem::snapshot(&crate::for_tests::seeded_world(61))
+            .expect("copies")
+            .head()
+            .clone();
         let world = GiftItem::World(head);
         let a_thing = GiftItem::Generator {
             generator: Box::new(crate::pds::Generator::default_cuboid()),
@@ -1594,12 +1592,10 @@ mod gate_tests {
         let giver = PeerLabel::new(Some("giver.test"), Some("did:plc:giver"));
         assert!(offer_note(&item, &giver).is_some_and(|note| note.contains("stays on")));
 
-        let head = crate::pds::inventory::WorldItem::snapshot(
-            &crate::shipped_records_tests::seeded_world(62),
-        )
-        .expect("copies")
-        .head()
-        .clone();
+        let head = crate::pds::inventory::WorldItem::snapshot(&crate::for_tests::seeded_world(62))
+            .expect("copies")
+            .head()
+            .clone();
         let world = GiftItem::World(head.clone());
         assert_eq!(offer_kind_label(&world), "World \u{b7} a procedural world");
         assert_eq!(offer_bytes(&world), Some(head.bytes as usize));

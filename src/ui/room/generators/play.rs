@@ -599,8 +599,8 @@ pub(super) mod tests {
     use super::super::detail::draw_detail_panel;
     use super::super::{GenNodeId, GeneratorTreeSource, RoomTreeSource, TreeSelection};
     use super::*;
+    use crate::for_tests::{absolute, record};
     use crate::pds::{Generator, GeneratorKind, Placement, RoomRecord};
-    use crate::play::roster::tests::{absolute, record};
     use crate::ui::headless::Headless as _;
     use egui::accesskit::{Action, ActionData, ActionRequest, NodeId, Role, TreeId};
 
@@ -983,7 +983,7 @@ pub(super) mod tests {
     #[test]
     fn the_collectible_panel_shows_its_hunt_and_sets_its_token() {
         let mut record = record(
-            vec![("coin", crate::play::roster::tests::token("gold"))],
+            vec![("coin", crate::for_tests::token("gold"))],
             vec![absolute("coin")],
         );
         let ctx = context();

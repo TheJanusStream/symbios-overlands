@@ -12,17 +12,17 @@ pub(super) const NO_WATER: &str = "A bay fills with water, and this world has no
 const NO_GROUND: &str = "This world has no ground to shape.";
 
 /// The world's shapes, those of a newer build among them.
-pub(crate) fn shapes(record: &RoomRecord) -> &[LandShape] {
+pub fn shapes(record: &RoomRecord) -> &[LandShape] {
     find_terrain_config(record).map_or(&[], |terrain| &terrain.shapes)
 }
 
 /// The shape `index`, where this build can draw it.
-pub(crate) fn piece(record: &RoomRecord, index: usize) -> Option<&ShapedPiece> {
+pub fn piece(record: &RoomRecord, index: usize) -> Option<&ShapedPiece> {
     shapes(record).get(index)?.piece()
 }
 
 /// Its name on the screen.
-pub(crate) fn name(piece: &ShapedPiece) -> &'static str {
+pub fn name(piece: &ShapedPiece) -> &'static str {
     match piece.kind {
         LandShapeKind::Hill if piece.height.0 < 0.0 => "Hollow",
         LandShapeKind::Hill if piece.points.len() > 1 => "Ridge",
@@ -86,7 +86,7 @@ fn refusal(record: &RoomRecord, piece: &ShapedPiece) -> Option<String> {
 
 /// Lay `piece` on the ground, after every shape already there. Its number in
 /// the list, or why it cannot be; a refused one leaves the record as it was.
-pub(crate) fn add(record: &mut RoomRecord, mut piece: ShapedPiece) -> Result<usize, String> {
+pub fn add(record: &mut RoomRecord, mut piece: ShapedPiece) -> Result<usize, String> {
     if let Some(why) = refusal(record, &piece) {
         return Err(why);
     }
@@ -120,7 +120,7 @@ fn seed_of(piece: &ShapedPiece, before: usize) -> u32 {
 }
 
 /// Change the shape `index` as `change` says. Refused, it stays as it was.
-pub(crate) fn change(
+pub fn change(
     record: &mut RoomRecord,
     index: usize,
     change: impl FnOnce(&mut ShapedPiece),
@@ -136,7 +136,7 @@ pub(crate) fn change(
 }
 
 /// Take the shape `index` off the ground, a newer build's too.
-pub(crate) fn remove(record: &mut RoomRecord, index: usize) -> Result<(), String> {
+pub fn remove(record: &mut RoomRecord, index: usize) -> Result<(), String> {
     let terrain = terrain_mut(record).ok_or(GONE)?;
     if index >= terrain.shapes.len() {
         return Err(GONE.into());
@@ -174,7 +174,7 @@ mod tests {
     use crate::pds::Fp;
 
     fn world() -> RoomRecord {
-        crate::seeded_defaults::build_room_for_did("did:plc:shaper")
+        crate::worlds::build_room_for_did("did:plc:shaper")
     }
 
     fn written(record: &RoomRecord) -> serde_json::Value {

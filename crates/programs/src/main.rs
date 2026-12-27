@@ -12,6 +12,8 @@ fn main() {
     #[cfg(target_arch = "wasm32")]
     run_constructors();
     symbios_overlands::vehicles::install(&overlands_vehicles::BODIES);
+    overlands_records::catalogue::install(&overlands_catalogue::CATALOGUE);
+    overlands_records::worlds::install(&overlands_worlds::WORLDS);
     symbios_overlands::run();
 }
 

@@ -386,7 +386,7 @@ pub struct SceneCharacter {
     /// horizon (dawn/dusk). Drives sun altitude and reddening of
     /// directional light on a Berlin square; a world on its own terrain
     /// stands at its signature hour instead (#1769,
-    /// `seeded_defaults::room::hour`) and is lit as its noon.
+    /// `overlands_worlds::room::hour`) and is lit as its noon.
     pub time_of_day_bias: f32,
     pub landform: LandformArchetype,
     pub biome: BiomeArchetype,
@@ -512,7 +512,7 @@ pub fn find_matching_seed(start: u64, accepts: impl Fn(u64) -> bool) -> Option<u
 /// override: [`Self::find_seed`] walks forward from the clicked seed to
 /// the first one whose [`SceneCharacter`] naturally rolls every pinned
 /// value, and the room is then built by the unchanged
-/// `crate::seeded_defaults::build_room` path. By construction the result is
+/// `overlands_worlds::build_room` path. By construction the result is
 /// indistinguishable from any other seeded room - no out-of-distribution
 /// combination can exist, and peers re-derive it bit-identically from the
 /// seed alone. Pins are editor UI state only; nothing is stored in the

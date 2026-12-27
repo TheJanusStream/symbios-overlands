@@ -516,7 +516,7 @@ mod tests {
     }
 
     fn head() -> WorldHead {
-        WorldItem::snapshot(&crate::shipped_records_tests::seeded_world(71))
+        WorldItem::snapshot(&crate::for_tests::seeded_world(71))
             .expect("copies")
             .head()
             .clone()
@@ -634,7 +634,7 @@ mod tests {
     /// offer arrived under, and answers nothing until the parts land.
     #[test]
     fn a_world_fetch_is_aimed_at_the_authenticated_sender() {
-        use crate::ui::inventory::gift_world::tests::recording_fetch;
+        use crate::ui::inventory::gift_world::for_tests::recording_fetch;
         use crate::ui::people::{OfferAnswer, OfferAnswering};
         bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::default);
         let mut world = serde_json::to_value(head()).expect("encodes");
@@ -697,7 +697,7 @@ mod tests {
     /// is the honest one if it ever is.
     #[test]
     fn a_world_accepted_with_nobody_signed_in_is_answered_at_once() {
-        use crate::ui::inventory::gift_world::tests::recording_fetch;
+        use crate::ui::inventory::gift_world::for_tests::recording_fetch;
         use crate::ui::people::{OfferAnswer, OfferAnswering};
         bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::default);
         let mut app = app_with(false);

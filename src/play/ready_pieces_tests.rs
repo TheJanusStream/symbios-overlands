@@ -2,7 +2,7 @@
 //! a gate and a finish set down apart are a course the game would run.
 
 use super::check::{PieceAt, Severity, check_zone};
-use super::roster::tests::{absolute, record};
+use crate::for_tests::{absolute, record};
 use crate::pds::Fp3;
 
 /// The course check reads the ready pieces as a course: a start arch,

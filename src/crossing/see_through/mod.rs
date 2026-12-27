@@ -807,7 +807,7 @@ impl SeeThrough {
     /// Whether everything that is going to be seen is there to be seen: what
     /// the drawing tool's shutter waits for.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn is_settled(&self) -> bool {
+    pub fn is_settled(&self) -> bool {
         self.view.as_ref().is_none_or(|view| view.shown >= 1.0)
     }
 

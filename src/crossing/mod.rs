@@ -24,12 +24,12 @@
 //! A portal that says nothing of itself as a half has no [`Opening`] and is
 //! touched as it always was (`player::portal`).
 
-pub(crate) mod door;
+pub mod door;
 pub mod frame;
-pub(crate) mod journey;
-pub(crate) mod over_there;
-pub(crate) mod pass;
-pub(crate) mod see_through;
+pub mod journey;
+pub mod over_there;
+pub mod pass;
+pub mod see_through;
 #[cfg(test)]
 mod tests;
 

@@ -412,20 +412,15 @@ pub fn poll_gift_world_tasks(
     }
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
-    use super::*;
-    use crate::shipped_records_tests::seeded_world;
-    use crate::ui::inventory::PublishInventoryTask;
-    use bevy_symbios_multiuser::prelude::SendTo;
+#[cfg(any(test, feature = "test-kit"))]
+pub mod for_tests {
     use std::sync::Mutex;
 
-    pub(crate) const GIVER: &str = "did:plc:giverofworlds2222222222";
-    pub(crate) const ME: &str = "did:plc:takerofworlds2222222222";
+    use super::*;
 
     /// A fetch that answers from `parts` (or fails with `fail`) and writes
     /// down the DID every request was aimed at.
-    pub(crate) fn recording_fetch(
+    pub fn recording_fetch(
         parts: Result<Vec<String>, String>,
     ) -> (GiftWorldFetch, Arc<Mutex<Vec<String>>>) {
         let asked = Arc::new(Mutex::new(Vec::new()));
@@ -438,27 +433,6 @@ pub(crate) mod tests {
         (fetch, asked)
     }
 
-    /// The recipient signed in as `me`, with the stash `live` over `stored`
-    /// and everything a landing writes to.
-    pub(crate) fn app_for(me: &str, live: InventoryRecord, stored: InventoryRecord) -> App {
-        bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::default);
-        let mut app = App::new();
-        app.insert_resource(Time::<()>::default())
-            .insert_resource(
-                crate::oauth::stand_in::stand_in_session(me, "me.test").expect("a session"),
-            )
-            .insert_resource(crate::oauth::stand_in::stand_in_refresh_ctx().expect("a context"))
-            .insert_resource(LiveInventoryRecord(live))
-            .insert_resource(StoredInventoryRecord(stored))
-            .init_resource::<PublishFeedback<InventoryRecord>>()
-            .init_resource::<SessionLog>()
-            .init_resource::<crate::notify::Toasts>()
-            .add_message::<Broadcast<OverlandsMessage>>()
-            .add_message::<SendTo<OverlandsMessage>>()
-            .add_systems(Update, poll_gift_world_tasks);
-        app
-    }
-
     /// Run the app until no given world is in flight.
     ///
     /// Bounded generously against the clock: the fetch's join and re-cut run
@@ -466,7 +440,7 @@ pub(crate) mod tests {
     /// test` run (CI's) is shared with every other test and may be slow to
     /// get round to it - the reason `network::peer_cache`'s tests give up
     /// only after 30 s.
-    pub(crate) fn settle(app: &mut App) {
+    pub fn settle(app: &mut App) {
         let give_up_at = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while std::time::Instant::now() < give_up_at {
             app.update();
@@ -484,7 +458,7 @@ pub(crate) mod tests {
     }
 
     /// The answers broadcast so far: (offer id, to whom, accepted, reason).
-    pub(crate) fn answers(app: &App) -> Vec<(u64, String, bool, DeclineReason)> {
+    pub fn answers(app: &App) -> Vec<(u64, String, bool, DeclineReason)> {
         let sent = app
             .world()
             .resource::<Messages<Broadcast<OverlandsMessage>>>();
@@ -507,6 +481,39 @@ pub(crate) mod tests {
                 _ => None,
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::for_tests::{answers, recording_fetch, settle};
+    use super::*;
+    use crate::for_tests::seeded_world;
+    use crate::ui::inventory::PublishInventoryTask;
+    use bevy_symbios_multiuser::prelude::SendTo;
+
+    pub(crate) const GIVER: &str = "did:plc:giverofworlds2222222222";
+    pub(crate) const ME: &str = "did:plc:takerofworlds2222222222";
+
+    /// The recipient signed in as `me`, with the stash `live` over `stored`
+    /// and everything a landing writes to.
+    pub(crate) fn app_for(me: &str, live: InventoryRecord, stored: InventoryRecord) -> App {
+        bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::default);
+        let mut app = App::new();
+        app.insert_resource(Time::<()>::default())
+            .insert_resource(
+                crate::oauth::stand_in::stand_in_session(me, "me.test").expect("a session"),
+            )
+            .insert_resource(crate::oauth::stand_in::stand_in_refresh_ctx().expect("a context"))
+            .insert_resource(LiveInventoryRecord(live))
+            .insert_resource(StoredInventoryRecord(stored))
+            .init_resource::<PublishFeedback<InventoryRecord>>()
+            .init_resource::<SessionLog>()
+            .init_resource::<crate::notify::Toasts>()
+            .add_message::<Broadcast<OverlandsMessage>>()
+            .add_message::<SendTo<OverlandsMessage>>()
+            .add_systems(Update, poll_gift_world_tasks);
+        app
     }
 
     /// The toasts shown so far.

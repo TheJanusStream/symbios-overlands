@@ -8,14 +8,14 @@ use bevy::prelude::*;
 use super::footing::Footing;
 use super::footing_tests::person;
 use super::sim::{BENCH_HZ, WalkBench};
-use crate::catalogue::{ENTRIES, StructureRole};
+use crate::catalogue::{StructureRole, entries};
 use crate::mesher::solid_parts;
 use crate::pds::{Generator, GeneratorKind};
 use crate::world_builder::GatewayMarker;
 use crate::world_builder::gateway::{AtGateway, HeldAt, HeldAtGateway};
 
 /// How far a seeded world sinks its gate into the ground (m,
-/// `seeded_defaults::room::build`).
+/// `overlands_worlds::room::build`).
 const SUNK_M: f32 = 0.35;
 
 /// The pane of `tree`, and where it stands under the tree's origin.
@@ -68,7 +68,7 @@ fn walk_at(bench: &mut WalkBench, held: &HeldAt) -> (AtGateway, bool) {
 
 /// The catalogue's gateways, as built.
 fn gateways() -> Vec<(&'static str, Generator)> {
-    let all: Vec<_> = ENTRIES
+    let all: Vec<_> = entries()
         .iter()
         .filter(|entry| entry.role() == StructureRole::Gateway)
         .map(|entry| (entry.slug(), entry.build("did:plc:gatewayfit")))

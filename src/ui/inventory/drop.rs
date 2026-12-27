@@ -65,7 +65,7 @@ use super::{DropSource, PendingGeneratorDrop};
 /// the selection underneath it, against the ladder's own "one step per
 /// press" contract.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn handle_generator_drop(
+pub fn handle_generator_drop(
     mut contexts: EguiContexts,
     mut pending: ResMut<PendingGeneratorDrop>,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -434,7 +434,7 @@ pub(crate) fn whole_release_refusal(kind: GiftKind, name: &str) -> Option<String
 /// are not given (the recipient has the same Catalogue), so a slug names a
 /// thing or nothing. `None` when there is no such item. Shared by the drag
 /// and the agent client's `gift give` (#1423).
-pub(crate) fn gift_contents(
+pub fn gift_contents(
     source: DropSource,
     name: &str,
     inventory: Option<&crate::pds::InventoryRecord>,
@@ -470,7 +470,7 @@ pub(crate) fn gift_contents(
 
 /// What sending a gift writes to: the pending offers it joins, the log,
 /// the transport and the sender's toasts.
-pub(crate) struct GiftSending<'a, 'm, 'c> {
+pub struct GiftSending<'a, 'm, 'c> {
     pub pending_offers: &'a mut PendingOutgoingOffers,
     pub session_log: &'a mut SessionLog,
     pub sender: &'a mut SendMessage<'m, OverlandsMessage>,
@@ -489,7 +489,7 @@ pub(crate) struct GiftSending<'a, 'm, 'c> {
 /// message ceiling, which would otherwise fail silently and leave the
 /// recipient without the gift. Past the chunker's own reliable cap the send
 /// is refused, and the sender's toast says the item is too large.
-pub(crate) fn send_gift_offer(
+pub fn send_gift_offer(
     target_did: &str,
     target_label: &str,
     item_name: &str,
@@ -541,7 +541,7 @@ pub(crate) fn send_gift_offer(
 ///
 /// The same holds for the play kit's pieces a game names one by one - a
 /// piece holding an area, and the kit's lit pieces (#2021): the one rule is
-/// [`crate::catalogue::items::play::keeps_its_own_item`].
+/// [`crate::catalogue::keeps_its_own_item`].
 ///
 /// A copy keyed under another name than `inventory_name` names itself by
 /// its new key (#2021): a game in it that starts itself over (`start_over`
@@ -553,13 +553,13 @@ pub(crate) fn send_gift_offer(
 /// Crate-visible for the agent's `place` (#1422, #1855), which is a drop
 /// with no mouse - of a catalogue entry or an inventory thing - and keys
 /// what it places by this same rule.
-pub(crate) fn choose_room_generator_key(
+pub fn choose_room_generator_key(
     existing: &HashMap<String, Generator>,
     inventory_name: &str,
     new_gen: &mut Generator,
 ) -> String {
     use crate::pds::{limits::MAX_GENERATOR_NAME_CHARS, sanitize::names::with_suffix};
-    let shares = !crate::catalogue::items::play::keeps_its_own_item(new_gen);
+    let shares = !crate::catalogue::keeps_its_own_item(new_gen);
     // The copy as it would be kept under `key`.
     let as_kept = |key: &str| {
         let mut copy = new_gen.clone();
@@ -598,7 +598,7 @@ pub(crate) fn choose_room_generator_key(
 /// there is the cancel gesture. Nor for a whole avatar or world (#1844),
 /// which no release places. A thing carried by clicks has no button held to
 /// say what ends it, so a line at the pointer does.
-pub(crate) fn preview_generator_drop(
+pub fn preview_generator_drop(
     mut contexts: EguiContexts,
     pending: Res<PendingGeneratorDrop>,
     carried: Res<super::carry::Carried>,
@@ -904,10 +904,8 @@ mod place_drop_tests {
         let avatar =
             crate::pds::inventory::AvatarItem::from_record(&generator_record()).expect("copies");
         stash.put_avatar(String::from("ride"), avatar.clone());
-        let world = crate::pds::inventory::WorldItem::snapshot(
-            &crate::shipped_records_tests::seeded_world(81),
-        )
-        .expect("copies");
+        let world = crate::pds::inventory::WorldItem::snapshot(&crate::for_tests::seeded_world(81))
+            .expect("copies");
         stash.put_world(String::from("harbour"), world.clone());
         let give = |name| gift_contents(DropSource::Inventory, name, Some(&stash), "did:plc:me");
         assert!(matches!(give("lamp"), Some(GiftItem::Generator { .. })));
@@ -920,7 +918,7 @@ mod place_drop_tests {
     /// point is off the wire's grid, and the placement stands on the grid.
     #[test]
     fn a_drop_lands_on_the_values_its_peers_hold() {
-        let mut record = crate::seeded_defaults::build_room_for_did("");
+        let mut record = crate::worlds::build_room_for_did("");
         record.generators.insert(
             "crate".to_string(),
             Generator::from_kind(crate::ui::room::construct::make_default_for_kind("Cuboid")),
@@ -955,7 +953,7 @@ mod place_drop_tests {
     #[test]
     fn a_drop_named_at_the_cap_lands_beside_its_namesake() {
         let name = "w".repeat(crate::pds::limits::MAX_GENERATOR_NAME_CHARS);
-        let mut record = crate::seeded_defaults::build_room_for_did("");
+        let mut record = crate::worlds::build_room_for_did("");
         record.generators.clear();
         record.placements.clear();
         let kind = crate::ui::room::construct::make_default_for_kind;
@@ -1015,7 +1013,7 @@ mod place_drop_tests {
     #[test]
     fn each_drop_of_a_course_gate_keys_a_generator_of_its_own() {
         use crate::catalogue::CatalogueEntry;
-        use crate::catalogue::items::play::{
+        use overlands_catalogue::items::play::{
             coin::Coin, gate_arch::GateArch, gate_ring::GateRing, lap_arch::LapArch,
         };
         let mut existing: HashMap<String, Generator> = HashMap::new();
@@ -1062,7 +1060,7 @@ mod place_drop_tests {
     #[test]
     fn each_drop_of_a_piece_a_game_names_keys_an_item_of_its_own() {
         use crate::catalogue::CatalogueEntry;
-        use crate::catalogue::items::play::{
+        use overlands_catalogue::items::play::{
             beacon::Beacon, flame::Flame, pressure_plate::PressurePlate, shrine::Shrine,
         };
         let mut existing: HashMap<String, Generator> = HashMap::new();
@@ -1144,7 +1142,7 @@ mod place_drop_tests {
     #[test]
     fn a_game_dropped_is_added_and_placed_nowhere() {
         let kind = crate::ui::room::construct::make_default_for_kind;
-        let mut record = crate::seeded_defaults::build_room_for_did("");
+        let mut record = crate::worlds::build_room_for_did("");
         record.placements.clear();
         record
             .generators

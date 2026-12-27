@@ -395,7 +395,7 @@ mod tests {
     #[test]
     fn the_sun_of_the_view_is_dimmed() {
         let mut game = game();
-        let record = crate::seeded_defaults::build_room_for_did("did:plc:seenthroughaaaaaaaaaaaaa");
+        let record = crate::worlds::build_room_for_did("did:plc:seenthroughaaaaaaaaaaaaa");
         let (mut far, mut mirror) = built(&mut game, record);
         let lux = |world: &mut World| {
             let mut suns = world.query_filtered::<&DirectionalLight, With<Elsewhere>>();

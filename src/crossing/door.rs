@@ -72,7 +72,7 @@ impl Why {
 
 /// Why the half called `to` among `halves` takes in nobody from the half `from`
 /// of the region `here`, if it does not: its owner's yes, or the lack of it.
-pub(crate) fn why_not(halves: &[PlacedHalf], to: &str, here: &str, from: &str) -> Option<Why> {
+pub fn why_not(halves: &[PlacedHalf], to: &str, here: &str, from: &str) -> Option<Why> {
     refusal(half_named(halves, to), here, from)
 }
 
@@ -110,7 +110,7 @@ pub struct Gate {
 }
 
 /// How far `collider`'s body reaches from its middle.
-pub(crate) fn reach(collider: &Collider) -> Reach {
+pub fn reach(collider: &Collider) -> Reach {
     let around = collider.aabb(Vec3::ZERO, Quat::IDENTITY, 0.0);
     Reach {
         side: around.max.x.max(-around.min.x),
@@ -122,7 +122,7 @@ pub(crate) fn reach(collider: &Collider) -> Reach {
 
 /// Whether a body fits through openings of these sizes: the narrower and the
 /// lower count.
-pub(crate) fn fits(body: Reach, sizes: &[Vec3]) -> Result<(), Why> {
+pub fn fits(body: Reach, sizes: &[Vec3]) -> Result<(), Why> {
     let least = sizes.iter().copied().fold(Vec3::INFINITY, Vec3::min);
     if body.side * 2.0 > least.x {
         Err(Why::TooWide)

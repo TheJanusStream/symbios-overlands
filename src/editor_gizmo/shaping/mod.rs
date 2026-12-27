@@ -13,7 +13,7 @@
 //! so a whole pull is one step to undo. The net is a [`Sketch`], coarse and
 //! without the rain, and it stays up until the ground it promised is there.
 
-pub(crate) mod shapes;
+pub mod shapes;
 
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
@@ -1048,7 +1048,7 @@ mod tests {
     /// lines than a frame can draw.
     #[test]
     fn the_net_is_the_hill_that_would_be() {
-        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:net");
+        let mut record = crate::worlds::build_room_for_did("did:plc:net");
         let mut land = bevy_symbios_ground::HeightMap::new(257, 257, 2.0);
         land.data_mut().fill(5.0);
         let hill = ShapedPiece::new(LandShapeKind::Hill, [[20.0, -30.0]]);

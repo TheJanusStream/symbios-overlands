@@ -45,18 +45,18 @@
 pub(crate) mod browser;
 pub(crate) mod carry;
 mod drop;
-pub(crate) mod gift_world;
-pub(crate) mod world;
+pub mod gift_world;
+pub mod world;
 
 pub use browser::InventoryBrowser;
 /// The drop's generator keying, for a row laid along a line (#2084) and
 /// the agent's `place` (#1422).
-pub(crate) use drop::choose_room_generator_key;
+pub use drop::choose_room_generator_key;
 /// The gift's send path, shared with the agent's `gift give` (#1423) -
 /// Unix-only like the agent.
 #[cfg(unix)]
-pub(crate) use drop::{GiftSending, gift_contents, send_gift_offer};
-pub(crate) use drop::{handle_generator_drop, preview_generator_drop};
+pub use drop::{GiftSending, gift_contents, send_gift_offer};
+pub use drop::{handle_generator_drop, preview_generator_drop};
 pub use gift_world::{GiftWorldFetch, GiftWorldTask, poll_gift_world_tasks};
 pub use world::{LoadWorldTask, WorldLoadsEnded, poll_world_load_tasks};
 
@@ -444,13 +444,13 @@ pub fn open_people_for_gift_drag(
 /// the editor state carries the detach queue the publish bundle drains.
 #[derive(bevy::ecs::system::SystemParam)]
 pub struct WearSurface<'w> {
-    pub(crate) live_avatar: Option<ResMut<'w, crate::state::LiveAvatarRecord>>,
+    pub live_avatar: Option<ResMut<'w, crate::state::LiveAvatarRecord>>,
     /// What the avatar save last wrote - where a worn avatar item may
     /// reuse a wardrobe key instead of growing the wardrobe (#1838).
-    pub(crate) stored_avatar: Option<Res<'w, crate::state::StoredAvatarRecord>>,
-    pub(crate) avatar_editor: ResMut<'w, crate::ui::avatar::AvatarEditorState>,
-    pub(crate) undo_labels: ResMut<'w, crate::ui::undo::PendingUndoLabels>,
-    pub(crate) toasts: ResMut<'w, crate::notify::Toasts>,
+    pub stored_avatar: Option<Res<'w, crate::state::StoredAvatarRecord>>,
+    pub avatar_editor: ResMut<'w, crate::ui::avatar::AvatarEditorState>,
+    pub undo_labels: ResMut<'w, crate::ui::undo::PendingUndoLabels>,
+    pub toasts: ResMut<'w, crate::notify::Toasts>,
 }
 
 /// What the Inventory window knows about the stored copy's standing
@@ -1532,7 +1532,7 @@ pub fn inventory_ui(
 /// unsaved-edits guard ([`crate::ui::unsaved_guard`]) and the offer-accept
 /// path ([`crate::ui::people`]) drive the same pipeline - the shared
 /// [`poll_publish_inventory_tasks`] system lands the result either way.
-pub(crate) fn spawn_publish_inventory_task(
+pub fn spawn_publish_inventory_task(
     commands: &mut Commands,
     session: &AtprotoSession,
     refresh: &crate::oauth::OauthRefreshCtx,

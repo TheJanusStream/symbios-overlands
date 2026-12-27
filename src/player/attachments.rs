@@ -175,7 +175,7 @@ impl AttachmentsApplied {
 ///
 /// The render tool's `--rigged` sheet dresses from this too (#1482), so it
 /// wears what the game would.
-pub(crate) fn dressed_by(record: &crate::pds::AvatarRecord) -> Option<&[ResolvedAttachment]> {
+pub fn dressed_by(record: &crate::pds::AvatarRecord) -> Option<&[ResolvedAttachment]> {
     match record.body.rigged_ref() {
         Some(rig) => rig
             .resolved
@@ -479,7 +479,7 @@ type Seat = fn(&symbios_avatar::Avatar, symbios_avatar::Socket, usize, u32) -> O
 /// `carried` is the head measure the body's build took, if it took one
 /// ([`CarriedHatLine`]): a body from the web's worker, whose closed surface
 /// stayed behind. Without one the body is measured here.
-pub(crate) fn placements<'a>(
+pub fn placements<'a>(
     avatar: &symbios_avatar::Avatar,
     carried: Option<HatLine>,
     desired: &'a [ResolvedAttachment],
@@ -624,7 +624,7 @@ fn fitted_seat(
 /// parent without it), warned at startup and undefined in behaviour.
 /// `insert_if_new` keeps whatever a joint already carries; a few dozen
 /// inserts per dress, only when an outfit actually changes.
-pub(crate) fn ensure_joint_visibility(commands: &mut Commands, joints: &AvatarJoints) {
+pub fn ensure_joint_visibility(commands: &mut Commands, joints: &AvatarJoints) {
     for &joint in &joints.0 {
         commands
             .entity(joint)
@@ -741,7 +741,7 @@ pub(super) mod tests {
 
     /// The catalogue's wearable `slug`, worn as the Wear button records it.
     fn catalogue_worn(slug: &str) -> ResolvedAttachment {
-        let entry = crate::catalogue::ENTRIES
+        let entry = crate::catalogue::entries()
             .iter()
             .find(|entry| entry.slug() == slug)
             .expect("a catalogue entry");

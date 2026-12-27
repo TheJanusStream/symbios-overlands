@@ -211,7 +211,7 @@ pub fn spawn_attachment_tree(
 /// The skin atlas a rigged body is built at once its record has settled:
 /// the engine's full size, the rung above the editor's draft
 /// (`rigged`'s settle ladder, #1059).
-pub(crate) fn settled_atlas() -> u32 {
+pub fn settled_atlas() -> u32 {
     symbios_avatar::AvatarConfig::default().atlas
 }
 
@@ -243,7 +243,7 @@ pub(crate) fn draft_atlas() -> u32 {
 /// measures a person's head before the body leaves and the answer lands
 /// beside it ([`super::attachments::CarriedHatLine`]). A native build holds
 /// the whole body and is measured when something worn asks, as it always was.
-pub(crate) fn rigged_build_job(
+pub fn rigged_build_job(
     body: &crate::pds::avatar::EngineAvatarRecord,
     atlas: u32,
     hat: Option<symbios_avatar::Hat>,
@@ -260,7 +260,7 @@ pub(crate) fn rigged_build_job(
 /// How far below its chassis's centre a rigged body's ground plane (its
 /// feet, `y = 0` in the engine) hangs: half the collider the record's
 /// locomotion gives it, so the feet meet the capsule's bottom.
-pub(crate) fn rigged_root_offset(record: &crate::pds::AvatarRecord) -> f32 {
+pub fn rigged_root_offset(record: &crate::pds::AvatarRecord) -> f32 {
     crate::interaction::locomotion::locomotion_total_height(&record.locomotion) / 2.0
 }
 
@@ -286,7 +286,7 @@ pub(crate) fn rigged_root_offset(record: &crate::pds::AvatarRecord) -> f32 {
 /// clips, and the socket anchors that
 /// [`crate::player::attachments::LocalAttachment::rest_frame`] reconstructs an
 /// offset against - so worn props stay put relative to the body they are on.
-pub(crate) fn rigged_root_transform(offset: f32) -> Transform {
+pub fn rigged_root_transform(offset: f32) -> Transform {
     Transform::from_xyz(0.0, -offset, 0.0)
         .with_rotation(Quat::from_rotation_y(std::f32::consts::PI))
 }
@@ -300,7 +300,7 @@ pub(crate) fn rigged_root_transform(offset: f32) -> Transform {
 /// the same picture, and the item preview's stage (#1842). (The bind pose is
 /// the A-pose a body is modelled in, arms 50 degrees out; nothing standing in
 /// the game shows it. A beast's fore legs carry it, so they are left alone.)
-pub(crate) fn standing_pose(rig: &symbios_avatar::Rig) -> symbios_avatar::Pose {
+pub fn standing_pose(rig: &symbios_avatar::Rig) -> symbios_avatar::Pose {
     let mut pose = symbios_avatar::Pose::rest(rig);
     symbios_avatar::anim::gait::hang_arms(rig, &mut pose);
     pose
@@ -313,7 +313,7 @@ pub(crate) fn standing_pose(rig: &symbios_avatar::Rig) -> symbios_avatar::Pose {
 /// What frames a standing body, because Bevy bounds a skinned mesh by its
 /// bind pose - the A-pose, arms out - so the drawn meshes' own boxes say a
 /// person is half again as wide as they stand.
-pub(crate) fn standing_box(avatar: &symbios_avatar::Avatar) -> (Vec3, Vec3) {
+pub fn standing_box(avatar: &symbios_avatar::Avatar) -> (Vec3, Vec3) {
     let pose = standing_pose(&avatar.rig);
     avatar
         .posed(&pose, 0.0)
@@ -332,8 +332,8 @@ pub(crate) fn standing_box(avatar: &symbios_avatar::Avatar) -> (Vec3, Vec3) {
 /// `ui::catalogue`'s #1301 preview-work count, so the list of what the spawn
 /// path reaches lives beside the bundle that reaches it. A new field on
 /// [`AvatarSpawnDeps`] fails both at once, and is fixed once, here.
-#[cfg(test)]
-pub(crate) fn spawn_path_app() -> bevy::app::App {
+#[cfg(any(test, feature = "test-kit"))]
+pub fn spawn_path_app() -> bevy::app::App {
     let mut app = bevy::app::App::new();
     app.add_plugins((
         bevy::app::TaskPoolPlugin::default(),
@@ -374,8 +374,8 @@ pub(crate) fn signed_in(did: &str) -> bevy_symbios_multiuser::auth::AtprotoSessi
 /// What the spawn path reaches, added to an `app` that already has its asset
 /// plugin - [`spawn_path_app`]'s list, for an app standing on other plugins
 /// (the re-roll bench in `player::reroll_tests`, which runs avian too).
-#[cfg(test)]
-pub(crate) fn add_spawn_path(app: &mut bevy::app::App) {
+#[cfg(any(test, feature = "test-kit"))]
+pub fn add_spawn_path(app: &mut bevy::app::App) {
     app.init_asset::<Mesh>();
     app.init_asset::<StandardMaterial>();
     app.init_asset::<crate::weathered::WeatheredMaterial>();

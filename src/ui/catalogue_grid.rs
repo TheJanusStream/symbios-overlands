@@ -31,7 +31,7 @@ pub(crate) enum Showing {
 
 /// The things of a grid in the order they are shown, and the headings among
 /// them.
-pub(crate) struct Grid {
+pub struct Grid {
     pub(crate) showing: Showing,
     pub(crate) things: Vec<(Thing, Shelf)>,
     sections: Vec<(Option<&'static str>, Range<usize>)>,

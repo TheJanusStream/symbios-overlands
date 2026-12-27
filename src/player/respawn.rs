@@ -353,8 +353,8 @@ impl PlayerMoveRequest {
     }
 
     /// The move waiting, for a test to read.
-    #[cfg(test)]
-    pub(crate) fn pending(&self) -> Option<PlayerMove> {
+    #[cfg(any(test, feature = "test-kit"))]
+    pub fn pending(&self) -> Option<PlayerMove> {
         self.0
     }
 }
@@ -855,7 +855,7 @@ mod tests {
         ) -> (Quat, Vec<FacingSet>) {
             let record = crate::pds::RoomRecord {
                 default_landing: landing,
-                ..crate::seeded_defaults::build_room_for_did("")
+                ..crate::worlds::build_room_for_did("")
             };
             let mut app = App::new();
             app.add_plugins(MinimalPlugins)
@@ -944,9 +944,7 @@ mod tests {
                 .init_resource::<crate::diagnostics::anomaly::RecentRespawns>()
                 .init_resource::<crate::notify::Toasts>()
                 .init_resource::<BodyRelocations>()
-                .insert_resource(LiveRoomRecord(crate::seeded_defaults::build_room_for_did(
-                    "",
-                )))
+                .insert_resource(LiveRoomRecord(crate::worlds::build_room_for_did("")))
                 .insert_resource(crate::terrain::FinishedHeightMap(
                     bevy_symbios_ground::HeightMap::new(33, 33, 2.0),
                     None,
@@ -1096,7 +1094,7 @@ mod tests {
                     yaw_deg: crate::pds::Fp(90.0),
                     ..Default::default()
                 }),
-                ..crate::seeded_defaults::build_room_for_did("")
+                ..crate::worlds::build_room_for_did("")
             };
             let mut app = App::new();
             app.add_plugins(MinimalPlugins)

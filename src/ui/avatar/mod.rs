@@ -68,17 +68,17 @@
 //!   * **Reset to default** replaces `LiveAvatarRecord` with the canonical
 //!     [`crate::vehicles::avatar_for_did`] seed.
 
-mod attachments;
-mod icon;
-pub(crate) use attachments::{
+pub mod attachments;
+pub mod icon;
+pub use attachments::{
     attach_record, is_worn_from, record_for_inventory_item, rename_worn_source,
     save_worn_to_inventory, take_off_rkey, take_off_source, wear_blocked_reason,
     wear_refused_reason, worn_rkeys_from,
 };
-mod body;
-mod locomotion;
-mod stash;
-pub(crate) use stash::{
+pub mod body;
+pub mod locomotion;
+pub mod stash;
+pub use stash::{
     save_avatar_to_inventory, save_avatar_to_inventory_as, save_to_inventory_blocked_reason,
     wear_avatar_blocked_reason, wear_avatar_on_live,
 };
@@ -442,7 +442,7 @@ impl AvatarEditorState {
     /// delete set from the published record's reference list (#1110), which
     /// take-off has already shortened, so there is no session queue to keep
     /// in step - and nothing left to go stale across an undo or a logout.
-    pub(crate) fn forget_attachments(&mut self, rkeys: impl IntoIterator<Item = String>) {
+    pub fn forget_attachments(&mut self, rkeys: impl IntoIterator<Item = String>) {
         // Either worn variant names the item that carries it (#1299): a
         // part aim outliving its item is the #1103 shape - a stale aim the
         // sync pass merely fails to attach - so both arms answer here.
@@ -1855,7 +1855,7 @@ pub fn poll_wardrobe_list_tasks(
 /// props it wears and `record` no longer references (#1110), and its mark is
 /// what the save compares the account with before it writes (#2068), so every
 /// caller must pass it.
-pub(crate) fn spawn_publish_avatar_task(
+pub fn spawn_publish_avatar_task(
     commands: &mut Commands,
     session: &AtprotoSession,
     refresh: &crate::oauth::OauthRefreshCtx,

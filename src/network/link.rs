@@ -199,8 +199,8 @@ pub struct LinkState {
 impl LinkState {
     /// A link that came up at `since_secs`, for tests elsewhere in the
     /// crate: the network module's, and the agent client's gifts (#1423).
-    #[cfg(test)]
-    pub(crate) fn up_since(since_secs: f64) -> Self {
+    #[cfg(any(test, feature = "test-kit"))]
+    pub fn up_since(since_secs: f64) -> Self {
         Self {
             phase: LinkPhase::Connected,
             since_secs,

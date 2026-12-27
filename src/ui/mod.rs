@@ -150,12 +150,12 @@ pub mod world_title;
 /// statement for a `let _ =`). [`Headless::run_headless`] is
 /// `egui::Context::run_ui` with that delta cleared: the output is otherwise
 /// whole, shapes, platform output and all, for the tests that read it.
-#[cfg(test)]
-pub(crate) mod headless {
+#[cfg(any(test, feature = "test-kit"))]
+pub mod headless {
     use bevy_egui::egui;
 
     /// [`egui::Context::run_ui`] for a test with no renderer behind it.
-    pub(crate) trait Headless {
+    pub trait Headless {
         /// Run one frame and drop the texture uploads nothing will apply.
         fn run_headless(
             &self,
@@ -215,7 +215,7 @@ mod tests {
              back.",
         ),
         (
-            "src/agent/daemon/",
+            "crates/agent/src/daemon/",
             "#1415: the agent daemon is a composition root, like lib.rs. It \
              hands its resumed session to the login layer's own installer (a \
              finished CompleteAuthTask), so the agent enters a world by the path \
@@ -225,7 +225,7 @@ mod tests {
              the login screen a second copy of the login screen's rules.",
         ),
         (
-            "src/render_tool/editor.rs",
+            "crates/render/src/editor.rs",
             "#1353: the render tool's `--editor` host is a composition root, \
              like lib.rs. It schedules the game's own editor systems (the \
              toolbar, the World Editor, the Catalogue, the toasts, undo \
@@ -297,7 +297,7 @@ mod tests {
         // matters now that the existing ones are gone - so the walk asks
         // the canonical question of every file instead:
         //
-        //   grep -rl 'crate::ui::' src --exclude-dir=ui
+        //   grep -rl 'crate::ui::' src crates --exclude-dir=ui
         //
         // minus the two exclusions that command cannot make and #1297
         // group 6 insisted on, because counting them is how the number
@@ -306,7 +306,7 @@ mod tests {
         // reaching for another module's scan list - and plus the
         // spellings that command cannot see (`ui_layer_hits`, #1355).
         let mut offenders: Vec<String> = Vec::new();
-        for path in walk_rs(&root.join("src")) {
+        for path in crate::for_tests::source::rust_sources_under("src") {
             let rel = path
                 .strip_prefix(root)
                 .unwrap_or(&path)
@@ -490,23 +490,6 @@ mod tests {
             }
         }
         rest.len()
-    }
-
-    /// Every `.rs` file at or under `dir`.
-    #[cfg(test)]
-    fn walk_rs(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
-        let mut out = Vec::new();
-        let mut stack = vec![dir.to_path_buf()];
-        while let Some(path) = stack.pop() {
-            if path.is_dir() {
-                let entries = std::fs::read_dir(&path).expect("directory is readable");
-                stack.extend(entries.map(|e| e.expect("entry is readable").path()));
-            } else if path.extension().is_some_and(|e| e == "rs") {
-                out.push(path);
-            }
-        }
-        out.sort();
-        out
     }
 
     /// Files at or under `rel` (a file path or a directory prefix) that

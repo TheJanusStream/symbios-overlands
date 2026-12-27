@@ -136,9 +136,7 @@ impl CompleteAuthTask {
     /// login is. While it runs it also holds the login screen's world
     /// backdrop off, since [`mirror_login_activity`] counts these tasks.
     #[cfg(unix)]
-    pub(crate) fn resumed_elsewhere(
-        task: bevy::tasks::Task<Result<CompletedSession, String>>,
-    ) -> Self {
+    pub fn resumed_elsewhere(task: bevy::tasks::Task<Result<CompletedSession, String>>) -> Self {
         Self(task)
     }
 }

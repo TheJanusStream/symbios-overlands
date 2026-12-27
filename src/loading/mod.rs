@@ -53,8 +53,8 @@ pub use ambient::{AmbientHandle, AmbientPlayer, AmbientResolveFailed};
 // at (#1330), and the real bake-job builder its tests compare them with - and
 // which the native-only render tool's `--ambient-wav` bakes with (#1519).
 #[cfg(any(test, not(target_arch = "wasm32")))]
-pub(crate) use ambient::ambient_bake_job;
-pub(crate) use ambient::{AMBIENT_PATCH_SAMPLE_RATE, AMBIENT_PATCH_SECS};
+pub use ambient::ambient_bake_job;
+pub use ambient::{AMBIENT_PATCH_SAMPLE_RATE, AMBIENT_PATCH_SECS};
 pub(crate) use fetch::{fire_pending_record_retries, poll_record_task};
 pub(crate) use records::{local_record_starts, settle_installed, start_room_record_fetch};
 
@@ -312,7 +312,7 @@ mod gate_tests {
                 Update,
                 check_loading_complete.run_if(in_state(AppState::Loading)),
             );
-        let room = crate::seeded_defaults::build_room_for_did("did:plc:gate");
+        let room = crate::worlds::build_room_for_did("did:plc:gate");
         let avatar = crate::vehicles::avatar_for_did("did:plc:gate");
         let inventory = crate::pds::InventoryRecord::default();
         app.insert_resource(LiveRoomRecord(room.clone()))

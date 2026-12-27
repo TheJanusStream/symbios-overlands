@@ -8,7 +8,7 @@
 //! catalogue entry and build nothing, so everything that does build stands
 //! above them: the vehicles (`overlands_vehicles`), the catalogue's items,
 //! which are tagged with themes and bands, the seeded worlds
-//! (`seeded_defaults`) and the editors, which offer the same words to
+//! (`overlands_worlds`) and the editors, which offer the same words to
 //! a person.
 //!
 //! Every consumer reads the FNV-1a hash and the ChaCha8 seeding from here, so

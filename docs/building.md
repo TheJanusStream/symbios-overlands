@@ -232,6 +232,13 @@ record in `target/gate/`, so losing `target/` only costs the time, and CI still 
 fresh on every push. `cargo deny` always runs, as what decides it is an advisory
 database that moves overnight.
 
+The library is tested by one program for each crate, and cargo runs them one after another.
+The gate runs them at the same time, through
+[`scripts/side_by_side.sh`](../scripts/side_by_side.sh): cargo still builds them and says in which folder and with
+which environment each runs, and a crate's tests still share one process. All of them took 86 to 101 s so,
+beside the doctests, where it took 183 (December 2026, 24 cores, at most 9 GB). By hand, for the whole library:
+`scripts/side_by_side.sh cargo test --profile test-release --lib`.
+
 `--patched` runs against `../symbios-avatar` and `../bevy_symbios_avatar` and puts
 `Cargo.lock` back, on everything but `cargo deny`, which cannot see a patch and would pin
 the lockfile back on the registry. It builds them from read-only copies in
@@ -282,10 +289,22 @@ says which is which); the gate runs everything before a commit:
 # a vehicle (crates/vehicles): its own tests, then draw one
 cargo test --profile test-release --lib -p overlands-vehicles -p overlands-programs
 cargo run --profile test-release --bin render -- --avatar 13
+# a piece of the catalogue (crates/catalogue): its own tests, then draw it
+cargo test --profile test-release --lib -p overlands-catalogue -p overlands-programs
+cargo run --profile test-release --bin render -- --catalogue villa
+# a seeded world (crates/worlds): its own tests, then draw one
+cargo test --profile test-release --lib -p overlands-worlds -p overlands-programs
+cargo run --profile test-release --bin render -- --world 3
 # a record, or what is worked out of one (crates/records): its own tests, then everybody's who reads it
 cargo test --profile test-release --lib -p overlands-records -p overlands-programs
 cargo test --profile test-release --lib
-# the game, the catalogue, the seeded worlds (src/): the game's tests, by name while it is one thing
+# the drawing tool (crates/render): its own tests, then draw something
+cargo test --profile test-release --lib -p overlands-render -p overlands-programs
+cargo run --profile test-release --bin render -- --room 3
+# the agent client (crates/agent): its own tests, then the program
+cargo test --profile test-release --lib -p overlands-agent -p overlands-programs
+cargo build --profile test-release --bin agent
+# the game (src/): its tests, by name while it is one thing
 cargo test --profile test-release --lib -p symbios-overlands weather::
 ```
 
@@ -313,8 +332,8 @@ the *only* check of the native/wasm byte-identical claim in `src/offload.rs` - r
 in neither the local gate nor CI. If you add a crate under `crates/` and it has tests, add it
 to `default-members` or it is untested by default; `tests/layers.rs` says so for
 the crates the game was cut into, and that nothing but tests asks for `test-kit`,
-the feature behind which the records and the vehicles keep what tests above them
-need. So the tests and the programs are built from two sets of those crates.
+the feature behind which the records, the vehicles and the game keep what tests
+above them need. So the tests and the programs are built from two sets of those crates.
 
 One check is not a cargo subcommand:
 
@@ -640,7 +659,7 @@ When more than one subject is given the highest-precedence one wins:
 `--lineup` > `--generator` > `--rigged` > `--world` > `--terrain` > `--room` >
 `--prim` > `--wear` > `--catalogue` > `--avatar`,
 with the no-render modes below running ahead of all of them. That order is
-asserted by `render_tool`'s own tests, so it is checkable rather than a claim.
+asserted by its own tests, so it is checkable rather than a claim.
 
 `--world <seed|did>` (#1349) is the one subject that is *compiled* rather than
 spawned. It registers the pipelines the game itself runs - the heightmap +

@@ -1752,7 +1752,7 @@ mod tests {
     /// of 50 slots and round-tripping through another window.
     #[test]
     fn copy_and_paste_move_a_subtree_between_roots_without_touching_the_source() {
-        let mut record = crate::seeded_defaults::build_room_for_did("");
+        let mut record = crate::worlds::build_room_for_did("");
         record.generators.clear();
         record.placements.clear();
         record.generators.insert(
@@ -1824,8 +1824,8 @@ mod tests {
     /// duplicates as a new root under a fresh unique name.
     #[test]
     fn duplicate_adds_a_sibling_for_an_inner_node_and_a_root_for_a_root() {
-        let mut record = crate::seeded_defaults::build_room_for_did("");
-        // `crate::seeded_defaults::build_room_for_did("")` is a seeded world, not an empty one.
+        let mut record = crate::worlds::build_room_for_did("");
+        // `crate::worlds::build_room_for_did("")` is a seeded world, not an empty one.
         record.generators.clear();
         record.placements.clear();
         record.generators.insert(

@@ -1106,7 +1106,7 @@ A forest is a few generators and a scatter placement each:
   variant they rejected, in [examples/trees/](examples/trees/README.md):
   start the next tree from one of them.
 - **Borrow the habitat settings** from the seeder,
-  `src/seeded_defaults/room/groundcover.rs` and `scatters.rs`: reeds wade
+  `crates/worlds/src/room/groundcover.rs` and `scatters.rs`: reeds wade
   (`water: Both`, `above_water_band [-0.6, 3.5]`), lily pads float
   (`water: Below`, band `[-3, -0.25]`, `float_on_water: true`, no tilt),
   ferns and moss keep to damp low ground, trees clump at 0.35 and stop at

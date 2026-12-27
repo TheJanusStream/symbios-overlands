@@ -54,9 +54,9 @@
 mod ahead;
 pub(crate) use ahead::{GroundAhead, GroundToShow, LayersAhead};
 pub(crate) use splat::WornLayers;
-pub(crate) mod derived;
+pub mod derived;
 pub(crate) mod far;
-pub(crate) mod geo;
+pub mod geo;
 mod heightmap;
 mod lifecycle;
 pub(crate) use lifecycle::RepaintGround;
@@ -71,7 +71,7 @@ mod take_along;
 pub(crate) use reshape::{
     GeneratedLand, GroundArea, GroundMoved, LastReshaped, Sketch, generated_land, sea,
 };
-pub(crate) use take_along::TakeAlong;
+pub use take_along::TakeAlong;
 mod roads;
 mod splat;
 pub(crate) mod tangents;
@@ -79,7 +79,7 @@ pub use splat::{GroundGrass, GroundGrassSet, GroundWeather, GroundWeatherNow};
 // The render tool's terrain report reads the ground's weights with it (#1461);
 // the web build has no render tool.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use splat::record_splat_mapper;
+pub use splat::record_splat_mapper;
 
 use bevy::prelude::*;
 use bevy_symbios_ground::HeightMap;
@@ -131,7 +131,7 @@ pub struct WaterVolume;
 pub struct FinishedHeightMap(
     pub HeightMap,
     /// Berlin's ground under these heights; `None` for procedural ground.
-    pub(crate) Option<geo::GeoGround>,
+    pub Option<geo::GeoGround>,
 );
 
 /// Which terrain the [`FinishedHeightMap`] was generated from: the
@@ -144,12 +144,12 @@ pub struct FinishedHeightMap(
 /// inserted directly (the render tool, tests): the heightmap is then taken
 /// as the record's own.
 #[derive(Resource, Clone, Debug)]
-pub(crate) struct HeightMapSource(pub(crate) Option<String>);
+pub struct HeightMapSource(pub(crate) Option<String>);
 
 /// Whether the heightmap present is the one `record`'s terrain builds: its
 /// [`HeightMapSource`] names the same terrain, or there is none to read (a
 /// heightmap inserted directly, by the render tool or a test).
-pub(crate) fn heightmap_is_current(
+pub fn heightmap_is_current(
     record: &crate::pds::RoomRecord,
     source: Option<&HeightMapSource>,
 ) -> bool {
@@ -338,7 +338,7 @@ pub fn is_road_grown(placement: &crate::pds::Placement) -> bool {
 #[cfg(not(target_arch = "wasm32"))]
 /// A seeded hamlet's houses grow as Berlin's street buildings do (#1797).
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use lots::grow_missing_districts;
+pub use lots::grow_missing_districts;
 pub(crate) use lots::{
     MAX_FURNITURE_PROPS, MAX_LOT_BUILDINGS, is_derived_generator_key, resolve_lot_theme,
 };
@@ -347,7 +347,7 @@ impl FinishedHeightMap {
     /// What real Berlin says covers this ground (#1586): a geodata region's
     /// land use and water level. `None` for procedural ground, and for a
     /// Berlin region whose land use could not be had.
-    pub(crate) fn ground(&self) -> Option<&geo::GeoGround> {
+    pub fn ground(&self) -> Option<&geo::GeoGround> {
         self.1.as_ref()
     }
 
@@ -365,7 +365,7 @@ impl FinishedHeightMap {
 
     /// The ground's upward normal at world `(x, z)`, held at the edge past
     /// it.
-    pub(crate) fn normal_at(&self, x: f32, z: f32) -> Vec3 {
+    pub fn normal_at(&self, x: f32, z: f32) -> Vec3 {
         let hm = &self.0;
         let half = (hm.width() - 1) as f32 * hm.scale() * 0.5;
         Vec3::from_array(hm.get_normal_at(
@@ -377,7 +377,7 @@ impl FinishedHeightMap {
     /// How far from the origin the world's ground runs, along either axis
     /// (m). Past it the world has ended: the recovery and the water's lift
     /// read it, and a body is set down within it.
-    pub(crate) fn walkable_half_extent(&self) -> f32 {
+    pub fn walkable_half_extent(&self) -> f32 {
         (self.0.width() - 1) as f32 * self.0.scale() * 0.5
     }
 }
@@ -566,7 +566,7 @@ struct PendingTerrainConfigJson(Option<Option<TerrainKeys>>);
 /// When a Berlin region's terrain cannot be fetched or read: a tool would
 /// otherwise report on ground the game never draws.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn rebuild_heightmap_for_record(record: &crate::pds::RoomRecord) -> HeightMap {
+pub fn rebuild_heightmap_for_record(record: &crate::pds::RoomRecord) -> HeightMap {
     rebuild_terrain_for_record(record).0
 }
 
@@ -579,7 +579,7 @@ pub(crate) fn rebuild_heightmap_for_record(record: &crate::pds::RoomRecord) -> H
 ///
 /// When any part of a Berlin region's ground cannot be fetched or read.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn rebuild_terrain_for_record(record: &crate::pds::RoomRecord) -> FinishedHeightMap {
+pub fn rebuild_terrain_for_record(record: &crate::pds::RoomRecord) -> FinishedHeightMap {
     let land = rebuild_generated_land_for_record(record);
     match reshape::Shaping::of(record) {
         Some(shaping) => FinishedHeightMap(shaping.lay(&land.0), land.1),
@@ -590,9 +590,7 @@ pub(crate) fn rebuild_terrain_for_record(record: &crate::pds::RoomRecord) -> Fin
 /// [`rebuild_terrain_for_record`] before anybody shaped it: the land the
 /// streets and the lots are read off.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn rebuild_generated_land_for_record(
-    record: &crate::pds::RoomRecord,
-) -> FinishedHeightMap {
+pub fn rebuild_generated_land_for_record(record: &crate::pds::RoomRecord) -> FinishedHeightMap {
     let cfg = crate::pds::find_terrain_config(record)
         .cloned()
         .unwrap_or_default();
@@ -641,7 +639,7 @@ pub(crate) struct TerrainTeardown;
 ///
 /// In the browser too since #2102: the region seen through an opening is
 /// built by the same list.
-pub(crate) fn register_headless_terrain(app: &mut App) {
+pub fn register_headless_terrain(app: &mut App) {
     // A geodata region's terrain is fetched (#1584): the tool sees real
     // Berlin through the game's own fetcher and cache.
     if !app
@@ -706,7 +704,7 @@ pub(crate) fn register_headless_terrain(app: &mut App) {
 ///
 /// **Keep in step with [`TerrainPlugin`]**, as above. Native-only (#1321).
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn register_headless_edits(app: &mut App) {
+pub fn register_headless_edits(app: &mut App) {
     app.init_resource::<LastTerrainConfigJson>()
         .init_resource::<PendingTerrainConfigJson>()
         .init_resource::<TakeAlong>()
@@ -745,7 +743,7 @@ pub(crate) fn register_headless_edits(app: &mut App) {
 ///
 /// **Keep in step with [`TerrainPlugin`]** - the same contract as
 /// [`register_headless_terrain`].
-pub(crate) fn register_headless_roads(app: &mut App) {
+pub fn register_headless_roads(app: &mut App) {
     app.init_resource::<roads::RoadRebuild>()
         .init_resource::<RoadPanelStats>()
         .init_resource::<crate::state::RoomWriteSignals>()
@@ -782,7 +780,7 @@ pub(crate) fn register_headless_roads(app: &mut App) {
 /// it. Inserted only by [`register_headless_terrain`]; the game has no use
 /// for it, because in game the ground appearing is the signal.
 #[derive(Resource)]
-pub(crate) struct SplatApplied;
+pub struct SplatApplied;
 
 /// Publish [`SplatApplied`] on the first frame the splat pass reports done.
 fn mark_splat_applied(mut commands: Commands, state: Res<TerrainSplatState>) {
@@ -1085,7 +1083,7 @@ mod terrain_failure_tests {
         }
 
         let mut world = World::new();
-        world.insert_resource(LiveRoomRecord(crate::seeded_defaults::build_room_for_did(
+        world.insert_resource(LiveRoomRecord(crate::worlds::build_room_for_did(
             "did:plc:test",
         )));
         assert!(
@@ -1142,7 +1140,7 @@ mod fingerprint_tests {
             min_n: 5_819_500,
             size_m: 1_000,
         };
-        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:print");
+        let mut record = crate::worlds::build_room_for_did("did:plc:print");
         record.geo_source = Some(GeoSource::berlin(square));
         let key = super::terrain_source_key(&record);
         record.geo_source.as_mut().unwrap().seeded = Some(42);
@@ -1171,7 +1169,7 @@ mod fingerprint_tests {
     #[test]
     fn a_grass_edit_keeps_the_terrain() {
         use crate::pds::{Fp, Fp3, GeneratorKind};
-        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:print");
+        let mut record = crate::worlds::build_room_for_did("did:plc:print");
         let key = super::terrain_source_key(&record);
         let terrain = record
             .generators
@@ -1213,7 +1211,7 @@ mod fingerprint_tests {
                 })
                 .expect("the seeded world has a terrain")
         }
-        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:print");
+        let mut record = crate::worlds::build_room_for_did("did:plc:print");
         let source = super::HeightMapSource(super::terrain_source_key(&record));
         let drawn = super::TerrainKeys::of(&record).expect("keys");
         terrain(&mut record).material.layers.swap(0, 2);

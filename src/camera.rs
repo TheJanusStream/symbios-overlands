@@ -87,15 +87,15 @@ use crate::terrain::FinishedHeightMap;
 mod first_person;
 mod under_a_roof;
 
-pub(crate) use first_person::register_render_layer_propagation;
+pub use first_person::register_render_layer_propagation;
 pub use first_person::{CameraView, FirstPerson, OrbitHold};
 // The render tool's `--first-person` (#1745), which is native only.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use first_person::{EyeMount, rest_eye_line};
+pub use first_person::{EyeMount, rest_eye_line};
 // What a roof does with the camera (#2109), for the agent's picture and the
 // render tool, both native only.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use under_a_roof::{Sight, Solids, UnderARoof, head_and_rise};
+pub use under_a_roof::{Sight, Solids, UnderARoof, head_and_rise};
 
 pub struct CameraPlugin;
 
@@ -510,7 +510,7 @@ fn clamp_camera_to_terrain(
 ///
 /// `beast_eyes` is how high over its feet a four-legged beast's or a winged
 /// body's eyes stand, and None for every other body ([`BeastFraming::eyes_of`]).
-pub(crate) fn clear_of_terrain(
+pub fn clear_of_terrain(
     focus: Vec3,
     translation: Vec3,
     settings: &crate::state::LocalSettings,
@@ -624,7 +624,7 @@ pub fn egui_global_settings() -> EguiGlobalSettings {
 
 /// The world camera's perspective lens: Bevy's default 45 degrees, its far
 /// plane past anything a world draws ([`cfg::FAR_PLANE_M`]).
-pub(crate) fn perspective_lens() -> PerspectiveProjection {
+pub fn perspective_lens() -> PerspectiveProjection {
     PerspectiveProjection {
         fov: crate::basis::view::LENS_FOV,
         far: cfg::FAR_PLANE_M,
@@ -644,7 +644,7 @@ fn height_per_metre() -> f32 {
 /// radius into its scale, so the radius keeps its meaning under either
 /// lens - the zoom limits, the shadow reach and the AI agent's camera
 /// commands with it - and a switch between the lenses keeps the view.
-pub(crate) fn orthographic_lens(distance: f32) -> OrthographicProjection {
+pub fn orthographic_lens(distance: f32) -> OrthographicProjection {
     OrthographicProjection {
         near: -cfg::ORTHO_BACK_SHARE * distance,
         far: cfg::FAR_PLANE_M,
@@ -740,7 +740,7 @@ fn stand_orthographic_camera(
 /// (`world_builder::compile::apply_environment_state` patches every
 /// `DistanceFog` it finds). Shared with the headless render tool's `--world`
 /// camera, so a world sheet starts from the same air the game does.
-pub(crate) fn default_distance_fog() -> DistanceFog {
+pub fn default_distance_fog() -> DistanceFog {
     let fc = crate::basis::fog::COLOR;
     DistanceFog {
         color: Color::srgba(fc[0], fc[1], fc[2], fc[3]),
@@ -782,7 +782,7 @@ pub(crate) fn default_distance_fog() -> DistanceFog {
 /// Spawn a camera with it in the same bundle as its `Camera3d`:
 /// `every_spawned_camera_names_the_tone_curve` reads the crate for one that
 /// does not.
-pub(crate) const TONEMAPPING: Tonemapping = Tonemapping::SomewhatBoringDisplayTransform;
+pub const TONEMAPPING: Tonemapping = Tonemapping::SomewhatBoringDisplayTransform;
 
 /// How the desktop's cameras hand their draws to the graphics card (#2065):
 /// one by one, not through Bevy's indirect mode.
@@ -802,7 +802,7 @@ pub(crate) const TONEMAPPING: Tonemapping = Tonemapping::SomewhatBoringDisplayTr
 /// adding it later undefined. The browser builds never run the indirect mode,
 /// so there it is nothing.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn direct_draws() -> bevy::render::view::NoIndirectDrawing {
+pub fn direct_draws() -> bevy::render::view::NoIndirectDrawing {
     bevy::render::view::NoIndirectDrawing
 }
 
@@ -822,7 +822,7 @@ pub(crate) fn direct_draws() {}
 /// post-process set, so FXAA never softens the interface. [`Self::Off`] is
 /// the old web look, kept so the render tool can show what changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum EdgeSmoothing {
+pub enum EdgeSmoothing {
     /// 4x multisampling.
     Msaa,
     /// Fast approximate anti-aliasing, a post-process pass.
@@ -839,7 +839,7 @@ impl EdgeSmoothing {
     pub(crate) const BUILD: Self = if cfg!(webgl2) { Self::Fxaa } else { Self::Msaa };
 
     /// The camera components that select it.
-    pub(crate) fn components(self) -> (Msaa, Fxaa) {
+    pub fn components(self) -> (Msaa, Fxaa) {
         let fxaa = |enabled| Fxaa {
             enabled,
             ..default()
@@ -1312,13 +1312,13 @@ fn beast_rest_radius(height: f32) -> f32 {
 /// [`follow_local_player`], and read where the orbit's camera is kept off the
 /// ground, which is told nothing else about the body.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct BeastFraming(pub(crate) Option<BeastOrbit>);
+pub struct BeastFraming(pub(crate) Option<BeastOrbit>);
 
 impl BeastFraming {
     /// How high the local beast's or winged body's eyes stand over its feet,
     /// for [`clear_of_terrain`]: None for any other body, and where no framing
     /// is kept.
-    pub(crate) fn eyes_of(framing: Option<&Self>) -> Option<f32> {
+    pub fn eyes_of(framing: Option<&Self>) -> Option<f32> {
         framing
             .and_then(|framing| framing.0)
             .map(|beast| beast.eyes)
@@ -1326,8 +1326,8 @@ impl BeastFraming {
 }
 
 /// A framing whose eyes stand `eyes` over the feet, for a test.
-#[cfg(test)]
-pub(crate) fn beast_framing_for_tests(eyes: f32) -> BeastFraming {
+#[cfg(any(test, feature = "test-kit"))]
+pub fn beast_framing_for_tests(eyes: f32) -> BeastFraming {
     BeastFraming(Some(BeastOrbit {
         lift: eyes,
         radius: 5.0,
@@ -1436,7 +1436,7 @@ const LANDED_WITHIN: f32 = 1e-3;
 /// counts it - the orbit puts its camera at +Z turned by its yaw and looks
 /// back along -Z turned by it, and a body faces its own -Z. `None` for a
 /// body pointing nearly straight up or down, which has no heading.
-pub(crate) fn yaw_behind(facing: Quat) -> Option<f32> {
+pub fn yaw_behind(facing: Quat) -> Option<f32> {
     first_person::heading(&Transform::from_rotation(facing))
 }
 

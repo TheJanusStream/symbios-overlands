@@ -586,7 +586,7 @@ const GAME_CAMERA: View = View {
 
 /// A camera with none of that: no fog, no prepass, `Msaa::Off`, tonemapped
 /// in the shader - the item preview (`src/item_preview.rs`) and the agent's
-/// look camera (`src/agent/daemon/look.rs`). Every forward shader is also
+/// look camera (`crates/agent/src/daemon/look.rs`). Every forward shader is also
 /// composed through it, so the other arm of each view `@if` compiles.
 const BARE_CAMERA: View = View {
     fog: false,

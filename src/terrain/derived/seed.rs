@@ -76,7 +76,7 @@ pub(crate) fn mark(source: &GeoSource, scene_seed: u64) -> u64 {
 /// The mark `record`, owned by `did`, would be seeded with, where it wants
 /// seeding: a Berlin room not seeded for its own square and scene. `None`
 /// for any other record, and for one seeded already.
-pub(crate) fn wanted_mark(record: &RoomRecord, did: &str) -> Option<u64> {
+pub fn wanted_mark(record: &RoomRecord, did: &str) -> Option<u64> {
     let source = record
         .geo_source
         .as_ref()
@@ -201,14 +201,10 @@ pub(crate) fn kiez_of(plans: &[Plan], ground: &dyn Fn(f32, f32) -> f32) -> Kiez 
 fn grown(plan: &Plan, building: &PlannedBuilding) -> Generator {
     let entry_seed = plan.seed ^ fnv1a_64(building.entry.slug());
     match building.grow {
-        Grow::Built => crate::seeded_defaults::room::grown::grow_generator(
-            building.entry,
-            &plan.did,
-            entry_seed,
-            plan.character,
-            1.0,
-        ),
-        Grow::Street { .. } => crate::seeded_defaults::room::grown::grow_flush(
+        Grow::Built => {
+            crate::grown::grow_generator(building.entry, &plan.did, entry_seed, plan.character, 1.0)
+        }
+        Grow::Street { .. } => crate::grown::grow_flush(
             building.entry,
             building
                 .entry
@@ -445,7 +441,7 @@ pub(super) mod tests {
 
     /// A Berlin room with no terrain of its own, so its scene is its DID's.
     pub(crate) fn berlin_room() -> RoomRecord {
-        let mut record = crate::seeded_defaults::build_room_for_did("");
+        let mut record = crate::worlds::build_room_for_did("");
         record.generators.clear();
         record.placements.clear();
         record.traits.clear();

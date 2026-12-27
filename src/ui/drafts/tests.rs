@@ -7,7 +7,7 @@ use crate::pds::{Generator, InventoryRecord, Placement, RoomRecord, TransformDat
 const ALICE: &str = "did:plc:drafts-alice";
 
 fn room() -> RoomRecord {
-    let mut room = crate::seeded_defaults::build_room_for_did(ALICE);
+    let mut room = crate::worlds::build_room_for_did(ALICE);
     room.sanitize();
     room
 }
@@ -47,7 +47,7 @@ fn mended(record: Record) -> Record {
 #[test]
 fn a_record_comes_back_from_its_draft_whole() {
     for did in [ALICE, "did:plc:drafts-bob", "did:web:carol.example"] {
-        let mut whole = crate::seeded_defaults::build_room_for_did(did);
+        let mut whole = crate::worlds::build_room_for_did(did);
         whole.sanitize();
         place(&mut whole, "a \"quoted\"\tname\nof two lines", 3.0);
         let Record::Room(back) = mended(boxed(&whole)) else {

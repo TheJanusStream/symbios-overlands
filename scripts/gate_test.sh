@@ -15,7 +15,7 @@ new_world() {
     status=0
     mkdir -p "$w/bin" "$w/home" "$w/repo/scripts" "$w/repo/src" "$w/repo/crates/gen-jobs" \
         "$w/repo/.github/workflows" "$w/sib"
-    cp "$scripts/gate.sh" "$scripts/memguard.sh" "$w/repo/scripts/"
+    cp "$scripts/gate.sh" "$scripts/memguard.sh" "$scripts/side_by_side.sh" "$w/repo/scripts/"
     printf 'target/\nCargo.lock\n' > "$w/repo/.gitignore"
     echo 'pub fn one() {}' > "$w/repo/src/lib.rs"
     printf '[dependencies]\nsymbios-avatar = "1.0"\nbevy_symbios_avatar = "1.0"\n' > "$w/repo/Cargo.toml"
@@ -35,6 +35,7 @@ new_world() {
     cat > "$w/bin/rustc" <<'STUB'
 #!/bin/sh
 echo rustc stub
+echo host: stub-host
 STUB
     cat > "$w/bin/wasm-bindgen" <<'STUB'
 #!/bin/sh
@@ -61,6 +62,12 @@ case "$args" in
         { git ls-files -co --exclude-standard; [ -f Cargo.lock ] && echo Cargo.lock
           echo Cargo.toml.orig; echo .cargo_vcs_info.json; } | LC_ALL=C sort -u ;;
     'nextest --version') echo nextest stub ;;
+    'test --profile test-release --lib'*)
+        # As cargo: each crate's test program in the crate's folder, through the runner, up to the first that fails.
+        for name in ${STUB_PROGRAMS:-one two}; do
+            mkdir -p "crates/$name"
+            (cd "crates/$name" && CARGO_PKG_NAME=$name $CARGO_TARGET_STUB_HOST_RUNNER "$STUB/bin/program" --own) || exit 101
+        done ;;
     update*)
         awk -v RS= -v ORS='\n\n' '/name = "(symbios-avatar|bevy_symbios_avatar)"/ { gsub(/\nsource = [^\n]*/, "") } { print }' \
             Cargo.lock > Cargo.lock.new && mv Cargo.lock.new Cargo.lock ;;
@@ -74,7 +81,12 @@ case "$args" in
 esac
 exit 0
 STUB
-    chmod +x "$w/bin/rustc" "$w/bin/cargo" "$w/bin/wasm-bindgen"
+    cat > "$w/bin/program" <<'STUB'
+#!/bin/sh
+echo "$CARGO_PKG_NAME in ${PWD##*/} with $* and ${SIDE_BY_SIDE:-nothing}${CARGO_TARGET_STUB_HOST_RUNNER:-} of the runner" >> "$STUB/programs"
+if [ -n "${STUB_PROGRAM:-}" ]; then eval "$STUB_PROGRAM"; fi
+STUB
+    chmod +x "$w/bin/rustc" "$w/bin/cargo" "$w/bin/wasm-bindgen" "$w/bin/program"
     trap 'rm -rf "$w"' EXIT
 }
 
@@ -133,6 +145,25 @@ case_the_library_runs_once_unless_asked() {
     gate --isolated
     code_is 0; called '^nextest run --cargo-profile test-release --no-fail-fast$'
     [ "$(count '^test --profile test-release --lib$')" = 1 ] || wrong "the library ran again in one process"
+}
+case_the_library_runs_side_by_side() {
+    # Each waits for the other, so one after another neither would end.
+    STUB_PROGRAM='touch "$STUB/$CARGO_PKG_NAME.here"; i=0
+        until [ -e "$STUB/one.here" ] && [ -e "$STUB/two.here" ]; do i=$((i + 1)); [ $i -lt 200 ] || exit 1; sleep 0.05; done' gate
+    code_is 0; said '^lib: passed'
+    for name in one two; do
+        grep -qx "$name in $name with --own and nothing of the runner" "$w/programs" || wrong "$name was not started as cargo does it"
+    done
+}
+case_one_failing_program_fails_the_library() {
+    STUB_PROGRAM='[ "$CARGO_PKG_NAME" = two ] || { echo "what one said"; exit 101; }' gate
+    code_is 1; said '^lib: FAILED'; said '^gate: FAILED'
+    grep -q '^two in two' "$w/programs" || wrong "the other did not run"
+    grep -q '^what one said$' "$w/repo/target/gate/logs/lib.log" || wrong "the log does not hold what it said"
+}
+case_no_test_program_is_a_failure() {
+    STUB_PROGRAMS=' ' gate
+    code_is 1; said '^lib: FAILED'
 }
 case_a_repeat_runs_nothing_but_deny() {
     gate; code_is 0

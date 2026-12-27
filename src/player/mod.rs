@@ -80,12 +80,12 @@
 #[cfg(test)]
 mod air_fleet;
 mod airplane;
-pub(crate) mod attachments;
+pub mod attachments;
 mod beast_seat;
 mod car;
 #[cfg(test)]
 mod craft_probes;
-pub(crate) mod emote;
+pub mod emote;
 pub(crate) mod flight;
 pub(crate) mod footing;
 #[cfg(test)]
@@ -93,8 +93,8 @@ mod footing_tests;
 pub(crate) mod gait;
 #[cfg(test)]
 mod gateway_walk_tests;
-pub(crate) mod headgear;
-pub(crate) mod helicopter;
+pub mod headgear;
+pub mod helicopter;
 mod hotswap;
 mod hover_boat;
 pub mod humanoid;
@@ -103,21 +103,26 @@ mod preset;
 #[cfg(test)]
 mod reroll_tests;
 mod respawn;
-mod rigged;
-#[cfg(test)]
-pub(crate) mod sim;
+pub mod rigged;
+#[cfg(any(test, feature = "test-kit"))]
+pub mod sim;
 mod spawn;
 pub mod visuals;
 mod winged_seat;
+
+/// The clear run an airplane needs on the ground to take off (m): the
+/// default airplane is a metre up 35 m on (#1615). The agent's pilot sweeps
+/// it clear, and every seeded airplane lifts inside it.
+pub const TAKE_OFF_RUN_M: f32 = 40.0;
 
 // Read only by the agent's `drive` (#1527) and its airplane pilot (#1615),
 // which are Unix-only like the rest of the agent: ungated, these are unused
 // imports on wasm32.
 #[cfg(unix)]
-pub(crate) use airplane::Handling as AirplaneHandling;
+pub use airplane::Handling as AirplaneHandling;
 #[cfg(unix)]
-pub(crate) use car::CarContact;
-pub(crate) use flight::{Flight, FlightMode, PeerFlight};
+pub use car::CarContact;
+pub use flight::{Flight, FlightMode, PeerFlight};
 pub(crate) use hotswap::AppliedAvatar;
 pub(crate) use portal::PORTAL_COOLDOWN_SECS;
 pub use portal::PortalContact;
@@ -127,7 +132,7 @@ pub(crate) use portal::begin_portal_travel;
 pub(crate) use portal::end_journey_unarrived;
 pub(crate) use portal::{TravelOutcome, ask_for_region};
 // For the agent's `play start` (#2013) and the view behind the sign-in card (#2076).
-pub(crate) use preset::set_down_height;
+pub use preset::set_down_height;
 pub use preset::{
     AirplanePreset, CarPreset, HelicopterPreset, HoverBoatPreset, HumanoidPreset, VehicleChassis,
 };
@@ -139,12 +144,12 @@ pub use respawn::{
 pub(crate) use respawn::{aim_rule_move, apply_rule_move};
 pub(crate) use rigged::InFirstPerson;
 pub use rigged::RiggedBuildFailed;
-pub(crate) use rigged::RiggedRoot;
+pub use rigged::RiggedRoot;
 pub(crate) use rigged::StandIn;
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use rigged::heading_of;
+pub use rigged::heading_of;
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use rigged::{RestsOn, Underfoot};
+pub use rigged::{RestsOn, Underfoot};
 // On every target: the seeder turns a world's signature hour to its
 // landing's facing (#1769), and seeds derive in the browser too.
 pub(crate) use spawn::spawn_pose;
@@ -245,7 +250,7 @@ pub(super) fn chassis_corners(half_extents: Vec3) -> [Vec3; 4] {
 /// pass through into the zone (#813). Excluding all sensors keeps the
 /// invariant that ground rays only ever see solid ground, with no per-prim
 /// tagging or collision-layer scheme to maintain.
-pub(crate) fn ground_ray_filter(
+pub fn ground_ray_filter(
     chassis: Entity,
     sensors: impl IntoIterator<Item = Entity>,
 ) -> SpatialQueryFilter {
@@ -269,7 +274,7 @@ pub(crate) const UNDER_NORMAL_Y: f32 = 0.5;
 /// What the agent's sensing of its own height reads (#1430); a landed
 /// rotorcraft (#1612) asks [`resting_on`] the same, on flatter ground.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn resting_on_something(
+pub fn resting_on_something(
     contacts: &ContactGraph,
     sensors: &Query<Entity, With<Sensor>>,
     body: Entity,
@@ -398,7 +403,7 @@ pub(super) fn random_spawn_xz() -> (f32, f32) {
 /// into a turn, its bob and its idle shiver (`gait::animate_avatar_gait`),
 /// run in `Update` as `PlayerPlugin` runs it.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn register_headless_car(app: &mut App) {
+pub fn register_headless_car(app: &mut App) {
     app.init_resource::<RigHold>()
         .add_systems(
             FixedUpdate,
@@ -418,7 +423,7 @@ pub(crate) fn register_headless_car(app: &mut App) {
 /// can press its keys before them.
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct HeadlessCarSystems;
+pub struct HeadlessCarSystems;
 
 /// The chassis of a car driven in an app that is not the game (#1546): the
 /// local player's root bundle and the physics of `locomotion`'s preset, as
@@ -427,7 +432,7 @@ pub(crate) struct HeadlessCarSystems;
 /// (`gait::attach_gait_animation`), seeded by `did`. The caller hangs the
 /// body's visuals under it.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn spawn_headless_chassis(
+pub fn spawn_headless_chassis(
     commands: &mut Commands,
     at: Transform,
     locomotion: &crate::pds::LocomotionConfig,

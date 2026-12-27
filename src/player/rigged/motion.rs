@@ -81,7 +81,7 @@ pub struct InFirstPerson;
 /// A diagonal is a heading in its own right and the engine's stride is
 /// continuous across all of them (`symbios_avatar::Heading`), so a body
 /// swinging from a walk into a strafe has nothing to pop on.
-pub(crate) fn heading_of(velocity: Vec3, facing: f32) -> Option<Heading> {
+pub fn heading_of(velocity: Vec3, facing: f32) -> Option<Heading> {
     let travel = Vec3::new(velocity.x, 0.0, velocity.z);
     (travel.length() >= HEADING_MIN_SPEED)
         .then(|| Heading::toward(Quat::from_rotation_y(-facing) * travel))

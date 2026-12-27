@@ -2,7 +2,7 @@
 //! landing to its buildings.
 //!
 //! The paths are routed when a seeded world is derived, on the probe its
-//! settlement is sited on (`seeded_defaults::room::paths`) - which turns
+//! settlement is sited on (`overlands_worlds::room::paths`) - which turns
 //! its buildings to face them (#1780) - and kept here so that every peer
 //! draws the same ones.
 //! They are drawn as ground paint - each heightmap vertex's splat weights

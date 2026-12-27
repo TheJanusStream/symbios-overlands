@@ -540,7 +540,7 @@ mod tests {
     /// A seeded world whose soundtrack and first ground layer are on another
     /// website.
     fn outside_world() -> RoomRecord {
-        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:owner");
+        let mut record = crate::worlds::build_room_for_did("did:plc:owner");
         record.environment.ambient_audio = SovereignAudioConfig::Referenced {
             source: url(OUTSIDE_BED),
         };
@@ -877,7 +877,7 @@ mod tests {
     /// under way keeps its own hold.
     #[test]
     fn only_a_world_that_asked_the_web_is_rebuilt() {
-        let mut app = detector_app(crate::seeded_defaults::build_room_for_did("did:plc:owner"));
+        let mut app = detector_app(crate::worlds::build_room_for_did("did:plc:owner"));
         enter(&mut app, AppState::InGame);
         app.update();
         switch(&mut app, false);
@@ -925,7 +925,7 @@ mod tests {
     /// carries something from a web address - at any depth, in any slot.
     #[test]
     fn instance_forms_go_only_for_a_set_that_asks_the_web() {
-        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:owner");
+        let mut record = crate::worlds::build_room_for_did("did:plc:owner");
         record.generators.clear();
         let mut post = Generator::default_cuboid();
         record.generators.insert("post".into(), post.clone());
@@ -1103,7 +1103,7 @@ mod tests {
         if let GeneratorKind::Sign { source, .. } = &mut sign {
             *source = url(OUTSIDE_SIGN);
         }
-        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:owner");
+        let mut record = crate::worlds::build_room_for_did("did:plc:owner");
         record.generators.clear();
         record
             .generators

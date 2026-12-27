@@ -121,7 +121,7 @@ const VANE_HUNT_DEG: f32 = 5.0;
 /// intensity Reduced, as a share of what was authored: half, as a light's
 /// flicker is calmed (`world_builder::light`). A belt runs at this share of
 /// its speed instead, its length kept. A turn is left as authored.
-pub(crate) const REDUCED_MOTION_SHARE: f32 = 0.5;
+pub const REDUCED_MOTION_SHARE: f32 = 0.5;
 
 /// Register the spin systems and their resources on `app`, with the clock
 /// its spinners read. The game passes [`SpinClock::utc`]; the headless
@@ -587,7 +587,7 @@ impl Spinner {
     /// about it moves: its spin, slide and swell as the node may carry them
     /// ([`Generator::moving_spin`] and its siblings). `epoch` is the copy's
     /// clock offset.
-    pub(crate) fn of_node(node: &Generator, base: Transform, epoch: f64) -> Option<Self> {
+    pub fn of_node(node: &Generator, base: Transform, epoch: f64) -> Option<Self> {
         Self::build(
             node.moving_spin(),
             node.moving_slide(),
@@ -676,8 +676,8 @@ impl Spinner {
     /// samples an item's motion by (#1940), with no app and no frame. The
     /// motion and wind terms add nothing here - they integrate what a frame
     /// measured, and a still room blows no wind.
-    #[cfg(test)]
-    pub(crate) fn clock_pose(&self, now: f64, calm: f32) -> Transform {
+    #[cfg(any(test, feature = "test-kit"))]
+    pub fn clock_pose(&self, now: f64, calm: f32) -> Transform {
         let (offset, amount) = self.clock_shift(now, calm);
         self.posed(self.clock_angle(now), offset, amount)
     }

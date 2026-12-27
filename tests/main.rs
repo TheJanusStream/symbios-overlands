@@ -69,3 +69,8 @@ mod sign_generator;
 mod texture_referenced;
 mod texture_wire;
 mod vegetation_wind;
+
+// The game knows neither its catalogue (`overlands_records::catalogue`) nor the seeded worlds (`overlands_records::worlds`):
+// a program hands them in, and so does this one.
+inventory::submit! { overlands_records::catalogue::ForTests(&overlands_catalogue::CATALOGUE) }
+inventory::submit! { overlands_records::worlds::ForTests(&overlands_worlds::WORLDS) }

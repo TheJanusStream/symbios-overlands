@@ -861,7 +861,7 @@ mod tests {
         assert_eq!(drag_row(unsaved).generator_name, None, "no drag sense");
         assert_eq!(click_row(unsaved).as_deref(), Some("lantern"));
 
-        let world = crate::shipped_records_tests::seeded_world(43);
+        let world = crate::for_tests::seeded_world(43);
         let item = WorldItem::snapshot(&world).expect("copies");
         let mut stored = std::collections::HashMap::new();
         let reason = crate::pds::inventory::world::gift_blocked_reason(item.head(), Some(&stored))
@@ -1153,7 +1153,7 @@ mod tests {
     /// and how large it is - and why there is no picture.
     #[test]
     fn a_world_pane_says_what_it_is() {
-        let mut world = crate::shipped_records_tests::seeded_world(41);
+        let mut world = crate::for_tests::seeded_world(41);
         world.identity = Some(crate::pds::WorldIdentity {
             name: String::from("Harbour"),
             ..Default::default()

@@ -583,7 +583,7 @@ mod tests {
         let source = SovereignAssetReference::Url {
             url: "https://elsewhere.test/ground.png".into(),
         };
-        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:bob");
+        let mut record = crate::worlds::build_room_for_did("did:plc:bob");
         let terrain = record
             .generators
             .values_mut()

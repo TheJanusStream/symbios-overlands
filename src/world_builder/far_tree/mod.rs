@@ -296,7 +296,7 @@ impl Work {
 
 /// Every look drawn or being drawn, by what it is made of.
 #[derive(Resource, Default)]
-pub(crate) struct FarTrees {
+pub struct FarTrees {
     looks: HashMap<u64, Weak<Look>>,
     /// What the browser's one thread still has to draw.
     #[cfg(target_arch = "wasm32")]
@@ -309,7 +309,7 @@ impl FarTrees {
     /// Whether every grown thing has what far form it will get: what the
     /// render tool, which has no web build, waits for.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn is_idle(&self) -> bool {
+    pub fn is_idle(&self) -> bool {
         self.waiting == 0
     }
 }

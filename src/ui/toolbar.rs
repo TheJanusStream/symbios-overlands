@@ -130,7 +130,7 @@ pub fn mirror_orbit_hold(
 
 /// Does the signed-in player own the overland they're standing in?
 /// Ownership is DID equality - the room record lives in the owner's PDS.
-pub(crate) fn owns_current_room(
+pub fn owns_current_room(
     session: Option<&AtprotoSession>,
     current_room: Option<&CurrentRoomDid>,
 ) -> bool {

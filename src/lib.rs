@@ -22,7 +22,7 @@
 //!   every inbound record passes through. A world *is* these records;
 //!   everything below derives from them.
 //! * [`seeded`] - the words a seed speaks: themes, bands, craft types, palettes.
-//! * [`seeded_defaults`] and [`vehicles`] - the DID-seeded worlds and avatars, so
+//! * [`worlds`] and [`vehicles`] - the DID-seeded worlds and avatars, so
 //!   a player who has published nothing still lands in a complete, deterministic
 //!   overland, in something of their own.
 //! * [`terrain`] and [`world_builder`] - heightmap + splat generation, and the
@@ -38,7 +38,7 @@
 //! * [`offload`] - the platform-routed CPU-generation backend (native task
 //!   pool / wasm Web Worker pool) shared by terrain, textures and audio.
 //! * [`diagnostics`] - the session event stream, metrics registry and
-//!   invariant engine. The native `render` bin ([`render_tool`]) reads back
+//!   invariant engine. The native `render` bin (`crates/render`) reads back
 //!   what it writes, and renders headless contact sheets besides.
 
 // This crate is an application, not a published library - the lib target
@@ -78,7 +78,6 @@ pub mod banner;
 pub mod boot_params;
 pub mod build_info;
 pub mod camera;
-pub mod catalogue;
 pub mod clouds;
 pub mod config;
 pub mod crossing;
@@ -89,6 +88,9 @@ pub mod editor_gizmo;
 // What is built is checked at a desk: by tests and by the drawing tool.
 #[cfg(test)]
 mod craft_tests;
+/// What tests in more than one place share.
+#[cfg(any(test, feature = "test-kit"))]
+pub mod for_tests;
 #[cfg_attr(not(all(target_arch = "wasm32", webgl2)), allow(dead_code))]
 mod frames_waiting;
 pub mod geodata;
@@ -107,6 +109,8 @@ pub mod next_region;
 pub mod notify;
 pub mod oauth;
 pub mod offload;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod offscreen;
 pub mod photo;
 pub mod play;
 pub mod player;
@@ -117,7 +121,6 @@ pub(crate) mod record_cut;
 /// a local port (#2068). Native only: it needs a socket to listen on.
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod saving_tests;
-pub mod seeded_defaults;
 pub mod shadow_reach;
 #[cfg(test)]
 mod shipped_records_tests;
@@ -144,28 +147,19 @@ pub mod wind;
 pub mod world_builder;
 pub mod world_digest;
 
-/// Headless render tool - drives the real spawn path to produce contact-sheet
-/// PNGs for self-validating geometry/materials. Native-only (the harness pulls
-/// the headless render stack); the web deploy never builds it.
-#[cfg(not(target_arch = "wasm32"))]
-pub mod render_tool;
-
-// The agent client (#1413): a headless Overlands client an AI agent drives
-// from the command line, signed in as its own account. Unix-only: it keeps
-// the account's credentials in owner-only files. Documented in its own
-// `//!` header - an outer doc here would move that header's links to the
-// crate root's scope.
-#[cfg(unix)]
-pub mod agent;
-
 pub use clouds::CloudLayer;
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use overlands_records::faults;
+pub use overlands_records::faults;
 pub use overlands_records::{
-    basis, bodies, deriving, growing, making, measure, mesher, pace, pds, seeded, sound_bake, text,
-    time_of_day,
+    basis, bodies, catalogue, deriving, foundation, grounds, growing, grown, making, measure,
+    mesher, pace, pds, seeded, sound_bake, text, time_of_day, worlds,
 };
 pub use sky::SkyBox;
+
+#[cfg(test)]
+inventory::submit! { catalogue::ForTests(&overlands_catalogue::CATALOGUE) }
+#[cfg(test)]
+inventory::submit! { worlds::ForTests(&overlands_worlds::WORLDS) }
 
 /// Format session-elapsed seconds as `+MM:SS` (or `+H:MM:SS`).
 ///
@@ -212,7 +206,7 @@ pub fn run() {
 }
 
 /// Where the client app runs.
-pub(crate) enum ClientShell {
+pub enum ClientShell {
     /// A window on the desktop, or the page's canvas: the game as a person
     /// plays it.
     Window,
@@ -318,7 +312,7 @@ fn client_default_plugins(shell: &ClientShell) -> bevy::app::PluginGroupBuilder 
 /// own client rather than a copy of it: nothing here has a headless twin to
 /// keep in step, the way the render tool's `register_headless_*` registrars
 /// must be kept in step with the plugins they mirror.
-pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, shell: ClientShell) {
+pub fn build_client_app(app: &mut App, boot: boot_params::BootParams, shell: ClientShell) {
     let fc = basis::fog::COLOR;
     // A command error must not end somebody's session (#1412).
     //
@@ -1210,7 +1204,7 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
 /// reach (#1475): [`shadow_reach::follow_orbit_zoom`] measures an orbit
 /// camera, and the render tool's rig camera has none, so `--world` registers
 /// its own feeder of the same rule.
-pub(crate) fn register_headless_atmosphere(app: &mut App) {
+pub fn register_headless_atmosphere(app: &mut App) {
     app.add_plugins(MaterialPlugin::<clouds::CloudMaterial>::default())
         .add_plugins(MaterialPlugin::<sky::SkyMaterial>::default())
         .add_systems(Startup, (setup_lighting, sky_light::setup_sky_light))
@@ -1428,7 +1422,7 @@ mod gate_contract {
                     continue;
                 }
                 if path.extension().is_none_or(|ext| ext != "rs")
-                    || path.file_name().is_some_and(|name| name == "lib.rs")
+                    || path.ends_with(concat!(env!("CARGO_MANIFEST_DIR"), "/src/lib.rs"))
                 {
                     continue;
                 }

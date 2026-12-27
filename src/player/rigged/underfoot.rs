@@ -329,7 +329,7 @@ const SPANS_THE_STANCE: f32 = 0.75;
 
 /// What a chassis rests on this frame, as the physics reads it (#1833).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum RestsOn {
+pub enum RestsOn {
     /// The terrain, and nothing else.
     Terrain,
     /// Static solids that are not the terrain - a floor, a pad, a road, a
@@ -1245,7 +1245,7 @@ type Solid = (
 /// tool that runs none - has no contacts and no collider trees, and every
 /// body in it keeps the level floor.
 #[derive(SystemParam)]
-pub(crate) struct Underfoot<'w, 's> {
+pub struct Underfoot<'w, 's> {
     contacts: Option<Res<'w, ContactGraph>>,
     spatial: Option<SpatialQuery<'w, 's>>,
     sensors: Query<'w, 's, Entity, With<Sensor>>,
@@ -1920,7 +1920,7 @@ impl Underfoot<'_, '_> {
     /// bodies go through [`Self::fill`], which holds and eases what they rest
     /// on (#1835), and the walker is set down afresh every frame.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn fill_resting(
+    pub fn fill_resting(
         &self,
         drive: &mut Drive,
         rig: &Rig,
@@ -2194,7 +2194,7 @@ impl Underfoot<'_, '_> {
     /// which walks the raw ground, and before the physics has a collider to
     /// rest on within [`SET_DOWN_FALL`].
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn set_down(&self, rig: &Rig, root: &GlobalTransform) -> Option<(f32, RestsOn)> {
+    pub fn set_down(&self, rig: &Rig, root: &GlobalTransform) -> Option<(f32, RestsOn)> {
         if !stands_on_four(rig) {
             return None;
         }

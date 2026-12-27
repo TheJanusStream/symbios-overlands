@@ -96,14 +96,14 @@ mod bar;
 mod blob;
 mod commit;
 mod context_menu;
-pub(crate) mod copy;
+pub mod copy;
 mod drag;
 mod face_pick;
 mod highlight;
-pub(crate) mod hold;
-pub(crate) mod lay;
+pub mod hold;
+pub mod lay;
 mod on_ground;
-pub(crate) mod shaping;
+pub mod shaping;
 /// The subtree-bounds walk behind the selection wire box, shared with the
 /// peer nametag surface (#1226) - see [`highlight::subtree_world_bounds`].
 pub(crate) use commit::append_sibling_at_path;
@@ -111,7 +111,7 @@ pub(crate) use commit::append_sibling_at_path;
 /// which the agent's `move` reuses (#1422) - its only user outside this
 /// module, and Unix-only like the agent.
 #[cfg(unix)]
-pub(crate) use commit::write_transform_into_placement;
+pub use commit::write_transform_into_placement;
 pub(crate) use highlight::subtree_world_bounds;
 mod openings;
 mod sync;
@@ -346,7 +346,7 @@ fn snap_increment_row(
 /// original place in the hierarchy without forcing a record-driven
 /// rebuild.
 #[derive(Component)]
-pub(crate) struct GizmoDetachedPrim {
+pub struct GizmoDetachedPrim {
     pub(crate) original_parent: Entity,
 }
 

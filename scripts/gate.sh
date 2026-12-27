@@ -17,11 +17,13 @@
 #                                  with this tree, the checks without the tests and the
 #                                  doc gate, which have run on that very source. Else all.
 #
-# It runs the same commands as the list in docs/building.md. Two things differ, and
-# neither drops a check:
+# It runs the same commands as the list in docs/building.md. Three things differ, and
+# none drops a check:
 #
 # - Steps that share no build lock run side by side, in lanes: tests, then the
 #   debug-profile checks, then the wasm checks.
+# - The library's test programs, one a crate, run at the same time instead of one after
+#   another (scripts/side_by_side.sh).
 # - A step that passed is not run again while everything that can decide it is the
 #   same: every file git would see, Cargo.lock, the toolchain, the command, the
 #   flags and the siblings under --patched. The record lives in target/gate/, so
@@ -324,9 +326,9 @@ if [ -f scripts/gate_test.sh ]; then
         STEP_PRINT=$(cat scripts/* | sha256sum | cut -c1-32) step selftest bash scripts/gate_test.sh
     ) &
 fi
-(   # Tests: one build, then the two runners side by side. The library's tests run once,
-    # in one process as on CI (CLAUDE.md, rule 2), and nextest takes the others; under
-    # --isolated it takes the library's as well.
+(   # Tests: one build, then the runners side by side. The library's tests run once, each
+    # crate's in one process as on CI (CLAUDE.md, rule 2), and nextest takes the others;
+    # under --isolated it takes the library's as well.
     if [ "$only_checks" = 1 ]; then
         exit 0
     fi
@@ -334,9 +336,9 @@ fi
         others=(-E 'not kind(lib)')
         [ "$isolated" = 1 ] && others=()
         step nextest cargo nextest run --cargo-profile test-release --no-fail-fast "${others[@]}" "${config[@]}" &
-        step lib cargo test --profile test-release --lib "${config[@]}" &
+        step lib scripts/side_by_side.sh cargo test --profile test-release --lib "${config[@]}" &
+        step doctest cargo test --profile test-release --doc "${config[@]}" &
         wait
-        step doctest cargo test --profile test-release --doc "${config[@]}"
     fi
 ) &
 (   # The debug profile's checks, which share its lock.
@@ -368,7 +370,7 @@ wait
 # of December 2026. Old is what was last written a day or more before the newest of its name beside it, so a week
 # without a build costs nothing. Of the results only those go that every edit builds anew: another crate's older
 # one may be a second variant that is still in use, and nothing says when it was last read.
-anew='symbios_overlands overlands_records overlands_vehicles integration render agent drag_smoke'
+anew='symbios_overlands overlands_agent overlands_catalogue overlands_records overlands_render overlands_vehicles overlands_worlds integration render agent drag_smoke'
 sweep() {
     local old=$results/old
     find target/*/incremental target/*/*/incremental target/*/deps target/*/*/deps \

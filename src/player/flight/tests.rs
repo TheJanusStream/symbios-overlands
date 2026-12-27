@@ -4,21 +4,10 @@
 //! benches are.
 
 use super::*;
+use crate::for_tests::{BIRD_AVATAR, bird};
 use crate::pds::Fp;
 use crate::pds::avatar::AvatarRecord;
 use crate::player::sim::{BENCH_HZ, FlightBench};
-
-/// The stand-in bird's whole avatar: its generator body on the on-foot
-/// preset with a flight section (`tests/fixtures/winged`).
-pub(crate) const BIRD_AVATAR: &str =
-    include_str!("../../../tests/fixtures/winged/standin_bird_avatar.json");
-
-/// The stand-in bird, as its owner's client installs it.
-pub(crate) fn bird() -> AvatarRecord {
-    let mut record: AvatarRecord = serde_json::from_str(BIRD_AVATAR).expect("the bird decodes");
-    record.sanitize();
-    record
-}
 
 /// The bird, flying `flight`'s numbers instead of its own.
 fn bird_flying(change: impl FnOnce(&mut FlightParams)) -> AvatarRecord {

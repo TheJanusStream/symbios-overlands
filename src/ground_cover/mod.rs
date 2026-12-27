@@ -65,7 +65,7 @@
 
 pub(crate) mod footprint;
 pub(crate) mod height;
-pub(crate) mod mask;
+pub mod mask;
 pub(crate) mod shelter;
 pub(crate) mod weight_maxima;
 
@@ -77,7 +77,7 @@ use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerD
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
-pub(crate) use height::mesh_height;
+pub use height::mesh_height;
 pub use mask::CoverMask;
 pub use shelter::ShelterMap;
 pub use weight_maxima::WeightMaxima;
@@ -331,7 +331,7 @@ pub(crate) fn lake_layer(
 
 /// Whether the cover waits to be redrawn, and what can make it.
 #[derive(Resource, Default)]
-pub(crate) struct CoverDirty {
+pub struct CoverDirty {
     /// Since when the world last changed (virtual seconds), or `None` when
     /// the cover is current.
     since: Option<f64>,
@@ -343,7 +343,7 @@ pub(crate) struct CoverDirty {
 impl CoverDirty {
     /// Whether a redraw is still to come (the render tool waits on it).
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn pending(&self) -> bool {
+    pub fn pending(&self) -> bool {
         self.since.is_some()
     }
 }
@@ -964,7 +964,7 @@ mod tests {
             }
         }
         let mut app = app(FinishedHeightMap(hm, None));
-        let mut record = crate::seeded_defaults::build_room_for_did("");
+        let mut record = crate::worlds::build_room_for_did("");
         // The default record grows its own terrain and water: only ours.
         record.generators.clear();
         let mut terrain = Generator::from_kind(GeneratorKind::Terrain(Default::default()));
@@ -1009,7 +1009,7 @@ mod tests {
 
     /// A room whose terrain has its sea at 0 m and a lake at 8 m in the dip.
     fn dip_lake_record() -> RoomRecord {
-        let mut record = crate::seeded_defaults::build_room_for_did("");
+        let mut record = crate::worlds::build_room_for_did("");
         record.generators.clear();
         let mut terrain = Generator::from_kind(GeneratorKind::Terrain(Default::default()));
         for (x, level) in [(0.0, 0.0), (16.0, 8.0)] {

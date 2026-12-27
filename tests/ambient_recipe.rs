@@ -8,9 +8,9 @@
 //!   native [`SequenceRecipe`] it was made of.
 
 use bevy_symbios_audio::SequenceRecipe;
+use overlands_worlds::AmbientRecipe;
 use symbios_overlands::pds::SovereignAudioConfig;
 use symbios_overlands::seeded::SceneCharacter;
-use symbios_overlands::seeded_defaults::AmbientRecipe;
 
 const TEST_DID: &str = "did:plc:z5yhcebtrvzblrojezn6pjgi";
 
@@ -51,7 +51,7 @@ fn ambient_recipe_loops_on_a_run_up() {
 
 #[test]
 fn default_room_has_seeded_ambient_audio() {
-    let r = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
+    let r = symbios_overlands::worlds::build_room_for_did(TEST_DID);
     let stash = &r.environment.ambient_audio;
     assert!(
         matches!(stash, SovereignAudioConfig::Sequence { .. }),
@@ -62,7 +62,7 @@ fn default_room_has_seeded_ambient_audio() {
 
 #[test]
 fn default_room_ambient_parses_back_to_native_recipe() {
-    let r = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
+    let r = symbios_overlands::worlds::build_room_for_did(TEST_DID);
     let parsed: SequenceRecipe = r
         .environment
         .ambient_audio

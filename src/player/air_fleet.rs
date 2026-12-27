@@ -439,12 +439,12 @@ fn the_air_fleet_flies_in_the_agreed_order() {
         );
     }
     // Every one leaves the ground a twentieth inside the run the agent's
-    // pilot sweeps clear - unix-only, as the agent is - and the biplane's
+    // pilot sweeps clear - and the biplane's
     // big wing lifts her shortest of all, the high-wing's run the nearest
     // to hers.
     #[cfg(unix)]
     {
-        let clear_run = crate::config::agent::TAKE_OFF_RUN_M;
+        let clear_run = super::TAKE_OFF_RUN_M;
         for (name, c) in &wings {
             assert!(
                 c.take_off < clear_run * 0.95,

@@ -391,7 +391,7 @@ mod tests {
     /// The world as a guest holds it: sanitised, as every copy it installs
     /// is - the poller sanitises what it fetches before comparing.
     fn record() -> RoomRecord {
-        let mut record = crate::seeded_defaults::build_room_for_did(ROOM);
+        let mut record = crate::worlds::build_room_for_did(ROOM);
         record.sanitize();
         record
     }

@@ -107,7 +107,7 @@ pub(crate) fn save_world_to_inventory(
 /// [`save_world_to_inventory`] under a name built on `name` rather than the
 /// world's own - the Catalogue's Copy to inventory (#1841), which names
 /// the copy for its entry.
-pub(crate) fn save_world_to_inventory_as(
+pub fn save_world_to_inventory_as(
     record: &RoomRecord,
     name: Option<&str>,
     inventory: &mut InventoryRecord,
@@ -157,7 +157,7 @@ pub(crate) fn save_world_row(ui: &mut egui::Ui, blocked: Option<&str>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shipped_records_tests::seeded_world;
+    use crate::for_tests::seeded_world;
     use crate::ui::headless::Headless as _;
 
     /// Save to Inventory copies the world the owner SEES - the live record

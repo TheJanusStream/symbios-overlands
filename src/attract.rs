@@ -217,7 +217,7 @@ pub fn start_attract_scene(
 fn seed_demo_world(commands: &mut Commands) {
     let (demo_did, seed) = demo_world_after(chrono::Utc::now().timestamp_millis());
     info!("Attract backdrop: seeding demo world from {demo_did}");
-    let record = crate::seeded_defaults::room::build::build_room_with_source(seed, &demo_did, None);
+    let record = crate::worlds::build_room_with_source(seed, &demo_did, None);
     commands.insert_resource(LiveRoomRecord(record));
     commands.insert_resource(AttractScene);
 }

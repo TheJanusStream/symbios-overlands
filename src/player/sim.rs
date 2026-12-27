@@ -36,7 +36,7 @@ const FLOOR_M: f32 = 512.0;
 const FLOOR_CELLS: usize = 64;
 
 /// The game's fixed step: Bevy's default, which the game keeps.
-pub(crate) const BENCH_HZ: f64 = 64.0;
+pub const BENCH_HZ: f64 = 64.0;
 
 /// Every key a flight can hold.
 const FLIGHT_KEYS: [KeyCode; 8] = [
@@ -54,7 +54,7 @@ const FLIGHT_KEYS: [KeyCode; 8] = [
 /// on the ground and in the air. A drive holds these; and the controls
 /// sheet's guard, in `ui::toolbar`, checks the sheet's skiff rows against
 /// them.
-pub(crate) use super::car::{CAR_KEYS, InTheAir, OnTheGround};
+pub use super::car::{CAR_KEYS, InTheAir, OnTheGround};
 
 /// The app both benches stand on: the floor, and one body wearing `record`
 /// posed at `at`, built through the game's own spawn path, with `systems`
@@ -91,7 +91,7 @@ fn bench_app<M>(
 /// thread is free, spent seven tenths of a bench's time waiting for one. Both
 /// keep the order the schedule asks for; where it asks for none, this one
 /// always takes the same.
-pub(crate) fn on_one_thread(app: &mut App) {
+pub fn on_one_thread(app: &mut App) {
     use bevy::ecs::schedule::{Schedules, SingleThreadedExecutor};
     for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
         schedule.set_executor(SingleThreadedExecutor::new());
@@ -187,7 +187,7 @@ fn fixed_step_reading(app: &mut App, between: impl FnOnce(&mut World)) {
     world.run_schedule(FixedPostUpdate);
 }
 
-pub(crate) struct FlightBench {
+pub struct FlightBench {
     app: App,
     body: Entity,
     steps: u64,
@@ -195,7 +195,7 @@ pub(crate) struct FlightBench {
 
 impl FlightBench {
     /// A body wearing `record`, its origin at `at`, facing -Z.
-    pub(crate) fn new(record: &AvatarRecord, at: Vec3) -> Self {
+    pub fn new(record: &AvatarRecord, at: Vec3) -> Self {
         // THE REAL SYSTEMS, in the order `PlayerPlugin` chains them. Each
         // stands down for a body that is not its preset.
         let (app, body) = bench_app(
@@ -231,13 +231,13 @@ impl FlightBench {
     /// Lay the ground's height, as the game's heightmap has it, from
     /// `height` at each point (x, z). The physics floor stays where it is:
     /// blocks are what a body can touch.
-    pub(crate) fn ground(&mut self, height: impl Fn(Vec2) -> f32) {
+    pub fn ground(&mut self, height: impl Fn(Vec2) -> f32) {
         self.app.world_mut().insert_resource(heightmap(height));
     }
 
     /// A fixed block, `half` its half-extents, placed by `at`: a wall, a
     /// roof over the body, or - turned - a slope.
-    pub(crate) fn block(&mut self, at: Transform, half: Vec3) {
+    pub fn block(&mut self, at: Transform, half: Vec3) {
         spawn_block(&mut self.app, at, half);
     }
 
@@ -246,7 +246,7 @@ impl FlightBench {
     /// airplane's wheels (#1615) - the start a take-off is measured from,
     /// read off the record's own box rather than written down for one
     /// craft.
-    pub(crate) fn set_down(record: &AvatarRecord, x: f32, z: f32) -> Self {
+    pub fn set_down(record: &AvatarRecord, x: f32, z: f32) -> Self {
         let stands = match &record.locomotion {
             crate::pds::LocomotionConfig::Helicopter(p) => p.chassis_half_extents.0[1],
             crate::pds::LocomotionConfig::Airplane(p) => {
@@ -260,12 +260,12 @@ impl FlightBench {
     }
 
     /// An airplane's throttle (#1615), from 0 (closed) to 1 (full).
-    pub(crate) fn throttle(&self) -> f32 {
+    pub fn throttle(&self) -> f32 {
         self.component::<super::airplane::Throttle>().0
     }
 
     /// Set an airplane's throttle, as if the keys had left it there.
-    pub(crate) fn set_throttle(&mut self, setting: f32) {
+    pub fn set_throttle(&mut self, setting: f32) {
         let body = self.body;
         if let Some(mut throttle) = self
             .app
@@ -277,12 +277,12 @@ impl FlightBench {
     }
 
     /// Its velocity (m/s).
-    pub(crate) fn velocity(&self) -> Vec3 {
+    pub fn velocity(&self) -> Vec3 {
         self.component::<LinearVelocity>().0
     }
 
     /// Its angular velocity (rad/s).
-    pub(crate) fn angular_velocity(&self) -> Vec3 {
+    pub fn angular_velocity(&self) -> Vec3 {
         self.component::<AngularVelocity>().0
     }
 
@@ -291,7 +291,7 @@ impl FlightBench {
     /// down onto what is under it, as the game's set-down wants; a bench
     /// that places a craft high to study its flight says so with this. A
     /// body of any other preset is left as it is.
-    pub(crate) fn aloft(mut self) -> Self {
+    pub fn aloft(mut self) -> Self {
         let body = self.body;
         if let Some(mut lift) = self
             .app
@@ -304,7 +304,7 @@ impl FlightBench {
     }
 
     /// Set the body moving at `velocity`, as if it had been flying.
-    pub(crate) fn set_velocity(&mut self, velocity: Vec3) {
+    pub fn set_velocity(&mut self, velocity: Vec3) {
         let body = self.body;
         if let Some(mut moving) = self.app.world_mut().get_mut::<LinearVelocity>(body) {
             moving.0 = velocity;
@@ -313,7 +313,7 @@ impl FlightBench {
 
     /// Set the body turning at `spin` (rad/s, world axes), as a gust or a
     /// bump would.
-    pub(crate) fn set_angular_velocity(&mut self, spin: Vec3) {
+    pub fn set_angular_velocity(&mut self, spin: Vec3) {
         let body = self.body;
         if let Some(mut turning) = self.app.world_mut().get_mut::<AngularVelocity>(body) {
             turning.0 = spin;
@@ -322,7 +322,7 @@ impl FlightBench {
 
     /// Turn the body to `rotation` where it stands, as a crash would leave
     /// it.
-    pub(crate) fn set_rotation(&mut self, rotation: Quat) {
+    pub fn set_rotation(&mut self, rotation: Quat) {
         let body = self.body;
         let world = self.app.world_mut();
         if let Some(mut turned) = world.get_mut::<Rotation>(body) {
@@ -334,14 +334,14 @@ impl FlightBench {
     }
 
     /// Hold `keys` down, and let go of every other flight key.
-    pub(crate) fn hold(&mut self, keys: &[KeyCode]) {
+    pub fn hold(&mut self, keys: &[KeyCode]) {
         hold_keys(&mut self.app, keys, &FLIGHT_KEYS);
     }
 
     /// Press Space for the next step, as the game's jump latch hands a tap
     /// to the first fixed step after it (#852): a winged body's take-off or
     /// beat (#1861). Held or not is [`Self::hold`]'s.
-    pub(crate) fn tap(&mut self) {
+    pub fn tap(&mut self) {
         self.app
             .world_mut()
             .resource_mut::<super::humanoid::JumpQueued>()
@@ -349,12 +349,12 @@ impl FlightBench {
     }
 
     /// A winged body's flight (#1861).
-    pub(crate) fn flight(&self) -> super::flight::Flight {
+    pub fn flight(&self) -> super::flight::Flight {
         *self.component::<super::flight::Flight>()
     }
 
     /// Set a winged body's flight, as if it had been flying so (#1861).
-    pub(crate) fn set_flight(&mut self, flight: super::flight::Flight) {
+    pub fn set_flight(&mut self, flight: super::flight::Flight) {
         let body = self.body;
         if let Some(mut flying) = self.app.world_mut().get_mut::<super::flight::Flight>(body) {
             *flying = flight;
@@ -366,8 +366,8 @@ impl FlightBench {
     /// preset's physics stripped and the new one's built, the body raised by
     /// what the new collider reaches below the old one. No visuals: the
     /// bench draws nothing.
-    #[cfg(test)]
-    pub(crate) fn wear(&mut self, record: &AvatarRecord) {
+    #[cfg(any(test, feature = "test-kit"))]
+    pub fn wear(&mut self, record: &AvatarRecord) {
         let body = self.body;
         let world = self.app.world_mut();
         let old = world.get::<Collider>(body).cloned();
@@ -396,39 +396,39 @@ impl FlightBench {
 
     /// One fixed step of the game's loop: the flight systems, then avian's
     /// step.
-    pub(crate) fn step(&mut self) {
+    pub fn step(&mut self) {
         fixed_step(&mut self.app);
         self.steps += 1;
     }
 
     /// [`Self::step`], with `between` run on the world after the flight
     /// systems and before avian's step.
-    pub(crate) fn step_reading(&mut self, between: impl FnOnce(&mut World)) {
+    pub fn step_reading(&mut self, between: impl FnOnce(&mut World)) {
         fixed_step_reading(&mut self.app, between);
         self.steps += 1;
     }
 
     /// The bench's world, for what a test reads of it the way the game
     /// does - a system param over it, say - or runs in it.
-    pub(crate) fn world_mut(&mut self) -> &mut World {
+    pub fn world_mut(&mut self) -> &mut World {
         self.app.world_mut()
     }
 
     /// Seconds of physics stepped so far.
-    pub(crate) fn elapsed(&self) -> f64 {
+    pub fn elapsed(&self) -> f64 {
         self.steps as f64 / BENCH_HZ
     }
 
-    pub(crate) fn position(&self) -> Vec3 {
+    pub fn position(&self) -> Vec3 {
         self.component::<Position>().0
     }
 
-    pub(crate) fn rotation(&self) -> Quat {
+    pub fn rotation(&self) -> Quat {
         self.component::<Rotation>().0
     }
 
     /// The lowest point of the body's collider, as it stands.
-    pub(crate) fn underside(&self) -> f32 {
+    pub fn underside(&self) -> f32 {
         self.component::<Collider>()
             .aabb(self.position(), self.rotation(), 0.0)
             .min
@@ -451,7 +451,7 @@ impl FlightBench {
 /// only through its suspension rays, so the physics floor and the blocks a
 /// test places on it are all the ground it has - a ramp is a tilted
 /// [`DriveBench::block`].
-pub(crate) struct DriveBench {
+pub struct DriveBench {
     app: App,
     body: Entity,
     steps: u64,
@@ -470,7 +470,7 @@ fn not_typing(typing: Res<Typing>) -> bool {
 
 impl DriveBench {
     /// A body wearing `record`, posed by `at`.
-    pub(crate) fn new(record: &AvatarRecord, at: Transform) -> Self {
+    pub fn new(record: &AvatarRecord, at: Transform) -> Self {
         let (mut app, body) = bench_app(
             record,
             at,
@@ -492,20 +492,20 @@ impl DriveBench {
 
     /// Run the car's suspension with `stop` for its bump stop - see
     /// `CarBumpStop::OFF` - in place of the game's.
-    pub(crate) fn bump_stop(&mut self, stop: super::car::CarBumpStop) {
+    pub fn bump_stop(&mut self, stop: super::car::CarBumpStop) {
         self.app.world_mut().insert_resource(stop);
     }
 
     /// Put the player's focus in a text field, or take it out: the drive
     /// stands down as it does in the game, and nothing else does.
-    pub(crate) fn typing(&mut self, typing: bool) {
+    pub fn typing(&mut self, typing: bool) {
         self.app.world_mut().resource_mut::<Typing>().0 = typing;
     }
 
     /// A car wearing `record` standing still on the floor at `(x, z)`,
     /// facing -Z: dropped from where its springs will hold it and given
     /// half a second to settle.
-    pub(crate) fn parked(record: &AvatarRecord, x: f32, z: f32) -> Self {
+    pub fn parked(record: &AvatarRecord, x: f32, z: f32) -> Self {
         let crate::pds::LocomotionConfig::Car(p) = &record.locomotion else {
             panic!("the drive bench is for the car preset");
         };
@@ -519,12 +519,12 @@ impl DriveBench {
 
     /// A fixed block, `half` its half-extents, placed by `at`: a wall, or -
     /// turned - a ramp.
-    pub(crate) fn block(&mut self, at: Transform, half: Vec3) {
+    pub fn block(&mut self, at: Transform, half: Vec3) {
         spawn_block(&mut self.app, at, half);
     }
 
     /// Set the body moving at `velocity`.
-    pub(crate) fn set_velocity(&mut self, velocity: Vec3) {
+    pub fn set_velocity(&mut self, velocity: Vec3) {
         let body = self.body;
         if let Some(mut moving) = self.app.world_mut().get_mut::<LinearVelocity>(body) {
             moving.0 = velocity;
@@ -532,7 +532,7 @@ impl DriveBench {
     }
 
     /// Set the body turning at `spin` (rad/s, world axes).
-    pub(crate) fn set_angular_velocity(&mut self, spin: Vec3) {
+    pub fn set_angular_velocity(&mut self, spin: Vec3) {
         let body = self.body;
         if let Some(mut turning) = self.app.world_mut().get_mut::<AngularVelocity>(body) {
             turning.0 = spin;
@@ -540,19 +540,19 @@ impl DriveBench {
     }
 
     /// Hold `keys` down, and let go of every other key the car reads.
-    pub(crate) fn hold(&mut self, keys: &[KeyCode]) {
+    pub fn hold(&mut self, keys: &[KeyCode]) {
         hold_keys(&mut self.app, keys, &CAR_KEYS.map(|car_key| car_key.key));
     }
 
     /// One fixed step of the game's loop: the car's systems, then avian's
     /// step.
-    pub(crate) fn step(&mut self) {
+    pub fn step(&mut self) {
         fixed_step(&mut self.app);
         self.steps += 1;
     }
 
     /// Step for `secs` seconds with the keys as they are held.
-    pub(crate) fn run(&mut self, secs: f64) {
+    pub fn run(&mut self, secs: f64) {
         for _ in 0..(secs * BENCH_HZ).round() as usize {
             self.step();
         }
@@ -561,33 +561,33 @@ impl DriveBench {
     /// The bench's world, as [`FlightBench::world_mut`] gives its own: for
     /// what a test reads of it the way the game does, or runs in it - the
     /// agent's steering, say (#1531).
-    pub(crate) fn world_mut(&mut self) -> &mut World {
+    pub fn world_mut(&mut self) -> &mut World {
         self.app.world_mut()
     }
 
     /// Seconds of physics stepped so far.
-    pub(crate) fn elapsed(&self) -> f64 {
+    pub fn elapsed(&self) -> f64 {
         self.steps as f64 / BENCH_HZ
     }
 
-    pub(crate) fn position(&self) -> Vec3 {
+    pub fn position(&self) -> Vec3 {
         self.component::<Position>().0
     }
 
-    pub(crate) fn rotation(&self) -> Quat {
+    pub fn rotation(&self) -> Quat {
         self.component::<Rotation>().0
     }
 
-    pub(crate) fn velocity(&self) -> Vec3 {
+    pub fn velocity(&self) -> Vec3 {
         self.component::<LinearVelocity>().0
     }
 
-    pub(crate) fn angular_velocity(&self) -> Vec3 {
+    pub fn angular_velocity(&self) -> Vec3 {
         self.component::<AngularVelocity>().0
     }
 
     /// The lowest point of the chassis box, as it stands.
-    pub(crate) fn underside(&self) -> f32 {
+    pub fn underside(&self) -> f32 {
         self.component::<Collider>()
             .aabb(self.position(), self.rotation(), 0.0)
             .min
@@ -595,12 +595,12 @@ impl DriveBench {
     }
 
     /// What the suspension rays found on the last step.
-    pub(crate) fn contact(&self) -> super::car::CarContact {
+    pub fn contact(&self) -> super::car::CarContact {
         *self.component::<super::car::CarContact>()
     }
 
     /// The chassis' linear and angular damping as avian will apply them.
-    pub(crate) fn damping(&self) -> (f32, f32) {
+    pub fn damping(&self) -> (f32, f32) {
         (
             self.component::<LinearDamping>().0,
             self.component::<AngularDamping>().0,
@@ -621,14 +621,14 @@ impl DriveBench {
 /// with gravity on and no water unless a test lays some. No camera, so the
 /// walk's forward is -Z and D walks toward +X; no rigged body, so it walks
 /// at its run's share ([`super::humanoid`]'s fallback).
-#[cfg(test)]
-pub(crate) struct WalkBench {
+#[cfg(any(test, feature = "test-kit"))]
+pub struct WalkBench {
     app: App,
     body: Entity,
     steps: u64,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-kit"))]
 impl WalkBench {
     /// Every key a walk reads.
     const KEYS: [KeyCode; 6] = [
@@ -641,7 +641,7 @@ impl WalkBench {
     ];
 
     /// A body wearing `record`, its origin at `at`, facing -Z.
-    pub(crate) fn new(record: &AvatarRecord, at: Vec3) -> Self {
+    pub fn new(record: &AvatarRecord, at: Vec3) -> Self {
         let (mut app, body) = bench_app(
             record,
             Transform::from_translation(at),
@@ -666,7 +666,7 @@ impl WalkBench {
 
     /// A body wearing `record` set down on the floor at `(x, z)` facing -Z,
     /// given a second to settle.
-    pub(crate) fn standing(record: &AvatarRecord, x: f32, z: f32) -> Self {
+    pub fn standing(record: &AvatarRecord, x: f32, z: f32) -> Self {
         let at = super::preset::set_down_height(&record.locomotion);
         let mut bench = Self::new(record, Vec3::new(x, at, z));
         bench.run(1.0);
@@ -675,67 +675,67 @@ impl WalkBench {
 
     /// A fixed block, `half` its half-extents, placed by `at`: a wall, or a
     /// step.
-    pub(crate) fn block(&mut self, at: Transform, half: Vec3) {
+    pub fn block(&mut self, at: Transform, half: Vec3) {
         spawn_block(&mut self.app, at, half);
     }
 
     /// Hold `keys` down, and let go of every other key a walk reads.
-    pub(crate) fn hold(&mut self, keys: &[KeyCode]) {
+    pub fn hold(&mut self, keys: &[KeyCode]) {
         hold_keys(&mut self.app, keys, &Self::KEYS);
     }
 
     /// Jump on the next step, as a tap of Space the game latched.
-    pub(crate) fn jump(&mut self) {
+    pub fn jump(&mut self) {
         self.world_mut()
             .resource_mut::<super::humanoid::JumpQueued>()
             .0 = true;
     }
 
     /// One fixed step: the walk's systems, then avian's step.
-    pub(crate) fn step(&mut self) {
+    pub fn step(&mut self) {
         fixed_step(&mut self.app);
         self.steps += 1;
     }
 
     /// Seconds of physics stepped so far.
-    pub(crate) fn elapsed(&self) -> f64 {
+    pub fn elapsed(&self) -> f64 {
         self.steps as f64 / BENCH_HZ
     }
 
     /// Step for `secs` seconds with the keys as they are held.
-    pub(crate) fn run(&mut self, secs: f64) {
+    pub fn run(&mut self, secs: f64) {
         for _ in 0..(secs * BENCH_HZ).round() as usize {
             self.step();
         }
     }
 
-    pub(crate) fn world_mut(&mut self) -> &mut World {
+    pub fn world_mut(&mut self) -> &mut World {
         self.app.world_mut()
     }
 
     /// The walker's chassis.
-    pub(crate) fn body(&self) -> Entity {
+    pub fn body(&self) -> Entity {
         self.body
     }
 
-    pub(crate) fn position(&self) -> Vec3 {
+    pub fn position(&self) -> Vec3 {
         self.component::<Position>().0
     }
 
-    pub(crate) fn rotation(&self) -> Quat {
+    pub fn rotation(&self) -> Quat {
         self.component::<Rotation>().0
     }
 
-    pub(crate) fn velocity(&self) -> Vec3 {
+    pub fn velocity(&self) -> Vec3 {
         self.component::<LinearVelocity>().0
     }
 
-    pub(crate) fn angular_velocity(&self) -> Vec3 {
+    pub fn angular_velocity(&self) -> Vec3 {
         self.component::<AngularVelocity>().0
     }
 
     /// The body's collider, as avian holds it.
-    pub(crate) fn collider(&self) -> &Collider {
+    pub fn collider(&self) -> &Collider {
         self.component::<Collider>()
     }
 
@@ -774,7 +774,7 @@ fn record_step_pose(
 /// system that read the pose a frame leaves - `GlobalTransform` - instead of
 /// the physics' own read it one step late, always, as at a frame rate of 64
 /// or a whole fraction of it; only frames of another length show the rest.
-pub(crate) fn run_at_frame_rate(
+pub fn run_at_frame_rate(
     record: &AvatarRecord,
     at: Transform,
     water: Option<f32>,
@@ -793,7 +793,7 @@ pub(crate) fn run_at_frame_rate(
 
 /// The app [`run_at_frame_rate`] runs, and its body: whole frames, the body
 /// drawn between its steps.
-pub(crate) fn frame_rate_app(
+pub fn frame_rate_app(
     record: &AvatarRecord,
     at: Transform,
     water: Option<f32>,

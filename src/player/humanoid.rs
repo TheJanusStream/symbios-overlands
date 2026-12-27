@@ -141,7 +141,7 @@ fn ramped(current: Vec3, proposed: Vec3, toward: Vec3, dt: f32) -> Vec3 {
 /// eye at that delivered speed (#1323), and the owner kept the feel over
 /// walking at the target; giving the chassis zero friction, or adding the
 /// loss back here, would speed every on-foot body up by about 0.4 m/s.
-pub(crate) fn land_velocity_step(
+pub fn land_velocity_step(
     current: Vec3,
     desired: Vec3,
     keyed: bool,
@@ -540,7 +540,7 @@ pub(super) fn publish_movement_facts(
 /// third of a second - and a horse's in a little under a second, where the
 /// person's turn rate unbounded would swing a horse's 2.3 m capsule round at
 /// 40 m/s at its ends.
-pub(crate) const LONG_BODY_END_SPEED: f32 = 4.0;
+pub const LONG_BODY_END_SPEED: f32 = 4.0;
 
 /// How fast those ends may speed up (m/s², #1802): from standing to
 /// [`LONG_BODY_END_SPEED`] in an eighth of a second. The reason it is not
@@ -549,7 +549,7 @@ pub(crate) const LONG_BODY_END_SPEED: f32 = 4.0;
 /// step drove the end back into it, 23 to 31 mm deep on the default dog,
 /// cat and horse. Asked to speed up from what the solver left it, the turn
 /// presses an end into a wall at half a metre a second at most.
-pub(crate) const LONG_BODY_END_ACCEL: f32 = 32.0;
+pub const LONG_BODY_END_ACCEL: f32 = 32.0;
 
 /// What the physics last turned a lying body by (#1802), rad/s about Y: its
 /// angular velocity as avian's step left it - stopped against a wall, or

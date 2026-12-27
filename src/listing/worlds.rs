@@ -44,7 +44,7 @@ use crate::seeded::{
     BiomeArchetype, LandformArchetype, RegionSource, ScenePins, SeedPins, SourceKind,
     ThemeArchetype,
 };
-use crate::seeded_defaults::room::build::build_room_with_source;
+use crate::worlds::build_room_with_source;
 
 /// How many trials past its start an entry's hunt may take. The pinned
 /// re-roll's own cap is two million trials, a safety net; an entry's hunt
@@ -577,8 +577,7 @@ mod tests {
             let (_, world) = entry.build(DID).expect("builds");
             assert_eq!(
                 serde_json::to_value(&world).expect("serializes"),
-                serde_json::to_value(crate::seeded_defaults::room::build::build_room(seed, DID))
-                    .expect("serializes"),
+                serde_json::to_value(crate::worlds::build_room(seed, DID)).expect("serializes"),
                 "{slug}: the seed's own seeded world, on the ground the seed draws (what a \
                  re-roll with the square unlocked builds; a locked square is the re-roll's \
                  own choice and no Catalogue entry's)"
@@ -683,7 +682,7 @@ mod tests {
             assert_eq!(world_by_slug(slug).map(|e| e.slug), Some(*slug));
         }
         assert!(
-            crate::catalogue::ENTRIES
+            crate::catalogue::entries()
                 .iter()
                 .all(|e| !e.slug().starts_with("worlds_")),
             "an item took the worlds' prefix"

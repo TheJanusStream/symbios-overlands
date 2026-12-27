@@ -1028,7 +1028,7 @@ pub trait EditableRecord: Clone + serde::Serialize + Send + Sync + 'static {
 
 impl EditableRecord for RoomRecord {
     fn default_for_did(did: &str) -> Self {
-        crate::seeded_defaults::build_room_for_did(did)
+        crate::worlds::build_room_for_did(did)
     }
     const NOUN: &'static str = "room";
 }

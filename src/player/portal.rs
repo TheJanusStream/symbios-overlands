@@ -587,7 +587,7 @@ pub(super) fn poll_portal_travel_tasks(
                 );
                 match task.made.take() {
                     Some(made) => *made,
-                    None => crate::seeded_defaults::build_room_for_did(&travel_data.target_did),
+                    None => crate::worlds::build_room_for_did(&travel_data.target_did),
                 }
             }
             // Schema-incompatible record on the PDS: not transient, so
@@ -615,7 +615,7 @@ pub(super) fn poll_portal_travel_tasks(
                     cause: crate::state::RecoveryCause::Decode,
                     reason: msg.clone(),
                 });
-                crate::seeded_defaults::build_room_for_did(&travel_data.target_did)
+                crate::worlds::build_room_for_did(&travel_data.target_did)
             }
             // Transient failure (DNS, timeout, 5xx, DID resolution
             // hiccup): abort the travel and keep the player in the
@@ -1284,13 +1284,7 @@ mod tests {
     fn an_arrival_turns_to_its_landmark_where_it_stands() {
         use crate::pds::{DefaultLanding, Fp, Fp2, Placement};
         let mut record = (0u64..)
-            .map(|seed| {
-                crate::seeded_defaults::room::build::build_room_with_source(
-                    seed,
-                    "did:test:arrival",
-                    None,
-                )
-            })
+            .map(|seed| crate::worlds::build_room_with_source(seed, "did:test:arrival", None))
             .find(|record| crate::pds::room::water::room_water_level(record).is_some())
             .expect("a seeded world with water");
         let sea = crate::pds::room::water::room_water_level(&record).expect("its sea");
@@ -1405,7 +1399,7 @@ mod tests {
         world.init_resource::<crate::avatar::BskyProfileCache>();
         world.init_resource::<crate::state::RoomWriteSignals>();
         world.init_resource::<crate::world_builder::image_cache::BlobImageCache>();
-        let record = crate::seeded_defaults::build_room_for_did("did:plc:alice");
+        let record = crate::worlds::build_room_for_did("did:plc:alice");
         let task = bevy::tasks::IoTaskPool::get().spawn(async move { Ok(Ok(Some(record))) });
         // `IoTaskPool::spawn` hands the answer to a real executor, so a poll
         // could race it: wait for the answer itself, by the clock rather than
@@ -1482,7 +1476,7 @@ mod tests {
         if guest {
             world.insert_resource(crate::guest::GuestVisit::new(crate::guest::guest_did(7)));
         }
-        let home = crate::seeded_defaults::build_room_for_did("did:plc:alice");
+        let home = crate::worlds::build_room_for_did("did:plc:alice");
         world.insert_resource(LiveRoomRecord(home.clone()));
         world.insert_resource(crate::state::StoredRoomRecord(home));
         world.insert_resource(CurrentRoomDid("did:plc:alice".into()));
@@ -1520,7 +1514,7 @@ mod tests {
     fn the_far_half_has_the_last_word_before_anything_is_swapped() {
         use crate::pds::{Generator, GeneratorKind, Half};
         let theirs = |half: Option<Half>| {
-            let mut record = crate::seeded_defaults::build_room_for_did("did:plc:bob");
+            let mut record = crate::worlds::build_room_for_did("did:plc:bob");
             if let Some(half) = half {
                 record.generators.insert(
                     "arch".into(),
@@ -1530,9 +1524,7 @@ mod tests {
                         half,
                     }),
                 );
-                record
-                    .placements
-                    .push(crate::play::roster::tests::absolute("arch"));
+                record.placements.push(crate::for_tests::absolute("arch"));
             }
             record
         };
@@ -1704,7 +1696,7 @@ mod tests {
             .run_system_cached(poll_portal_travel_tasks)
             .expect("the poll runs");
         assert_eq!(world.resource::<CurrentRoomDid>().0, "did:plc:bob");
-        let mut default = crate::seeded_defaults::build_room_for_did("did:plc:bob");
+        let mut default = crate::worlds::build_room_for_did("did:plc:bob");
         default.sanitize();
         assert_eq!(
             serde_json::to_value(&world.resource::<LiveRoomRecord>().0).expect("json"),
@@ -1773,9 +1765,7 @@ mod tests {
             "no saved world opens the default"
         );
         assert!(!stops(
-            Ok(Ok(Some(crate::seeded_defaults::build_room_for_did(
-                "did:plc:bob"
-            )))),
+            Ok(Ok(Some(crate::worlds::build_room_for_did("did:plc:bob")))),
             true
         ));
         assert!(!stops(Ok(Err(FetchError::Decode("x".into()))), false));
@@ -1786,7 +1776,7 @@ mod tests {
     /// travel does change the room DID, so the refusal is what kept it.
     #[test]
     fn a_guests_admitted_travel_lands() {
-        let record = crate::seeded_defaults::build_room_for_did("did:plc:bob");
+        let record = crate::worlds::build_room_for_did("did:plc:bob");
         let mut world = guest_travel_world(Ok(Ok(Some(record))));
         world
             .run_system_cached(poll_portal_travel_tasks)
@@ -1857,7 +1847,7 @@ mod tests {
             .single(&world)
             .expect("the test's own answer");
         world.despawn(answer);
-        let mut ready = crate::seeded_defaults::build_room_for_did("did:plc:bob");
+        let mut ready = crate::worlds::build_room_for_did("did:plc:bob");
         ready.default_landing = None;
         world.insert_resource(NextRegion::holding("did:plc:bob", ready.clone(), 0.0));
         let mut log = SessionLog::default();
@@ -1892,7 +1882,7 @@ mod tests {
         ));
 
         // The second answer, to a journey that is building by now.
-        let late = crate::seeded_defaults::build_room_for_did("did:plc:late");
+        let late = crate::worlds::build_room_for_did("did:plc:late");
         world.spawn(PortalTravelTask {
             task: bevy::tasks::IoTaskPool::get().spawn(async move { Ok(Ok(Some(late))) }),
             target_did: "did:plc:bob".into(),

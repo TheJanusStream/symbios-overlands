@@ -99,19 +99,19 @@ pub(crate) mod audio_probe;
 pub mod audio_resolver;
 pub mod avatar_spawn;
 pub(crate) mod blob_fetch;
-pub(crate) mod compile;
+pub mod compile;
 pub(crate) mod draw_distance;
-pub(crate) mod far_tree;
+pub mod far_tree;
 pub mod gateway;
 mod generator_cache;
 pub(crate) mod grammar_budget;
 pub mod grammar_diag;
 pub mod image_cache;
-pub(crate) mod instances;
+pub mod instances;
 pub mod light;
 // `pub(crate)` for the render tool's `--room-census` (#810), which calls the
 // pure `build_lsystem_geometry` to count spawn-time L-system expansion.
-pub(crate) mod lsystem;
+pub mod lsystem;
 mod material;
 pub(crate) mod media_rebuild;
 pub mod particles;
@@ -120,7 +120,7 @@ pub mod prim_cache;
 mod shape;
 mod sign;
 pub mod spatial_audio;
-pub(crate) mod spin;
+pub mod spin;
 mod surface_bake;
 mod textures_ahead;
 pub(crate) use surface_bake::PendingSurfaceBakes;
@@ -138,12 +138,12 @@ use bevy::math::Isometry3d;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 
-pub(crate) use compile::pad::{AnchorGround, detached_reach, snapped_absolute_anchor};
+pub use compile::pad::{AnchorGround, detached_reach, snapped_absolute_anchor};
 pub use compile::pad::{snap_footing, snapped_ground_y};
 pub use lsystem::{LSystemMaterialCache, LSystemMeshCache};
 pub(crate) use material::rough_reflectance;
-#[cfg(all(test, unix))]
-pub(crate) use shape::spawned;
+#[cfg(all(any(test, feature = "test-kit"), unix))]
+pub use shape::spawned;
 pub use shape::{ShapeMaterialCache, ShapeMeshCache};
 
 /// Capacity (entries) of the shared procedural-[`TextureCache`].
@@ -176,7 +176,7 @@ pub fn fresh_texture_cache() -> bevy_symbios_texture::TextureCache {
 /// (`avatar_spawn::spawn_avatar_visuals_subtree` / `compile::spawn_generator`)
 /// reads, *minus* the room-compile systems and `AppState` gating that
 /// [`WorldBuilderPlugin`] adds. The headless render tool
-/// ([`crate::render_tool`]) calls this to drive the real spawn path outside
+/// (`crates/render`) calls this to drive the real spawn path outside
 /// the full game app, so its renders match what the game produces. Mirrors
 /// the resource set in [`WorldBuilderPlugin::build`]; keep the two in sync.
 pub fn register_headless_spawn(app: &mut App) {
@@ -250,7 +250,7 @@ pub fn register_headless_spawn(app: &mut App) {
 /// system added there and not here makes a world sheet quietly disagree
 /// with the game. The region seen through an opening is built by it as well
 /// (#2102).
-pub(crate) fn register_headless_compile(app: &mut App) {
+pub fn register_headless_compile(app: &mut App) {
     app.init_resource::<surface_bake::PendingSurfaceBakes>()
         .init_resource::<asset_failure::AssetRetryRequests>()
         .add_systems(
@@ -1101,7 +1101,7 @@ mod journey_ground_tests {
                 .run_system_cached(the_ground_has_come)
                 .expect("the condition runs")
         };
-        let record = crate::seeded_defaults::build_room_for_did("did:plc:bob");
+        let record = crate::worlds::build_room_for_did("did:plc:bob");
         let own = crate::terrain::terrain_source_key(&record);
         world.insert_resource(LiveRoomRecord(record));
         assert!(may(&mut world), "an edit waits for nothing");
@@ -1131,7 +1131,7 @@ mod journey_ground_tests {
         let mut clock = Time::<Real>::default();
         clock.advance_by(std::time::Duration::from_secs(1));
         world.insert_resource(clock);
-        world.insert_resource(LiveRoomRecord(crate::seeded_defaults::build_room_for_did(
+        world.insert_resource(LiveRoomRecord(crate::worlds::build_room_for_did(
             "did:plc:bob",
         )));
         world.insert_resource(TravelingTo {

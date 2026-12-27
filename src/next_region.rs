@@ -57,10 +57,10 @@ use crate::network::room_refresh::RoomRefresh;
 use crate::pace::{Hurry, Pace};
 use crate::pds::{PlacedHalf, RoomRecord, SovereignTextureConfig, halves_of};
 use crate::player::TravelOutcome;
-use crate::seeded_defaults::room::build::build_room_for_did_in_steps;
 use crate::state::{AppState, CurrentRoomDid, LocalPlayer, StoredRoomRecord, TravelingTo};
 use crate::terrain::{GroundAhead, GroundToShow, HeightMapSource, LayersAhead, WornLayers};
 use crate::world_builder::{PendingSurfaceBakes, PortalMarker, TexturesAhead};
+use crate::worlds::build_room_for_did_in_steps;
 
 /// How near a door has to be on foot (m): about seven seconds of walking.
 const REACH_M: f32 = 12.0;
@@ -970,7 +970,7 @@ impl Plugin for NextRegionPlugin {
 impl NextRegion {
     /// The region `did` with `record` for its owner's answer, and no ground
     /// built: what the drawing tool sees through an opening (#2102).
-    pub(crate) fn beyond(did: &str, record: RoomRecord) -> Self {
+    pub fn beyond(did: &str, record: RoomRecord) -> Self {
         let mut next = Self::holding(did, record, 0.0);
         if let Some(held) = next.held.as_mut() {
             held.ground_begun = true;
@@ -1214,9 +1214,7 @@ mod tests {
         app.insert_resource(NextRegion {
             ask_with: |did, _| {
                 ASKED.fetch_add(1, Ordering::Relaxed);
-                answered(Ok(Ok(Some(crate::seeded_defaults::build_room_for_did(
-                    &did,
-                )))))
+                answered(Ok(Ok(Some(crate::worlds::build_room_for_did(&did)))))
             },
             ..NextRegion::default()
         });
@@ -1254,11 +1252,7 @@ mod tests {
         for walks in [0.0, -1.5] {
             let mut app = app();
             app.insert_resource(NextRegion {
-                ask_with: |did, _| {
-                    answered(Ok(Ok(Some(crate::seeded_defaults::build_room_for_did(
-                        &did,
-                    )))))
-                },
+                ask_with: |did, _| answered(Ok(Ok(Some(crate::worlds::build_room_for_did(&did))))),
                 ..NextRegion::default()
             });
             app.world_mut().spawn((
@@ -1294,7 +1288,7 @@ mod tests {
     /// is fresh; the arrival then looks at the record once more.
     #[test]
     fn a_journey_takes_what_is_ready_while_it_is_fresh() {
-        let record = crate::seeded_defaults::build_room_for_did(BOB);
+        let record = crate::worlds::build_room_for_did(BOB);
         let ready = |asked_at| NextRegion::holding(BOB, record.clone(), asked_at);
 
         let entry = ready(10.0).enter(BOB, false, 20.0).expect("it is ready");
@@ -1339,7 +1333,7 @@ mod tests {
         let mut app = app();
         app.insert_resource(NextRegion::holding(
             BOB,
-            crate::seeded_defaults::build_room_for_did(BOB),
+            crate::worlds::build_room_for_did(BOB),
             0.0,
         ));
         app.world_mut()
@@ -1371,12 +1365,10 @@ mod tests {
         let mut app = app();
         app.insert_resource(NextRegion::holding(
             BOB,
-            crate::seeded_defaults::build_room_for_did(BOB),
+            crate::worlds::build_room_for_did(BOB),
             0.0,
         ))
-        .insert_resource(StoredRoomRecord(
-            crate::seeded_defaults::build_room_for_did(HOME),
-        ))
+        .insert_resource(StoredRoomRecord(crate::worlds::build_room_for_did(HOME)))
         .insert_resource(TravelingTo {
             target_did: BOB.into(),
             target_pos: None,
@@ -1389,8 +1381,7 @@ mod tests {
         step(&mut app, 0.1);
         let mut next = app.world_mut().resource_mut::<NextRegion>();
         assert_eq!(next.over_there(HOME), Some(&Ok(Vec::new())));
-        let mut again =
-            NextRegion::holding(HOME, crate::seeded_defaults::build_room_for_did(HOME), 0.0);
+        let mut again = NextRegion::holding(HOME, crate::worlds::build_room_for_did(HOME), 0.0);
         again.left = next.left.take();
         again.held.as_mut().expect("held").halves = Some(Err(Why::OutOfReach));
         *next = again;
@@ -1453,7 +1444,7 @@ mod tests {
             made: again.made,
         });
         let made = held.enter(false, 30.0).expect("ready").made.expect("made");
-        let mut own = crate::seeded_defaults::build_room_for_did(BOB);
+        let mut own = crate::worlds::build_room_for_did(BOB);
         own.sanitize();
         assert!(!crate::pds::records_differ(&*made, &own));
     }
@@ -1463,7 +1454,7 @@ mod tests {
     fn the_ground_goes_to_its_own_terrain_alone() {
         bevy::tasks::AsyncComputeTaskPool::get_or_init(Default::default);
         // Bob's own land is a square of Berlin, which has to be fetched.
-        let mut record = crate::seeded_defaults::build_room_for_did(BOB);
+        let mut record = crate::worlds::build_room_for_did(BOB);
         record.geo_source = None;
         let source = crate::terrain::terrain_source_key(&record);
         let mut next = NextRegion::holding(BOB, record, 0.0).with_ground();

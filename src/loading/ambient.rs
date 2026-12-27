@@ -242,11 +242,11 @@ impl PlayingAmbient {
 /// audio pop-out auditions an ambient patch at this rate and
 /// [`AMBIENT_PATCH_SECS`] (#1330), so what the owner hears while editing is
 /// what the world will play.
-pub(crate) const AMBIENT_PATCH_SAMPLE_RATE: u32 = 22_050;
+pub const AMBIENT_PATCH_SAMPLE_RATE: u32 = 22_050;
 
 /// The length of a baked world ambient `Patch` loop, in seconds (the audio
 /// crate's example envelope; a `Sequence` carries its own length).
-pub(crate) const AMBIENT_PATCH_SECS: f32 = 4.0;
+pub const AMBIENT_PATCH_SECS: f32 = 4.0;
 
 /// Bake the room's ambient track into WAV bytes off the main thread.
 ///
@@ -264,7 +264,7 @@ pub(crate) const AMBIENT_PATCH_SECS: f32 = 4.0;
 /// * Malformed JSON inside `Patch` / `Sequence`: logged at warn-level
 ///   by the caller, treated as "no audio" so a corrupt record never
 ///   blocks room load.
-pub(crate) fn ambient_bake_job(
+pub fn ambient_bake_job(
     audio: &crate::pds::SovereignAudioConfig,
 ) -> Option<gen_jobs::AudioBakeJob> {
     use crate::pds::SovereignAudioConfig;
@@ -912,7 +912,7 @@ mod tests {
                 .disable::<bevy::time::TimePlugin>(),
         );
         app.init_resource::<Time>();
-        let mut record = crate::seeded_defaults::build_room_for_did("");
+        let mut record = crate::worlds::build_room_for_did("");
         record.environment.ambient_audio = audio;
         app.insert_resource(LiveRoomRecord(record));
         app.init_resource::<AmbientSettle>();
@@ -1117,7 +1117,7 @@ mod tests {
         // Use the seeded deriver so the recipe is realistic - same
         // wiring the default homeworld produces at runtime.
         let scene = crate::seeded::SceneCharacter::for_did("did:plc:bake_test");
-        let recipe = crate::seeded_defaults::AmbientRecipe::from_scene(&scene, 42).recipe;
+        let recipe = overlands_worlds::AmbientRecipe::from_scene(&scene, 42).recipe;
         let stash = SovereignAudioConfig::from_sequence(&recipe);
         let bytes = bake_ambient_wav_bytes(&stash).expect("bake produces bytes");
         // RIFF/WAVE header check - the offload path emits 16-bit PCM
@@ -1143,7 +1143,7 @@ mod tests {
     /// Seed 3's ambient recipe, as the world derives it.
     fn seeded_recipe() -> bevy_symbios_audio::SequenceRecipe {
         let scene = crate::seeded::SceneCharacter::for_did("did:plc:loop_start");
-        crate::seeded_defaults::AmbientRecipe::from_scene(&scene, 3).recipe
+        overlands_worlds::AmbientRecipe::from_scene(&scene, 3).recipe
     }
 
     /// #1341: the seeded bed's player starts every pass at its loop start -

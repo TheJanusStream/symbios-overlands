@@ -432,7 +432,7 @@ impl FingerprintPass {
         // places (#1782), water-avoiding or not, snapped or not - not its
         // generator, seed or params, whose edits leave every scatter as it
         // was, but for which craft's place the generator is (#1905).
-        let mut rooms = crate::seeded_defaults::room::craft_room::CraftRooms::new(record);
+        let mut rooms = crate::grounds::craft_room::CraftRooms::new(record);
         let structures: Vec<[f32; 8]> = record
             .placements
             .iter()
@@ -485,14 +485,13 @@ impl FingerprintPass {
             .filter(|paths| !paths.is_empty())
             .map(|paths| (&paths.lines, paths.width, &paths.tracks, &paths.fields));
         // The ground a seeded orchard's trees stand on (#1791).
-        let orchards: Vec<[f32; 6]> =
-            crate::seeded_defaults::room::keep_off::orchard_grounds(record)
-                .into_iter()
-                .map(|(middle, along, [hl, hd])| [middle.x, middle.y, along.x, along.y, hl, hd])
-                .collect();
+        let orchards: Vec<[f32; 6]> = crate::grounds::keep_off::orchard_grounds(record)
+            .into_iter()
+            .map(|(middle, along, [hl, hd])| [middle.x, middle.y, along.x, along.y, hl, hd])
+            .collect();
         // The ground a seeded hamlet's houses stand on (#1797): its copies
         // are no part of its set's unit, so the scatters' must carry them.
-        let houses: Vec<[f32; 3]> = crate::seeded_defaults::room::hamlet::hamlet_grounds(record)
+        let houses: Vec<[f32; 3]> = crate::grounds::hamlet::hamlet_grounds(record)
             .into_iter()
             .map(|(x, z, reach)| [x, z, reach])
             .collect();
@@ -761,7 +760,7 @@ mod tests {
 
     #[test]
     fn fingerprints_are_stable_across_serialisations() {
-        let record = crate::seeded_defaults::build_room_for_did("did:plc:fp_test");
+        let record = crate::worlds::build_room_for_did("did:plc:fp_test");
         assert!(!record.placements.is_empty());
         let a = fingerprints(&record);
         let b = fingerprints(&record);
@@ -776,7 +775,7 @@ mod tests {
     #[test]
     fn grass_edits_change_no_unit() {
         use crate::pds::{Fp3, GeneratorKind, SovereignGrassConfig};
-        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:fp_test");
+        let mut record = crate::worlds::build_room_for_did("did:plc:fp_test");
         let before = fingerprints(&record);
         let terrain = record
             .generators
@@ -806,8 +805,7 @@ mod tests {
     fn the_gate_and_the_landmark_reach_every_scatters_fingerprint() {
         use crate::pds::Placement;
         // On its own ground, where a seeded world has a landmark.
-        let mut record =
-            crate::seeded_defaults::room::build::build_room_with_source(0, "did:plc:fp_test", None);
+        let mut record = crate::worlds::build_room_with_source(0, "did:plc:fp_test", None);
         let scatter = record
             .placements
             .iter()
@@ -846,8 +844,7 @@ mod tests {
     #[test]
     fn a_path_edit_reaches_every_scatters_fingerprint() {
         use crate::pds::{Fp2, GeneratorKind, Placement};
-        let mut record =
-            crate::seeded_defaults::room::build::build_room_with_source(0, "did:plc:fp_test", None);
+        let mut record = crate::worlds::build_room_with_source(0, "did:plc:fp_test", None);
         let scatter = record
             .placements
             .iter()
@@ -872,11 +869,7 @@ mod tests {
     fn a_hamlets_moved_house_reaches_every_scatters_fingerprint() {
         use crate::pds::Placement;
         // A farm on its own ground, with a hamlet.
-        let mut record = crate::seeded_defaults::room::build::build_room_with_source(
-            34,
-            "did:plc:fp_test",
-            None,
-        );
+        let mut record = crate::worlds::build_room_with_source(34, "did:plc:fp_test", None);
         let scatter = record
             .placements
             .iter()
@@ -904,11 +897,7 @@ mod tests {
     fn a_field_or_an_orchard_edit_reaches_the_scatters_and_a_recolour_nothing() {
         use crate::pds::{Fp, Fp3, GeneratorKind, Placement};
         // A farm on its own ground, with two fields and an orchard.
-        let mut record = crate::seeded_defaults::room::build::build_room_with_source(
-            34,
-            "did:plc:fp_test",
-            None,
-        );
+        let mut record = crate::worlds::build_room_with_source(34, "did:plc:fp_test", None);
         let scatter = record
             .placements
             .iter()
@@ -955,7 +944,7 @@ mod tests {
 
     #[test]
     fn environment_edits_change_no_unit() {
-        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:fp_test");
+        let mut record = crate::worlds::build_room_for_did("did:plc:fp_test");
         let before = fingerprints(&record);
         // The most-dragged editor sliders: sky and fog. Neither feeds
         // any placement's compiled output.
@@ -966,7 +955,7 @@ mod tests {
 
     #[test]
     fn generator_edit_changes_only_referencing_units() {
-        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:fp_test");
+        let mut record = crate::worlds::build_room_for_did("did:plc:fp_test");
         let before = fingerprints(&record);
 
         // Pick the generator referenced by the first placement and
@@ -994,7 +983,7 @@ mod tests {
 
     #[test]
     fn traits_edit_changes_only_the_keyed_units() {
-        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:fp_test");
+        let mut record = crate::worlds::build_room_for_did("did:plc:fp_test");
         let target_ref = super::placement_generator_ref(&record.placements[0])
             .unwrap()
             .to_string();
@@ -1024,7 +1013,7 @@ mod tests {
     /// changed by what this build draws of it.
     #[test]
     fn content_a_newer_client_wrote_is_keyed_not_rebuilt_every_plan() {
-        use crate::play::roster::tests::{absolute, record};
+        use crate::for_tests::{absolute, record};
         let parse = |json: serde_json::Value| -> crate::pds::Generator {
             serde_json::from_value(json).expect("a generator")
         };

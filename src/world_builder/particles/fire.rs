@@ -117,7 +117,7 @@ impl FireBooks {
 
     /// Books asked for and not yet here: a picture waits for them.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn baking(&self) -> usize {
+    pub fn baking(&self) -> usize {
         self.shelves
             .iter()
             .filter(|shelf| matches!(shelf, Shelf::Baking(_)))
@@ -725,7 +725,7 @@ fn air_the_fires(
 
 /// Register the drawing of fires - in the game and in the render tool's world.
 /// Not tied to a state: the picture behind the sign-in screen burns too.
-pub(crate) fn register(app: &mut App) {
+pub fn register(app: &mut App) {
     app.add_plugins(MaterialPlugin::<FireMaterial>::default())
         .init_resource::<FireBooks>()
         .init_resource::<FireMaterials>()

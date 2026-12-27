@@ -120,7 +120,7 @@ impl TerrainSurfaceQuery {
     /// layers' order - the rules' or, on ground built from real Berlin, its
     /// land use's (#1674's `--cover-map` paints them).
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn weights_at(&self, world_x: f32, world_z: f32) -> [f32; 4] {
+    pub fn weights_at(&self, world_x: f32, world_z: f32) -> [f32; 4] {
         self.sample(world_x, world_z).1
     }
 

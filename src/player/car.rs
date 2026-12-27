@@ -60,11 +60,11 @@ use super::{CarPreset, chassis_corners};
 /// suspension and no ground, and it measures the planar feel only because the
 /// drive there always reads four wheels down.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct CarContact {
+pub struct CarContact {
     /// Corners whose ray met the ground within the suspension's rest length
     /// plus [`cfg::CAR_CONTACT_SLACK_M`], counted only while the chassis is
     /// within [`cfg::CAR_WHEEL_TILT_LIMIT_DEGREES`] of upright: 0 to 4.
-    pub(crate) wheels: u8,
+    pub wheels: u8,
     /// Any corner ray met the ground within its full reach (rest length plus
     /// 1.5 m), or the body itself is touching something solid. The corner
     /// rays of a car on its roof or side start above the chassis and pass
@@ -73,13 +73,13 @@ pub(crate) struct CarContact {
     /// Touching means a point of the box within
     /// [`cfg::BODY_TOUCH_M`] of the thing, not merely one of avian's
     /// speculative contacts.
-    pub(crate) near_ground: bool,
+    pub near_ground: bool,
     /// The car lies on the ground rather than flying or driving: its box on
     /// something solid, or tipped past its wheels with a corner within a
     /// spring's length of the ground. A car lying there is not in the air,
     /// so the air keys do not count and neither does the levelling: it is
     /// the uprighting assist's to right, on every axis.
-    pub(crate) lying: bool,
+    pub lying: bool,
 }
 
 impl Default for CarContact {
@@ -145,7 +145,7 @@ impl CarContact {
 /// `config::rover` constants - is what every car rides on; the drive bench
 /// inserts `CarBumpStop::OFF` to measure a car without it.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
-pub(crate) struct CarBumpStop {
+pub struct CarBumpStop {
     /// Compression, as a fraction of the rest length, where the stop begins.
     pub(crate) start: f32,
     /// Rate (1/s^2): per kilogram of the corner, the stop pushes with this
@@ -397,7 +397,7 @@ pub(super) fn apply_car_suspension(
 /// What a key does on the car with a wheel on the ground: through the
 /// wheels, so scaled by the traction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum OnTheGround {
+pub enum OnTheGround {
     Throttle,
     Reverse,
     SteerLeft,
@@ -407,7 +407,7 @@ pub(crate) enum OnTheGround {
 
 /// What a key does in the air (#1524), about the chassis' own axes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum InTheAir {
+pub enum InTheAir {
     NoseDown,
     NoseUp,
     YawLeft,
@@ -421,8 +421,8 @@ pub(crate) enum InTheAir {
 /// A key the car reads, and what it does on the ground and in the air -
 /// either of which may be nothing.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct CarKey {
-    pub(crate) key: KeyCode,
+pub struct CarKey {
+    pub key: KeyCode,
     pub(crate) on_the_ground: Option<OnTheGround>,
     pub(crate) in_the_air: Option<InTheAir>,
 }
@@ -446,7 +446,7 @@ impl CarKey {
 /// sheet's skiff rows are checked against it. The arrows double W/S/A/D, in
 /// the air as on the ground; Q/E act only in the air and Space only on the
 /// ground.
-pub(crate) const CAR_KEYS: [CarKey; 11] = {
+pub const CAR_KEYS: [CarKey; 11] = {
     use InTheAir::*;
     use OnTheGround::*;
     [

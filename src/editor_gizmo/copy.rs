@@ -28,7 +28,7 @@ use crate::world_builder::instances::InstanceBuilds;
 /// The stand-in the gizmo moves for a picked copy (#1644): at the copy's
 /// pose, carrying its set's [`PlacementMarker`].
 #[derive(Component, Clone, Debug)]
-pub(crate) struct InstanceCopyProxy {
+pub struct InstanceCopyProxy {
     pub(crate) placement: usize,
     pub(crate) copy: usize,
     /// Where the record stands the copy, when the proxy was last put there.
@@ -361,7 +361,7 @@ mod tests {
                 }],
                 line: None,
             }],
-            ..crate::seeded_defaults::build_room_for_did("")
+            ..crate::worlds::build_room_for_did("")
         }
     }
 

@@ -26,7 +26,7 @@
 //! - **Revert to saved** drops all in-flight edits by copying
 //!   [`StoredRoomRecord`] back into the live `RoomRecord`.
 //! - **Reset to default** replaces `RoomRecord` with the canonical
-//!   `crate::seeded_defaults::build_room_for_did` seed - useful after a botched edit or
+//!   `crate::worlds::build_room_for_did` seed - useful after a botched edit or
 //!   when starting from scratch.
 //!
 //! The editor is intentionally forgiving: any field it doesn't yet expose
@@ -54,8 +54,8 @@
 pub(crate) mod assets;
 pub mod audio;
 pub(crate) mod audio_slots;
-pub(crate) mod caps;
-pub(crate) mod construct;
+pub mod caps;
+pub mod construct;
 mod contact_effects;
 mod environment;
 pub(crate) mod generators;
@@ -67,13 +67,13 @@ mod material;
 mod paths;
 mod placements;
 /// For a thing set down by hand (#2083) and the agent's `place` (#1422).
-pub(crate) use placements::new_absolute_placement;
+pub use placements::new_absolute_placement;
 mod publish;
 pub(crate) use publish::stale_result;
 mod raw;
 mod seed_source;
 mod shape;
-pub(crate) mod stash;
+pub mod stash;
 mod terrain;
 pub(crate) mod this_thing;
 pub(crate) mod widgets;
@@ -96,7 +96,7 @@ use crate::ui::editable::{
 use crate::ui::room::generators::GeneratorTreeSource;
 
 use publish::spawn_reset_task;
-pub(crate) use publish::spawn_room_publish_task;
+pub use publish::spawn_room_publish_task;
 pub use publish::{PublishRoomTask, ResetRoomTask, poll_publish_tasks};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -193,7 +193,7 @@ pub struct RoomEditorState {
     /// state, the one-shot focus request, the rename modal and the parked
     /// destructive confirms (#1161). Six loose fields here until the avatar
     /// editor's two trees were given the same struct to own.
-    pub(crate) tree: generators::TreePanelState,
+    pub tree: generators::TreePanelState,
     pub selected_placement: Option<usize>,
     /// Additional selected placement rows (#1244 f415) - `selected_placement`
     /// stays the ANCHOR (the gizmo target, the detail panel's subject) and
@@ -277,7 +277,7 @@ pub struct RoomEditorState {
     publish_guard: crate::ui::confirm::ConfirmState<()>,
     /// Cached seeded-default record, keyed by the DID it was built for (#637)
     /// and, where a Berlin square seeded it (#1647), the tick its seeding
-    /// landed at. `crate::seeded_defaults::build_room_for_did` runs the whole procedural
+    /// landed at. `crate::worlds::build_room_for_did` runs the whole procedural
     /// pipeline (9 derivers, catalogue builds, a mini-settlement, an
     /// ambient-audio recipe), so build it once per room instead of every
     /// frame the editor is open; invalidated when the keyed DID changes
@@ -876,7 +876,7 @@ pub fn mirror_editor_open(
 /// `PreUpdate`, unconditionally, like the mirrors beside it; with no
 /// editor state and no gizmo (before login, the headless render tool)
 /// nothing is held.
-pub(crate) fn mirror_spin_hold(
+pub fn mirror_spin_hold(
     room: Option<Res<RoomEditorState>>,
     avatar: Option<Res<crate::ui::avatar::AvatarEditorState>>,
     access: Option<crate::ui::toolbar::RoomEditAccess>,
@@ -1330,7 +1330,7 @@ pub fn room_admin_ui(
                             .is_some()
                         {
                             let default_record = seeded_default.map_or_else(
-                                || crate::seeded_defaults::build_room_for_did(&room_did.0),
+                                || crate::worlds::build_room_for_did(&room_did.0),
                                 |default| default.record.clone(),
                             );
                             *record_mut = default_record.clone();
@@ -1589,11 +1589,7 @@ pub fn room_admin_ui(
                         // where its square is locked (#1589).
                         let ground = seed_source.reroll_source(seed, record_mut);
                         let mut rolled =
-                            crate::seeded_defaults::room::build::build_room_with_source(
-                                seed,
-                                &room_did.0,
-                                ground.berlin,
-                            );
+                            crate::worlds::build_room_with_source(seed, &room_did.0, ground.berlin);
                         if let Some(kept) = ground.kept {
                             rolled.geo_source = kept;
                         }
@@ -1668,7 +1664,7 @@ pub fn room_admin_ui(
                         let key = (did.clone(), seeded_default.map(|_| default_tick));
                         if default_cache.as_ref().is_none_or(|(k, _, _)| *k != key) {
                             let default_record = seeded_default.map_or_else(
-                                || crate::seeded_defaults::build_room_for_did(did),
+                                || crate::worlds::build_room_for_did(did),
                                 |default| default.record.clone(),
                             );
                             let default_value = serde_json::to_value(&default_record).ok();
@@ -2087,11 +2083,7 @@ pub fn room_admin_ui(
                                     // it is done with the whole record in
                                     // hand.
                                     if new_sound {
-                                        crate::seeded_defaults::room::heard::renew(
-                                            record_mut,
-                                            seed,
-                                            &room_did.0,
-                                        );
+                                        crate::worlds::renew_sounds(record_mut, seed, &room_did.0);
                                         widget_change = true;
                                         undo_labels
                                             .slot(crate::ui::shortcuts::EditorKind::World)
@@ -2290,7 +2282,7 @@ pub fn room_admin_ui(
 /// different world. Run where a gesture ends - the editor's debounce
 /// flush, a gizmo drag's commit - never every frame (#1599). It lands in
 /// the same change tick as the edit, so it is that edit's one undo step.
-pub(crate) fn settle_edit(record: &mut RoomRecord) {
+pub fn settle_edit(record: &mut RoomRecord) {
     record.sanitize();
     if let Some(held) = record.as_peers_hold() {
         *record = held;
@@ -2316,7 +2308,7 @@ mod settle_edit_tests {
             bare.generators.clear();
             (format!("{bare:?}"), room.generators.clone())
         };
-        let mut room = crate::seeded_defaults::build_room(7, "did:plc:settle");
+        let mut room = crate::worlds::build_room(7, "did:plc:settle");
         room.environment.fog_visibility = Fp(123.456_78);
         room.environment.sun_illuminance = Fp(81_234.57);
         if let Some(Placement::Absolute { transform, .. }) = room

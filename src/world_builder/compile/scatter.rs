@@ -39,10 +39,10 @@ use bevy_symbios_ground::SplatRule;
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::{RngCore, SeedableRng};
 
+use crate::grounds::keep_off;
 use crate::pds::{
     Fp2, ScatterBounds, ScatterNaturalness, SovereignSplatRule, SovereignTerrainConfig,
 };
-use crate::seeded_defaults::room::keep_off;
 
 /// Seed offset for the per-scatter cluster-seed stream. Distinct from
 /// [`JITTER_SEED_SALT`] so a scatter's clump layout and its per-instance
@@ -327,7 +327,7 @@ pub(crate) fn instance_pose(
 ///
 /// Native-only, like the render tool that is its sole consumer.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) struct ScatterPreview {
+pub struct ScatterPreview {
     bounds: ScatterBounds,
     naturalness: ScatterNaturalness,
     random_yaw: bool,
@@ -338,7 +338,7 @@ pub(crate) struct ScatterPreview {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl ScatterPreview {
-    pub(crate) fn new(
+    pub fn new(
         bounds: &ScatterBounds,
         count: u32,
         local_seed: u64,
@@ -359,7 +359,7 @@ impl ScatterPreview {
     /// scatter's anchor frame and set in the world through it, as the
     /// compile parents a copy to its anchor - so a turned rect's copies turn
     /// with it here too (#1512).
-    pub(crate) fn next_pose(&mut self) -> Transform {
+    pub fn next_pose(&mut self) -> Transform {
         let (x, z) = apply_clumping(
             sample_bounds(&self.bounds, &mut self.rng, self.naturalness.edge_falloff.0),
             &self.clusters,
@@ -727,11 +727,11 @@ mod tests {
     //!   claims, which is checked statistically over a few thousand
     //!   samples rather than by pinning exact coordinates.
     use super::*;
+    use crate::grounds::craft_room::craft_room;
+    use crate::grounds::hamlet::house_reach;
+    use crate::grounds::keep_off::{ARRIVAL_STEPS, LANDING_KEEP};
     use crate::seeded::names::{FEATURE, HAMLET, LANDMARK, MAST, PAD};
-    use crate::seeded_defaults::room::craft_room::craft_room;
-    use crate::seeded_defaults::room::craft_room::tests::settlement_names;
-    use crate::seeded_defaults::room::hamlet::house_reach;
-    use crate::seeded_defaults::room::keep_off::{ARRIVAL_STEPS, LANDING_KEEP};
+    use overlands_worlds::for_tests::settlement_names;
 
     use crate::pds::{Fp, Fp2};
 
@@ -770,11 +770,7 @@ mod tests {
     fn no_scatter_grows_through_a_seeded_building_or_on_the_landing() {
         let (mut kept, mut viewpoints) = (0, 0);
         for seed in 0u64..6 {
-            let record = crate::seeded_defaults::room::build::build_room_with_source(
-                seed,
-                "did:plc:keepoff",
-                None,
-            );
+            let record = crate::worlds::build_room_with_source(seed, "did:plc:keepoff", None);
             let terrain = crate::terrain::FinishedHeightMap(
                 crate::terrain::rebuild_heightmap_for_record(&record),
                 None,
@@ -862,7 +858,7 @@ mod tests {
                 yaw_deg: crate::pds::Fp(0.0),
                 ..Default::default()
             }),
-            ..crate::seeded_defaults::build_room_for_did("")
+            ..crate::worlds::build_room_for_did("")
         };
         // The seeded terrain's own paths aside (#1779).
         for generator in record.generators.values_mut() {
@@ -907,7 +903,7 @@ mod tests {
                     size: Default::default(),
                 }],
                 default_landing: None,
-                ..crate::seeded_defaults::build_room_for_did("")
+                ..crate::worlds::build_room_for_did("")
             };
             // The seeded terrain's own paths aside (#1779).
             for generator in record.generators.values_mut() {
@@ -952,7 +948,7 @@ mod tests {
                 placed("settlement_secondary_0", 0.0, 3.0),
             ],
             default_landing: None,
-            ..crate::seeded_defaults::build_room_for_did("")
+            ..crate::worlds::build_room_for_did("")
         };
         // The seeded terrain's own paths aside (#1779).
         for generator in record.generators.values_mut() {
@@ -986,7 +982,7 @@ mod tests {
         // theme's own dock and landing pad (8 m each).
         let mut kinds = std::collections::BTreeSet::new();
         for seed in [90u64, 146, 182, 249, 9] {
-            let record = crate::seeded_defaults::build_room(seed, &format!("did:render:{seed}"));
+            let record = crate::worlds::build_room(seed, &format!("did:render:{seed}"));
             let terrain = crate::terrain::FinishedHeightMap(
                 crate::terrain::rebuild_heightmap_for_record(&record),
                 None,
@@ -1065,7 +1061,7 @@ mod tests {
     /// grid keeps nothing.
     #[test]
     fn a_seeded_orchard_keeps_its_ground() {
-        let orchard = crate::seeded_defaults::room::fields::Orchard {
+        let orchard = overlands_worlds::room::fields::Orchard {
             middle: [30.0, -40.0],
             along: [0.6, -0.8],
             slug: "lsys_apple",
@@ -1074,7 +1070,7 @@ mod tests {
             let mut record = crate::pds::RoomRecord {
                 placements: vec![placement],
                 default_landing: None,
-                ..crate::seeded_defaults::build_room_for_did("")
+                ..crate::worlds::build_room_for_did("")
             };
             for generator in record.generators.values_mut() {
                 if let crate::pds::GeneratorKind::Terrain(terrain) = &mut generator.kind {
@@ -1173,7 +1169,7 @@ mod tests {
             let mut record = crate::pds::RoomRecord {
                 placements: vec![placement],
                 default_landing: None,
-                ..crate::seeded_defaults::build_room_for_did("")
+                ..crate::worlds::build_room_for_did("")
             };
             for generator in record.generators.values_mut() {
                 if let crate::pds::GeneratorKind::Terrain(terrain) = &mut generator.kind {
@@ -1228,7 +1224,7 @@ mod tests {
                     avoid_water,
                     ..Default::default()
                 }),
-                ..crate::seeded_defaults::build_room_for_did("")
+                ..crate::worlds::build_room_for_did("")
             };
             let keep_off =
                 structure_exclusions(&record, None, &crate::water::bodies::RoomWater::default());
@@ -1267,7 +1263,7 @@ mod tests {
                     avoid_water: true,
                     ..Default::default()
                 }),
-                ..crate::seeded_defaults::build_room_for_did("")
+                ..crate::worlds::build_room_for_did("")
             };
             let entry = crate::catalogue::by_slug(slug).expect("the slug resolves");
             record.generators.insert(LANDMARK.into(), entry.build(""));
@@ -1289,7 +1285,7 @@ mod tests {
         use crate::pds::{Fp, Fp2, GeneratorKind, RoomRecord, SovereignPathsConfig};
         // A seeded world's terrain, without its structures, its landing or
         // its own paths.
-        let mut record = crate::seeded_defaults::build_room_for_did("");
+        let mut record = crate::worlds::build_room_for_did("");
         record.placements.clear();
         record.default_landing = None;
         let set_paths = |record: &mut RoomRecord, paths: &SovereignPathsConfig| {
@@ -2113,7 +2109,7 @@ mod tests {
                 dropped("bench", -200.0, -10.0),
             ],
             default_landing: None,
-            ..crate::seeded_defaults::build_room_for_did("")
+            ..crate::worlds::build_room_for_did("")
         };
         record.generators.insert("helipad".into(), built("helipad"));
         record
@@ -2158,7 +2154,7 @@ mod tests {
     #[test]
     fn a_hand_placed_helipad_and_mast_keep_trees_out_of_their_room() {
         let seed = 90u64;
-        let mut record = crate::seeded_defaults::build_room(seed, &format!("did:render:{seed}"));
+        let mut record = crate::worlds::build_room(seed, &format!("did:render:{seed}"));
         let terrain = crate::terrain::FinishedHeightMap(
             crate::terrain::rebuild_heightmap_for_record(&record),
             None,
@@ -2217,7 +2213,7 @@ mod tests {
         let mut rooms = std::collections::BTreeMap::<&'static str, usize>::new();
         let mut cleared = 0;
         for seed in [37u64, 40, 104, 123, 202, 10, 20, 67, 144, 197] {
-            let (record, plan) = crate::seeded_defaults::room::build::build_room_planned(
+            let (record, plan) = overlands_worlds::room::build::build_room_planned(
                 seed,
                 &format!("did:render:{seed}"),
                 crate::seeded::RegionSource::for_seed(seed).berlin_square(),

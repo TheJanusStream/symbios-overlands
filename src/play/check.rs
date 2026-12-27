@@ -1920,8 +1920,8 @@ pub fn renumber_gates(record: &mut RoomRecord, course: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::for_tests::{absolute, record, scatter, token};
     use crate::pds::{Fp3, Fp4, TransformData};
-    use crate::play::roster::tests::{absolute, record, scatter, token};
 
     fn zone(course: &str, role: ZoneRole, order: u32) -> Generator {
         Generator::from_kind(GeneratorKind::Zone(ZoneParams {

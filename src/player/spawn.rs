@@ -202,7 +202,7 @@ mod tests {
 
     /// A room with no water and a landing at `(5, -3)` facing `yaw_deg`.
     fn landing_room(yaw_deg: f32) -> crate::pds::RoomRecord {
-        let mut record = crate::seeded_defaults::build_room_for_did("");
+        let mut record = crate::worlds::build_room_for_did("");
         record
             .generators
             .retain(|_, g| !matches!(g.kind, crate::pds::GeneratorKind::Water { .. }));

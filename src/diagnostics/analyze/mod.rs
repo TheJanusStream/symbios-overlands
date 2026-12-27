@@ -14,7 +14,7 @@
 //! time-window filters (B-5).
 //!
 //! The report builders are pure over `&[SessionEvent]`, so they unit-test
-//! without any file IO or a Bevy `App`; the native `render_tool` supplies the
+//! without any file IO or a Bevy `App`; the native `overlands_render` supplies the
 //! file read. The report format follows the `urban/diagnostics.rs` road-dump
 //! idiom (`=== header ===` + labelled sections).
 

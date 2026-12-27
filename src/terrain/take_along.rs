@@ -26,7 +26,7 @@ const STANDS: f32 = 1.5;
 
 /// Things owed the ride of an edit whose ground has not landed yet.
 #[derive(Resource, Default)]
-pub(crate) struct TakeAlong(Option<Owed>);
+pub struct TakeAlong(Option<Owed>);
 
 struct Owed {
     before: HeightMap,
@@ -38,7 +38,7 @@ impl TakeAlong {
     /// Say that what stands on `ground` rides to the one `after` builds,
     /// which was `before` until this edit. Edits that follow one another
     /// before any of them lands ride once, from where they set out.
-    pub(crate) fn owe(&mut self, ground: &HeightMap, before: &RoomRecord, after: &RoomRecord) {
+    pub fn owe(&mut self, ground: &HeightMap, before: &RoomRecord, after: &RoomRecord) {
         let to = terrain_source_key(after);
         match &mut self.0 {
             Some(owed) if owed.to == terrain_source_key(before) => owed.to = to,
@@ -195,7 +195,7 @@ mod tests {
 
     #[test]
     fn what_stands_there_at_its_own_height_rides_and_nothing_else_does() {
-        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:along");
+        let mut record = crate::worlds::build_room_for_did("did:plc:along");
         record.placements.clear();
         record
             .generators
@@ -218,7 +218,7 @@ mod tests {
     #[test]
     fn the_ride_waits_for_its_ground_and_is_part_of_the_edit() {
         use crate::pds::{LandShapeKind, ShapedPiece};
-        let mut plain = crate::seeded_defaults::build_room_for_did("did:plc:along");
+        let mut plain = crate::worlds::build_room_for_did("did:plc:along");
         plain
             .generators
             .insert("block".into(), Generator::default_cuboid());

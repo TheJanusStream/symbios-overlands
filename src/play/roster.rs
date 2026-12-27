@@ -158,75 +158,9 @@ impl PlayRoster {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
-    use crate::pds::{CollectibleParams, Fp, Fp3, Fp4, TransformData, ZoneParams};
-    use std::collections::HashMap;
-
-    pub(crate) fn zone(course: &str) -> Generator {
-        Generator::from_kind(GeneratorKind::Zone(ZoneParams {
-            course: course.to_string(),
-            ..Default::default()
-        }))
-    }
-
-    pub(crate) fn token(hunt: &str) -> Generator {
-        Generator::from_kind(GeneratorKind::Collectible(CollectibleParams {
-            hunt: hunt.to_string(),
-            ..Default::default()
-        }))
-    }
-
-    pub(crate) fn absolute(generator_ref: &str) -> Placement {
-        Placement::Absolute {
-            generator_ref: generator_ref.to_string(),
-            transform: TransformData {
-                translation: Fp3([0.0, 0.0, 0.0]),
-                rotation: Fp4([0.0, 0.0, 0.0, 1.0]),
-                scale: Fp3([1.0, 1.0, 1.0]),
-            },
-            snap_to_terrain: false,
-            avoid_water: false,
-            avoid_water_clearance: Fp(0.0),
-            seed: None,
-            params: Default::default(),
-            size: Default::default(),
-        }
-    }
-
-    pub(crate) fn record(
-        generators: Vec<(&str, Generator)>,
-        placements: Vec<Placement>,
-    ) -> RoomRecord {
-        RoomRecord {
-            lex_type: "network.symbios.room".to_string(),
-            environment: Default::default(),
-            generators: generators
-                .into_iter()
-                .map(|(name, g)| (name.to_string(), g))
-                .collect::<HashMap<_, _>>(),
-            placements,
-            traits: HashMap::new(),
-            contact_effects: Default::default(),
-            default_landing: None,
-            geo_source: None,
-            identity: None,
-            opaque_refs: Default::default(),
-            saved: Default::default(),
-        }
-    }
-
-    /// A scatter of `generator_ref`, which multiplies whatever it places.
-    pub(crate) fn scatter(generator_ref: &str) -> Placement {
-        serde_json::from_value(serde_json::json!({
-            "$type": "network.symbios.place.scatter",
-            "generator_ref": generator_ref,
-            "bounds": {"type": "circle", "center": [0, 0], "radius": 100000},
-            "count": 5,
-            "local_seed": "1",
-        }))
-        .expect("a scatter placement")
-    }
+    use crate::for_tests::{absolute, area, record, scatter, token, zone};
 
     #[test]
     fn only_absolute_placements_run_their_pieces() {
@@ -328,14 +262,6 @@ pub(crate) mod tests {
         assert_eq!(roster.collectible_count(), MAX_COLLECTIBLES_PER_WORLD);
         assert!(roster.is_active(MAX_COLLECTIBLES_PER_WORLD - 1, &[]));
         assert!(!roster.is_active(MAX_COLLECTIBLES_PER_WORLD, &[]));
-    }
-
-    /// An area of the role `area`, with no course of its own.
-    pub(crate) fn area() -> Generator {
-        Generator::from_kind(GeneratorKind::Zone(ZoneParams {
-            role: crate::pds::ZoneRole::Area,
-            ..Default::default()
-        }))
     }
 
     /// #2020: areas run, placed one by one, the first 64 met; they take no

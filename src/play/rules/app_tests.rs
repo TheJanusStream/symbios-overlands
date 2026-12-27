@@ -39,7 +39,7 @@ const BODY_Y: f32 = 1.0;
 
 /// A record whose games are `games`, and nothing else.
 fn record(games: &[(&str, Vec<Rule>)]) -> LiveRoomRecord {
-    LiveRoomRecord(crate::play::roster::tests::record(
+    LiveRoomRecord(crate::for_tests::record(
         games
             .iter()
             .map(|(name, rules)| {

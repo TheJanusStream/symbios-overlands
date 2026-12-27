@@ -102,10 +102,7 @@ fn is_the_seeds_wind(track: &SovereignAudioConfig) -> bool {
         return false;
     };
     let has = |id: &str| recipe.instruments.iter().any(|i| i.id == id);
-    crate::seeded_defaults::room::audio::BAND_NAMES
-        .into_iter()
-        .all(has)
-        || (has("ambient_bed") && has("gust_swell"))
+    crate::worlds::BAND_NAMES.into_iter().all(has) || (has("ambient_bed") && has("gust_swell"))
 }
 
 /// The weather's sound as it plays: each loop's level now, eased toward its
@@ -337,8 +334,7 @@ mod tests {
     fn a_seeds_wind_is_told_from_an_owners_sound() {
         for seed in [3, 8, 777] {
             let did = format!("did:seed:{seed}");
-            let mut record =
-                crate::seeded_defaults::room::build::build_room_with_source(seed, &did, None);
+            let mut record = crate::worlds::build_room_with_source(seed, &did, None);
             let track = &mut record.environment.ambient_audio;
             assert!(is_the_seeds_wind(track), "seed {seed}");
             let SovereignAudioConfig::Sequence { recipe } = track else {
@@ -427,9 +423,7 @@ mod tests {
                 std::time::Duration::from_secs_f32(0.1),
             ))
             .insert_resource(crate::audio_mute::AudioMuted(muted))
-            .insert_resource(LiveRoomRecord(crate::seeded_defaults::build_room_for_did(
-                "",
-            )))
+            .insert_resource(LiveRoomRecord(crate::worlds::build_room_for_did("")))
             .init_resource::<DrawnEnvironment>()
             .init_resource::<WeatherSound>()
             .add_systems(Update, sound_the_weather);

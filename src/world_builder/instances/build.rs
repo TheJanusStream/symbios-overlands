@@ -1181,7 +1181,7 @@ mod tests {
 
     /// A room holding the set `copies` of a cuboid, and nothing else.
     fn room_of(copies: Vec<InstanceCopy>, variants: Vec<InstanceVariant>) -> RoomRecord {
-        let mut record = crate::seeded_defaults::build_room_for_did("");
+        let mut record = crate::worlds::build_room_for_did("");
         record.generators.clear();
         record.placements.clear();
         record.traits.clear();
@@ -1283,7 +1283,7 @@ mod tests {
             *generator_ref = hamlet.into();
         }
         let build = built(&record, Transform::IDENTITY, Some(&ground));
-        let reach = crate::seeded_defaults::room::hamlet::house_reach(8.0, 6.0) * 1.5;
+        let reach = crate::grounds::hamlet::house_reach(8.0, 6.0) * 1.5;
         let stood = build.copies[0].pose.translation.y;
         assert!(
             (stood - (middle + 0.2 * reach - 0.35)).abs() < 1e-3,

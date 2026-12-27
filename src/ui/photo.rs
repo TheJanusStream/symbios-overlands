@@ -1331,7 +1331,7 @@ pub fn tidy_photo_shot(
 // ---------------------------------------------------------------------------
 
 /// The preview window's title.
-pub(crate) const PREVIEW_TITLE: &str = "Photo";
+pub const PREVIEW_TITLE: &str = "Photo";
 
 /// The preview's buttons.
 const SAVE: &str = "Save";
@@ -2035,7 +2035,7 @@ mod tests {
                 let text = std::fs::read_to_string(&path).expect("a source file reads");
                 (rel, text)
             })
-            .filter(|(rel, _)| !rel.starts_with("src/render_tool/"))
+            .filter(|(rel, _)| !rel.starts_with("crates/render/src/"))
             .collect();
         let test_only = test_only_files(&files);
         files

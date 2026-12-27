@@ -1,12 +1,13 @@
 //! Thin entry point for the headless render tool. All logic lives in
-//! [`symbios_overlands::render_tool`] (in the library, so it can reach the
-//! crate-internal spawn machinery). Native-only; the web deploy builds the
-//! same crate to wasm, where this is a stub.
+//! [`overlands_render`]. Native-only; the web deploy builds this package to
+//! wasm, where this is a stub.
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() {
     symbios_overlands::vehicles::install(&overlands_vehicles::BODIES);
-    symbios_overlands::render_tool::run();
+    overlands_records::catalogue::install(&overlands_catalogue::CATALOGUE);
+    overlands_records::worlds::install(&overlands_worlds::WORLDS);
+    overlands_render::run();
 }
 
 #[cfg(target_arch = "wasm32")]

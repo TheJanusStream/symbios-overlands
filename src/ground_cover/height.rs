@@ -97,7 +97,7 @@ fn vertex_normals(hm: &HeightMap) -> Vec<Vec3> {
 /// builds them - split from its (x + 1, z) corner to its (x, z + 1) one -
 /// rather than the bilinear blend the CPU's other height queries take.
 /// Past the edge, the edge's.
-pub(crate) fn mesh_height(hm: &HeightMap, xz: Vec2) -> f32 {
+pub fn mesh_height(hm: &HeightMap, xz: Vec2) -> f32 {
     let (w, h) = (hm.width(), hm.height());
     let half = Vec2::new((w - 1) as f32, (h - 1) as f32) * hm.scale() * 0.5;
     let g = ((xz + half) / hm.scale()).clamp(Vec2::ZERO, Vec2::new((w - 1) as f32, (h - 1) as f32));

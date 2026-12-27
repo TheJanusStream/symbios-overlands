@@ -1,0 +1,25 @@
+[package]
+name = "overlands-catalogue"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "The catalogue of Symbios Overlands: every piece a person can place and a seeded world is built of, one file each."
+
+[dependencies]
+bevy.workspace = true
+bevy_symbios_audio.workspace = true
+bevy_symbios_texture.workspace = true
+libm.workspace = true
+overlands-records.workspace = true
+rand_chacha.workspace = true
+serde_json.workspace = true
+symbios-avatar.workspace = true
+symbios-shape.workspace = true
+
+[dev-dependencies]
+avian3d.workspace = true
+inventory.workspace = true
+overlands-records = { workspace = true, features = ["test-kit"] }
+overlands-worlds.workspace = true
+symbios-overlands = { workspace = true, features = ["test-kit"] }
+symbios-texture.workspace = true

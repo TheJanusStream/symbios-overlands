@@ -8,8 +8,8 @@
 //! * [`wire`] - the XRPC fetch / publish / delete / reset wrappers and the
 //!   #697 split-wire plan that decides what a publish writes. Re-exported
 //!   here, so every existing `pds::room::…` path is unchanged.
-//! * `seeded_defaults::room::build` - the DID-seeded assembler
-//!   behind `seeded_defaults::build_room`, which is a determinism
+//! * `overlands_worlds::room::build` - the DID-seeded assembler
+//!   behind `overlands_worlds::build_room`, which is a determinism
 //!   contract between peers rather than part of this record's shape.
 
 use super::contact_effects::ContactEffects;

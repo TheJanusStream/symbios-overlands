@@ -11,7 +11,7 @@
 //! lookup-table picks - random skin/hair colours look wrong fast, and
 //! `wear` is equipment grime, not biology, so it leaves them untouched.
 //!
-//! Independent of `seeded_defaults::room::palette`: the avatar carries its
+//! Independent of `overlands_worlds::room::palette`: the avatar carries its
 //! own hue anchor so a user's avatar reads the same regardless of which
 //! room they're standing in. Material *finish* (gloss, emissive, grime)
 //! is the partner concern and lives in [`super::materials`].

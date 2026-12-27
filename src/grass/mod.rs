@@ -234,7 +234,7 @@ impl DensitiesOf {
 }
 
 /// A camera besides the world camera that draws the world for someone -
-/// the agent's look (`agent::daemon::look`) - which the field lays its
+/// the agent's look (`crates/agent`, `daemon::look`) - which the field lays its
 /// tiles for too (#1693): each tile holds what the nearest such camera
 /// needs, and is hidden only from them all.
 #[derive(Component, Clone, Copy, Debug, Default)]

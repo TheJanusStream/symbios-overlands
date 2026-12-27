@@ -476,7 +476,7 @@ fn soil_density(dry: [f32; 3], moist: [f32; 3]) -> f32 {
 /// what its ground cover gives - the seeded worlds set theirs (#1703).
 #[cfg(test)]
 pub(crate) fn auto_world() -> RoomRecord {
-    let mut record = crate::seeded_defaults::build_room_for_did("");
+    let mut record = crate::worlds::build_room_for_did("");
     for generator in record.generators.values_mut() {
         if let crate::pds::GeneratorKind::Terrain(terrain) = &mut generator.kind {
             terrain.grass = SovereignGrassConfig::default();

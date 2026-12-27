@@ -17,7 +17,7 @@ use crate::pds::{AvatarRecord, InventoryRecord};
 /// has nothing to copy or cannot be written back. Asked every frame the
 /// Avatar editor draws its footer, so it reads the record and never
 /// copies it.
-pub(crate) fn save_to_inventory_blocked_reason(
+pub fn save_to_inventory_blocked_reason(
     record: &AvatarRecord,
     inventory: Option<&InventoryRecord>,
 ) -> Option<String> {
@@ -36,7 +36,7 @@ pub(crate) fn save_to_inventory_blocked_reason(
 /// Copy `record` - the live avatar, unsaved edits included - into
 /// `inventory` under a name no item of any kind holds. Returns the name it
 /// landed under, or the sentence saying why it did not.
-pub(crate) fn save_avatar_to_inventory(
+pub fn save_avatar_to_inventory(
     record: &AvatarRecord,
     inventory: &mut InventoryRecord,
 ) -> Result<String, String> {
@@ -47,7 +47,7 @@ pub(crate) fn save_avatar_to_inventory(
 /// is given - the Catalogue's Copy to Inventory (#1840) names the copy for
 /// its entry, where the record's own default would call every person
 /// "Wanderer". The item is the same copy either way.
-pub(crate) fn save_avatar_to_inventory_as(
+pub fn save_avatar_to_inventory_as(
     record: &AvatarRecord,
     name: Option<&str>,
     inventory: &mut InventoryRecord,
@@ -134,7 +134,7 @@ pub(crate) fn wear_avatar_item(
 /// sentence as its `Err`, the toast's reason, for a caller with no screen
 /// to show it on (the agent client, #1843).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn wear_avatar_on_live(
+pub fn wear_avatar_on_live(
     item: &AvatarItem,
     name: &str,
     mut live: bevy::prelude::Mut<'_, crate::state::LiveAvatarRecord>,
@@ -176,7 +176,7 @@ pub(crate) fn wear_avatar_on_live(
 }
 
 /// Why the selected avatar item cannot be worn, or `None` when it can.
-pub(crate) fn wear_avatar_blocked_reason(
+pub fn wear_avatar_blocked_reason(
     live: Option<&AvatarRecord>,
     item: &AvatarItem,
 ) -> Option<&'static str> {

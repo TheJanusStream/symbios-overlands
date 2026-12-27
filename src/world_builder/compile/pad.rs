@@ -53,13 +53,13 @@
 
 use bevy::math::Vec3;
 
+use crate::foundation::MEMBER_SINK;
 use crate::seeded::names::SETTLEMENT_PROP;
-use crate::seeded_defaults::room::settlement::MEMBER_SINK;
 
 /// The ground a snapped anchor's walks read: the heights, the room's water,
 /// and - on Berlin's ground (#1589) - where its streets run.
 #[derive(Clone, Copy)]
-pub(crate) struct AnchorGround<'a> {
+pub struct AnchorGround<'a> {
     pub hm: &'a bevy_symbios_ground::HeightMap,
     /// The room's water, as the compile reads it (`drawn_water`): its sea
     /// and its lakes, each walk asking the level at its own point (#1727).
@@ -70,7 +70,7 @@ pub(crate) struct AnchorGround<'a> {
 
 impl<'a> AnchorGround<'a> {
     /// `heightmap`'s ground, under the room's `water`.
-    pub(crate) fn new(
+    pub fn new(
         heightmap: &'a crate::terrain::FinishedHeightMap,
         water: &'a crate::water::bodies::RoomWater,
     ) -> Self {
@@ -171,7 +171,7 @@ pub fn snap_footing(placement: &crate::pds::Placement) -> Option<Footing> {
 /// a seeded hamlet's house of `variant` stands on the highest ground within
 /// its reach, its lot and the steps before it, as a settlement's member
 /// stands on its own (#1797) - the ground the scatters keep off round it
-/// ([`crate::seeded_defaults::room::hamlet::house_reach`] of its [`crate::seeded_defaults::room::hamlet::hamlet_lot`]),
+/// ([`crate::grounds::hamlet::house_reach`] of its [`crate::grounds::hamlet::hamlet_lot`]),
 /// at its copy's size. None for every other set's copy, which stands on the
 /// ground under its middle.
 pub(crate) fn copy_footing(
@@ -180,17 +180,15 @@ pub(crate) fn copy_footing(
     copy: &crate::pds::InstanceCopy,
 ) -> Option<Footing> {
     (generator_ref == crate::seeded::names::HAMLET).then(|| {
-        let (frontage, depth) = crate::seeded_defaults::room::hamlet::hamlet_lot(variant);
-        Footing::building(
-            crate::seeded_defaults::room::hamlet::house_reach(frontage, depth) * copy.scale(),
-        )
+        let (frontage, depth) = crate::grounds::hamlet::hamlet_lot(variant);
+        Footing::building(crate::grounds::hamlet::house_reach(frontage, depth) * copy.scale())
     })
 }
 
 /// The reach of [`copy_footing`]'s ground (m), as a copy taken out of its set
 /// is told it ([`crate::pds::instances::detach_copy`]): a seeded hamlet's
 /// house, detached, is a member.
-pub(crate) fn detached_reach(
+pub fn detached_reach(
     generator_ref: &str,
     variant: &crate::pds::InstanceVariant,
     copy: &crate::pds::InstanceCopy,
@@ -401,8 +399,8 @@ pub(crate) fn place_stands(
     clearance: f32,
     tracks: &[crate::pds::SovereignTrack],
 ) -> PlaceStand {
-    use crate::catalogue::items::crafts::jetty::{HEAD, SEEDED_LENGTH};
     use crate::seeded::names::{JETTY, MAST, PAD, TYRES, WINDSOCK};
+    use overlands_records::entry::jetty::{HEAD, SEEDED_LENGTH};
     let record = Vec3::from_array(transform.translation.0);
     match generator_ref {
         JETTY if !snap => {
@@ -546,7 +544,7 @@ pub(super) fn relocate_snapped_anchor(
 /// "Where it stands" (#1399) - and the Berlin seeder's (#1647), which keeps
 /// Berlin's buildings clear of where a seeded gate stands, not of where its
 /// record put it.
-pub(crate) fn snapped_absolute_anchor(
+pub fn snapped_absolute_anchor(
     ground: &AnchorGround<'_>,
     generator_ref: &str,
     transform: &crate::pds::TransformData,
@@ -677,7 +675,7 @@ mod tests {
             ])),
         };
         let stands = |generator_ref: &str| {
-            let mut record = crate::seeded_defaults::build_room_for_did("");
+            let mut record = crate::worlds::build_room_for_did("");
             record.generators.clear();
             record.placements.clear();
             record.traits.clear();
@@ -704,7 +702,7 @@ mod tests {
                 _ => panic!("an absolute placement"),
             }
         };
-        let reach = crate::seeded_defaults::room::hamlet::house_reach(8.0, 6.0);
+        let reach = crate::grounds::hamlet::house_reach(8.0, 6.0);
         assert_eq!(stands(hamlet), (true, reach));
         assert_eq!(stands("post"), (false, 0.0));
     }

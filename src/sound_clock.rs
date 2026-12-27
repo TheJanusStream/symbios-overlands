@@ -178,8 +178,8 @@ fn splitmix64(mut z: u64) -> u64 {
 /// What a 16-bit WAV file holds, and where in its bytes: what our own bakes
 /// write.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Pcm16 {
-    pub(crate) rate: u32,
+pub struct Pcm16 {
+    pub rate: u32,
     pub(crate) channels: u16,
     /// The samples' bytes.
     data: Range<usize>,
@@ -188,7 +188,7 @@ pub(crate) struct Pcm16 {
 impl Pcm16 {
     /// Read a WAV file's header. `None` for anything that is not a whole
     /// 16-bit PCM WAV.
-    pub(crate) fn of(bytes: &[u8]) -> Option<Self> {
+    pub fn of(bytes: &[u8]) -> Option<Self> {
         let four = |at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
         let two = |at: usize| Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?));
         if bytes.get(..4)? != b"RIFF" || bytes.get(8..12)? != b"WAVE" {
@@ -232,7 +232,7 @@ impl Pcm16 {
     /// Its samples, its channels brought to one, in -1 to 1: for the tools
     /// that listen to a bake. `bytes` is the file this was read from.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn mono(&self, bytes: &[u8]) -> Vec<f32> {
+    pub fn mono(&self, bytes: &[u8]) -> Vec<f32> {
         let channels = usize::from(self.channels);
         bytes[self.data.clone()]
             .chunks_exact(channels * 2)
@@ -250,7 +250,7 @@ impl Pcm16 {
 
     /// How long it lasts, in seconds: the same number on every machine, as
     /// both players' clocks count passes since 1970 in it.
-    pub(crate) fn secs(&self) -> f64 {
+    pub fn secs(&self) -> f64 {
         self.frames() as f64 / f64::from(self.rate)
     }
 }
@@ -258,7 +258,7 @@ impl Pcm16 {
 /// Fade the first and the last [`REST_EDGE_SECS`] of a baked WAV in its
 /// bytes, for a sound that rests: a hum cut off, or a tail the bake ended, is
 /// a click every time. A clip that is not ours to read is left as it is.
-pub(crate) fn soften_ends(bytes: &mut [u8]) {
+pub fn soften_ends(bytes: &mut [u8]) {
     let Some(wav) = Pcm16::of(bytes) else {
         return;
     };

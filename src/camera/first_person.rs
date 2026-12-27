@@ -362,7 +362,7 @@ impl ZoomPush {
 
 /// Where a body's eyes are (#1745).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum EyeMount {
+pub enum EyeMount {
     /// On foot: here in the chassis' own frame - the rig's eye line where its
     /// pose carries it, or on the axis at the body's eye height. The look is
     /// the orbit's, level with the world.
@@ -459,7 +459,7 @@ impl EyeMount {
     /// at that fraction of the collider's height; a body lying along its
     /// capsule - a beast's, a bat's or a glider's - at `rig_eye` too, and
     /// otherwise at the capsule's nose (#1804).
-    pub(crate) fn of(locomotion: &LocomotionConfig, vehicle: bool, rig_eye: Option<Vec3>) -> Self {
+    pub fn of(locomotion: &LocomotionConfig, vehicle: bool, rig_eye: Option<Vec3>) -> Self {
         let height = locomotion_total_height(locomotion);
         let fraction_above_centre = (cfg::EYE_HEIGHT_FRACTION - 0.5) * height;
         if vehicle {
@@ -502,7 +502,7 @@ impl EyeMount {
     /// How far over the chassis' origin these eyes stand, for the agent's eye
     /// view, which is native only.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn over_centre(self) -> f32 {
+    pub fn over_centre(self) -> f32 {
         match self {
             Self::OnFoot { eye } => eye.y,
             Self::Vehicle { at } => at.y,
@@ -513,7 +513,7 @@ impl EyeMount {
     /// by the orbit's own convention (`pitch` down, as the orbit's camera
     /// looks down at its focus): on foot `yaw` is a heading, in a vehicle the
     /// turn from straight ahead.
-    pub(crate) fn pose(self, chassis: &Transform, yaw: f32, pitch: f32) -> Transform {
+    pub fn pose(self, chassis: &Transform, yaw: f32, pitch: f32) -> Transform {
         let head = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(-pitch);
         match self {
             Self::OnFoot { eye } => Transform {
@@ -612,7 +612,7 @@ impl EyeLine {
 /// (`EyeLine::of_body`). What the orbit lifts the focus of a body framed by
 /// its size to, and what the render tool's `--first-person` looks out of.
 /// None for a body with no head.
-pub(crate) fn rest_eye_line(avatar: &symbios_avatar::Avatar) -> Option<Vec3> {
+pub fn rest_eye_line(avatar: &symbios_avatar::Avatar) -> Option<Vec3> {
     EyeLine::of_body(Entity::PLACEHOLDER, avatar).map(|line| line.rest)
 }
 
@@ -1245,7 +1245,7 @@ pub(super) fn leave_first_person(
 /// (#1288) - reaches its descendants, the ones spawned this frame among them,
 /// before the world camera decides what it sees. Registered once, by
 /// whichever plugin asks first.
-pub(crate) fn register_render_layer_propagation(app: &mut App) {
+pub fn register_render_layer_propagation(app: &mut App) {
     if app.is_plugin_added::<HierarchyPropagatePlugin<RenderLayers>>() {
         return;
     }

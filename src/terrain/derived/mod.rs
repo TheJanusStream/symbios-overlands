@@ -22,7 +22,7 @@
 pub(crate) mod core;
 pub(crate) mod fit;
 pub(crate) mod plan;
-pub(crate) mod seed;
+pub mod seed;
 pub(crate) mod streets;
 
 use bevy::prelude::*;
@@ -104,7 +104,7 @@ pub(crate) fn seed_berlin(
         Some(default) if default.did == did => {
             wants(&default.record).then(|| default.record.clone())
         }
-        _ => Some(crate::seeded_defaults::build_room_for_did(did)),
+        _ => Some(crate::worlds::build_room_for_did(did)),
     };
     if !(live_wants || stored_wants || default_record.is_some()) {
         return;
@@ -228,7 +228,7 @@ mod tests {
     #[test]
     fn an_untouched_kiez_is_seeded_alike_in_live_stored_and_default() {
         let did = berlin_did();
-        let default = crate::seeded_defaults::build_room_for_did(&did);
+        let default = crate::worlds::build_room_for_did(&did);
         let mut app = app(
             &did,
             default.clone(),
@@ -348,7 +348,7 @@ mod tests {
     #[test]
     fn a_visitor_seeds_the_live_record_alone() {
         let did = berlin_did();
-        let default = crate::seeded_defaults::build_room_for_did(&did);
+        let default = crate::worlds::build_room_for_did(&did);
         let mut app = app(
             &did,
             default.clone(),
@@ -372,7 +372,7 @@ mod tests {
     #[test]
     fn a_frame_with_nothing_to_seed_stamps_no_change() {
         let did = berlin_did();
-        let default = crate::seeded_defaults::build_room_for_did(&did);
+        let default = crate::worlds::build_room_for_did(&did);
         let mut app = app(
             &did,
             default.clone(),
@@ -409,7 +409,7 @@ mod tests {
     #[test]
     fn a_default_on_another_terrain_waits_for_its_own_heightmap() {
         let did = berlin_did();
-        let default = crate::seeded_defaults::build_room_for_did(&did);
+        let default = crate::worlds::build_room_for_did(&did);
         let live = moved(default.clone());
         let key = crate::terrain::terrain_source_key(&live);
         let mut app = app(&did, live.clone(), live, heightmap_with(street_level()));

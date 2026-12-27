@@ -236,7 +236,7 @@ pub(crate) const AVATAR_KINDS: &[&str] = &[
     "Shape",
 ];
 
-pub(crate) fn make_default_for_kind(kind: &str) -> GeneratorKind {
+pub fn make_default_for_kind(kind: &str) -> GeneratorKind {
     if let Some(prim) = GeneratorKind::default_primitive_for_tag(kind) {
         return prim;
     }
@@ -294,7 +294,7 @@ pub(crate) fn new_item_prefix(kind_tag: &str) -> String {
 /// stands it: everything but a game's rules (#2021), which run as the
 /// visit begins, wherever they are. A surface that creates an item AT a
 /// point (the scene's "Create new…") offers only these.
-pub(crate) fn wants_a_placement(kind_tag: &str) -> bool {
+pub fn wants_a_placement(kind_tag: &str) -> bool {
     kind_tag != "Rules"
 }
 
