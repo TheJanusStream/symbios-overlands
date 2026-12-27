@@ -135,6 +135,24 @@ cp -r assets dist/
 cp assets/client-metadata.json dist/   # OAuth client metadata sits at the site root
 ```
 
+The deploy adds a packed copy of each program (#2126). GitHub Pages sends the
+plain one with gzip, some 23 MB; packed with brotli it is about 14, because much
+of the program is the same functions built again and again for other types, and
+gzip looks back only 32 KB for something it has seen. Few browsers unpack brotli
+for a page that asks, so the site carries an unpacker of its own,
+[`crates/unpacker`](../crates/unpacker/) (some 90 KB) with `unpack.js` beside it,
+and the program is unpacked and compiled while it arrives. `index.html` asks for
+the packed copy only where the deploy has written its `BUILD_SHA`, and takes the
+plain one when anything goes wrong with the other. To try it on a local site,
+write any hex digits into `BUILD_SHA` in `dist/index.html`, and:
+
+```bash
+cargo build -p unpacker --release --target wasm32-unknown-unknown
+cp target/wasm32-unknown-unknown/release/unpacker.wasm crates/unpacker/unpack.js dist/
+node scripts/pack_wasm.mjs dist/symbios-overlands_bg.wasm     # two minutes; writes the .br
+node scripts/pack_wasm.mjs --check dist/unpacker.wasm dist/symbios-overlands_bg.wasm
+```
+
 Serve `./dist` with any static web server (e.g. `python -m http.server -d dist`).
 
 Note that OAuth sign-in can't complete from a locally served bundle: the OAuth
@@ -169,12 +187,13 @@ Chrome over CDP, WebGL2 on SwiftShader, in real time. It fails on an HTTP
 status of 400 or more or a failed load under the site, a console error or an
 `ERROR` log line, a wasm panic, a wgpu or pipeline validation error, an
 `assets/` request without the build's `?v=` (#1955), or a login backdrop that
-is not drawn. Another host's failure - the login page's Bluesky feed - is
+is not drawn, or a page that had to take the plain program because the packed
+one failed it (#2126). Another host's failure - the login page's Bluesky feed - is
 counted in the summary, not failed. The backdrop is judged by pixels: distinct
 colours a row in the screen's margins around the login UI, after averaging
 4x4 blocks, against a threshold calibrated on separate loads of the healthy
 site and of the site with its shaders blocked; the script's header has the
-numbers. WebGPU rendering is not covered: the WebGPU bundle's two files are
+numbers. WebGPU rendering is not covered: the WebGPU bundle's files are
 only fetched and must answer 200. What the run wrote (`log.txt`,
 `summary.txt`, `chrome-stderr.txt` and the last screenshot) is the run's
 `smoke-<attempt>` artifact. CI passes `--device-scale 0.5 --shot-timeout 120

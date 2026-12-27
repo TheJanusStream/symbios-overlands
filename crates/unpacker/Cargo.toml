@@ -1,0 +1,17 @@
+[package]
+name = "unpacker"
+version = "0.1.0"
+edition = "2024"
+# Path-only member of the overlands workspace, never published to a registry,
+# as gen-worker is not (#1152).
+publish = false
+description = "Unpacks the web build's program, which is sent packed with brotli (#2126). A WASM module of its own, some 90 KB on the way, that index.html starts before the program; unpack.js beside this file is its other half."
+
+[lib]
+# No rlib: nothing is built with it. The page takes the .wasm as cargo leaves
+# it, without wasm-bindgen: numbers in, numbers out.
+crate-type = ["cdylib"]
+
+[dependencies]
+# Reads brotli, and has nothing in it that writes it.
+brotli-decompressor = "5"

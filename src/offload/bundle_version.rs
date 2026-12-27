@@ -15,7 +15,9 @@
 //! ([`crate::build_info::git_sha`], stamped by the same deploy). An unstamped
 //! build - every local one - keeps the bare names. The web asset reader
 //! versions the app's runtime assets (`assets/`, its shaders among them) by
-//! the same [`version_query`] (`web_assets::version`, #1955).
+//! the same [`version_query`] (`web_assets::version`, #1955). The packed copy
+//! of the app's wasm and what unpacks it (#2126) are the page's, and the page
+//! versions them; the worker's wasm is a tenth of the app's and has no such copy.
 //!
 //! A query rather than files named by their sha: GitHub Pages serves the
 //! current file whatever the query, so a page left running across a deploy
@@ -182,5 +184,44 @@ mod tests {
             );
         }
         assert_eq!(version_query("1a2b3c4"), "?v=1a2b3c4");
+    }
+
+    /// The page takes the packed program, and what unpacks it, under names the
+    /// deploy gives them; were one of them missing, the page would fall back on
+    /// the plain program and be right in all but the wait. And the card a phone
+    /// gets names a size the deploy holds the packed programs to.
+    #[test]
+    fn the_deploy_puts_what_the_page_unpacks_on_the_site() {
+        let page = include_str!("../../index.html");
+        let deploy = include_str!("../../.github/workflows/deploy.yml");
+        for asked in [
+            "import('./unpack.js' + VERSION)",
+            "fetch('./unpacker.wasm' + VERSION)",
+            "wasm.replace('.wasm', '.wasm.br')",
+        ] {
+            assert!(page.contains(asked), "index.html no longer has {asked}");
+        }
+        for made in [
+            "cp crates/unpacker/unpack.js ./dist/",
+            "release/unpacker.wasm ./dist/",
+            "node scripts/pack_wasm.mjs ./dist/${{ matrix.out_name }}_bg.wasm",
+            "node scripts/pack_wasm.mjs --check ./dist/unpacker.wasm",
+        ] {
+            assert!(deploy.contains(made), "deploy.yml no longer has {made}");
+        }
+        let budgets: Vec<f64> = deploy
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("check ./dist/symbios-overlands"))
+            .filter_map(|line| line.split(' ').nth(2)?.parse().ok())
+            .collect();
+        assert_eq!(budgets.len(), 2, "a budget for each packed program");
+        for budget in budgets {
+            let about = format!("about {:.0} MB", budget / 1e6);
+            assert_eq!(
+                page.matches(&about).count(),
+                2,
+                "the phone card says {about}, in its first words and in a link's"
+            );
+        }
     }
 }

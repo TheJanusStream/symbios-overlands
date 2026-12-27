@@ -1308,6 +1308,10 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   platform-routed `offload()` dispatcher (native `AsyncComputeTaskPool` / wasm
   Web Worker), the serialisable `GenJob` definitions, and the slim no-Bevy
   worker crate that runs them off the main thread on the web.
+- [`crates/unpacker/`](../crates/unpacker/) - unpacks the program itself, which
+  the web build sends packed with brotli (#2126): a few functions in a wasm module
+  of their own, which `index.html` starts first, and `unpack.js`, which feeds it
+  from the download ([building.md](building.md), "WebAssembly").
 - [`src/web_assets/`](../src/web_assets/) - the web build's default asset
   source (#1958). It fetches only the files under `assets/`, from the list
   `build.rs` writes for wasm32, so neither the asset server's `.meta` checks

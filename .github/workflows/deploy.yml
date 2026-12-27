@@ -139,7 +139,7 @@ jobs:
           }
           trap report EXIT
           if [ "${{ matrix.renderer }}" = webgl2 ]; then
-            cargo build -p gen-worker --release --target wasm32-unknown-unknown
+            cargo build -p gen-worker -p unpacker --release --target wasm32-unknown-unknown
           fi
           cargo build -p overlands-programs --bin symbios-overlands --profile deploy \
             --target wasm32-unknown-unknown ${{ matrix.features }}
@@ -159,7 +159,15 @@ jobs:
               --out-name gen-worker \
               --no-typescript \
               target/wasm32-unknown-unknown/release/gen-worker.wasm
+            # What unpacks the packed program below, as cargo leaves it.
+            cp target/wasm32-unknown-unknown/release/unpacker.wasm ./dist/
           fi
+
+      # The program once more, packed with brotli, which the page prefers
+      # (#2126): Pages sends the plain one with gzip, in 23 MB where this is
+      # 14. Two to four minutes on one CPU, so each leg packs its own.
+      - name: Pack the program
+        run: node scripts/pack_wasm.mjs ./dist/${{ matrix.out_name }}_bg.wasm
 
       - name: Upload the bundle
         uses: actions/upload-artifact@v4
@@ -181,7 +189,8 @@ jobs:
         uses: actions/checkout@v4
 
       # Both legs' halves into one site. A half is its JS glue and wasm under
-      # its own out-name and nothing else: no crate in the build carries a
+      # its own out-name, the wasm plain and packed, and on the WebGL2 leg the
+      # gen-worker and the unpacker, and nothing else: no crate in the build carries a
       # wasm-bindgen snippet (checked 2026-10-16). Should one arrive, its
       # `snippets/` directory is named by crate name and version, not by
       # content, so a snippet that differs by renderer would collide here
@@ -249,6 +258,7 @@ jobs:
             echo "::error::dist/snippets exists: the glue imports it by a URL without the build's ?v= (#1918)"
             exit 1
           fi
+          cp crates/unpacker/unpack.js ./dist/
           cp -r assets ./dist/
           cp assets/client-metadata.json ./dist/
 
@@ -265,12 +275,23 @@ jobs:
           ./dist/symbios-overlands_bg.wasm
           ./dist/symbios-overlands-webgpu_bg.wasm
 
+      # The page takes the plain program when the packed one fails it, so a
+      # broken one would show in nothing but the wait (#2126). Unpacked here
+      # with the very files the page unpacks it with.
+      - name: Check the packed programs
+        run: >-
+          node scripts/pack_wasm.mjs --check ./dist/unpacker.wasm
+          ./dist/symbios-overlands_bg.wasm
+          ./dist/symbios-overlands-webgpu_bg.wasm
+
       - name: Report wasm bundle sizes
         # Raw and compressed bytes per .wasm artifact (#1149). Raw is what
-        # the browser holds and compiles; gzip approximates what it
-        # downloads. Both are printed because a change can move them in
-        # opposite directions - see the note above the Assemble step, where
-        # exactly that happened.
+        # the browser holds and compiles; the packed copy is what it
+        # downloads (#2126), and where there is none, gzip approximates that.
+        # All are printed because a change can move them in opposite
+        # directions - see the note above the Assemble step, where exactly
+        # that happened. The budgets are for the raw size and for what is
+        # downloaded.
         #
         # The budgets are soft ceilings a few percent above the sizes
         # measured when each was last set (see its line), not targets: they
@@ -283,10 +304,17 @@ jobs:
           set -euo pipefail
           fail=0
           check() {
-            local file="$1" raw_budget="$2" gz_budget="$3"
-            local raw gz
+            local file="$1" raw_budget="$2" sent_budget="$3"
+            local raw gz sent way
             raw=$(stat -c %s "$file")
             gz=$(gzip -9c "$file" | wc -c)
+            if [ -e "$file.br" ]; then
+              way=packed
+              sent=$(stat -c %s "$file.br")
+            else
+              way=gzip
+              sent=$gz
+            fi
             # Bash integer arithmetic rather than `bc`: this step is the
             # deploy's own gate, so it must not be able to fail on a tool the
             # runner image might not carry. Hundredths of a MB by hand.
@@ -294,12 +322,16 @@ jobs:
               "$(basename "$file")" \
               "$raw" "$((raw / 1048576))" "$(((raw % 1048576) * 100 / 1048576))" \
               "$gz" "$((gz / 1048576))" "$(((gz % 1048576) * 100 / 1048576))"
+            if [ "$way" = packed ]; then
+              printf '%-34s packed %27d B (%d.%02d MB)\n' '' \
+                "$sent" "$((sent / 1048576))" "$(((sent % 1048576) * 100 / 1048576))"
+            fi
             if [ "$raw" -gt "$raw_budget" ]; then
               echo "::error::$(basename "$file") raw $raw B exceeds the $raw_budget B budget"
               fail=1
             fi
-            if [ "$gz" -gt "$gz_budget" ]; then
-              echo "::error::$(basename "$file") gzip $gz B exceeds the $gz_budget B budget"
+            if [ "$sent" -gt "$sent_budget" ]; then
+              echo "::error::$(basename "$file") $way $sent B exceeds the $sent_budget B budget"
               fail=1
             fi
           }
@@ -341,7 +373,12 @@ jobs:
           # drawn fires (#2096), shaping the ground by hand (#2094) and the
           # seeded worlds' own sounds (#2097) in: 99.4 % and 99.7 % of the
           # budgets. Both raised to about 5 % above.
-          check ./dist/symbios-overlands_bg.wasm 87900000 23700000
+          #             86,763,076 B raw / 23,264,648 B gzip / 14,492,861 B
+          # packed on 2026-12-27, measured locally the same way, with the seeded
+          # worlds made anew (#2115): 98.7 % and 98.2 % of the budgets. The page
+          # takes the packed copy from here on (#2126), so the second budget is
+          # that one's. Both set to about 5 % above.
+          check ./dist/symbios-overlands_bg.wasm 91100000 15200000
           # app, WebGPU (#1670): 73,899,365 B raw / 18,156,125 B gzip on
           # 2026-10-16, measured locally with this file's own build: Bevy's
           # `webgpu` feature in place of `webgl2` costs 95,280 B raw /
@@ -359,7 +396,10 @@ jobs:
           #             83,825,712 B raw / 22,579,618 B gzip on 2026-12-25,
           # measured locally: 99.9 % of the gzip budget. Raised with the
           # WebGL2 app's.
-          check ./dist/symbios-overlands-webgpu_bg.wasm 88000000 23700000
+          #             86,870,222 B raw / 23,304,761 B gzip on 2026-12-27,
+          # measured locally: 98.7 % and 98.3 % of the budgets. Set with the
+          # WebGL2 app's, the second one for the packed copy (#2126).
+          check ./dist/symbios-overlands-webgpu_bg.wasm 91200000 15200000
           # gen-worker:  3.25 MB raw /  0.68 MB gzip on 2026-08-29
           #              3.57 MB raw /  0.80 MB gzip on 2026-09-22, after the
           # outfit textures (#1403). Measured locally, that commit added

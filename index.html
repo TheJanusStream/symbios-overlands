@@ -317,7 +317,7 @@
         <p id="phone-card-lead" aria-live="polite">Symbios Overlands is a free 3D world you build and visit in your
             browser.</p>
         <p id="phone-card-hint" class="hint">It is made for a computer with a keyboard and mouse, and it downloads
-            about 20 MB before it starts. Open this page on a computer to start.</p>
+            about 15 MB before it starts. Open this page on a computer to start.</p>
         <button id="phone-card-share">Copy link</button>
         <p id="phone-card-copied" class="hint" hidden></p>
         <button id="phone-card-anyway" class="secondary">Try it here anyway</button>
@@ -602,6 +602,41 @@
             });
         }
 
+        // The program, packed (#2126). The server packs what it sends with
+        // gzip, which looks back 32 KB for something it has seen; the deploy
+        // puts beside each program a copy packed with brotli, which looks back
+        // 16 MB, and that is about 14 MB to fetch in the place of 23. Few
+        // browsers unpack brotli for a page (Firefox since 147, no Chrome so
+        // far), so the page brings the unpacker, some 90 KB, and takes the same
+        // way in all of them: crates/unpacker. The program is unpacked and
+        // compiled while it arrives.
+        //
+        // Whatever goes wrong with it, the plain program is still there, and
+        // program() takes that one. A local build has no packed copy and does not
+        // ask for one.
+        async function packedProgram(wasm) {
+            const [{ unpacking }, unpacker, packed] = await Promise.all([
+                import('./unpack.js' + VERSION),
+                fetch('./unpacker.wasm' + VERSION)
+                    .then(resp => resp.arrayBuffer())
+                    .then(bytes => WebAssembly.compile(bytes)),
+                fetchWasmWithProgress(wasm.replace('.wasm', '.wasm.br')),
+            ]);
+            return WebAssembly.compileStreaming(new Response(packed.body.pipeThrough(unpacking(unpacker)), {
+                headers: { 'Content-Type': 'application/wasm' },
+            }));
+        }
+        async function program(wasm) {
+            if (BUILD_SHA) {
+                try {
+                    return await packedProgram(wasm);
+                } catch (e) {
+                    console.warn('the packed program did not load, taking the plain one:', e);
+                }
+            }
+            return fetchWasmWithProgress(wasm);
+        }
+
         function showError(e) {
             console.error('Failed to initialize:', e);
             window.__overlandsShowError(null, null, (e && (e.stack || e.message)) || String(e));
@@ -656,7 +691,7 @@
                 const bundle = BUNDLES[renderer];
                 const { default: init } = await import(bundle.js);
                 try {
-                    await init({ module_or_path: fetchWasmWithProgress(bundle.wasm) });
+                    await init({ module_or_path: program(bundle.wasm) });
                 } catch (e) {
                     // winit's wasm backend historically unwinds init() with a
                     // "using exceptions for control flow" throw that is NOT a
@@ -691,15 +726,15 @@
         // hover: none but pointer: none, not coarse (measured with Chromium 149
         // on 2026-12-03), so it never sees the card.
         //
-        // "About 20 MB" is the deploy's gzip budget for either bundle
-        // (deploy.yml, "check ... 20000000"), which a deployed bundle never
+        // "About 15 MB" is the deploy's budget for either packed program
+        // (deploy.yml, "check ... 15200000"), which a deployed one never
         // passes. The picture is the website's header poster
         // (TheJanusStream.github.io, static/overlands/); should it move, the
         // card goes on without a picture.
         const PHONE_CARD_KEY = 'overlands.phone-card';
         const PHONE_CARD_PICTURE = 'https://thejanusstream.github.io/overlands/hero-pool-poster.webp';
         const ABOUT = 'Symbios Overlands, a free 3D world you build and visit in your browser.';
-        const NEEDS_A_COMPUTER = 'It is made for a computer with a keyboard and mouse, and it downloads about 20 MB before it starts.';
+        const NEEDS_A_COMPUTER = 'It is made for a computer with a keyboard and mouse, and it downloads about 15 MB before it starts.';
 
         function phoneCardWanted() {
             if (!matchMedia('(hover: none) and (pointer: coarse)').matches) return false;

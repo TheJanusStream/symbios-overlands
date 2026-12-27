@@ -17,7 +17,7 @@ autotests = false
 # the geodata decoders (crates/geodata, #1580). Keeping them in one workspace
 # gives a shared lockfile, target dir, and feature unification.
 [workspace]
-members = ["crates/agent", "crates/catalogue", "crates/gen-jobs", "crates/gen-worker", "crates/geodata", "crates/programs", "crates/records", "crates/render", "crates/transform-gizmo-bevy", "crates/vehicles", "crates/worlds"]
+members = ["crates/agent", "crates/catalogue", "crates/gen-jobs", "crates/gen-worker", "crates/geodata", "crates/programs", "crates/records", "crates/render", "crates/transform-gizmo-bevy", "crates/unpacker", "crates/vehicles", "crates/worlds"]
 # Which packages a bare `cargo test` / `cargo clippy` / `cargo nextest run`
 # actually selects (#1147).
 #
@@ -34,7 +34,7 @@ members = ["crates/agent", "crates/catalogue", "crates/gen-jobs", "crates/gen-wo
 # wasm-only binary with nothing to test on native, and the wasm check
 # already says `--workspace` explicitly to cover it. The gizmo copy is in so
 # fmt, clippy and the doc gate hold it to this repository's standard.
-default-members = [".", "crates/agent", "crates/catalogue", "crates/gen-jobs", "crates/geodata", "crates/programs", "crates/records", "crates/render", "crates/transform-gizmo-bevy", "crates/vehicles", "crates/worlds"]
+default-members = [".", "crates/agent", "crates/catalogue", "crates/gen-jobs", "crates/geodata", "crates/programs", "crates/records", "crates/render", "crates/transform-gizmo-bevy", "crates/unpacker", "crates/vehicles", "crates/worlds"]
 
 [features]
 # Native allocation tracer (#811): wraps the global allocator and prints a

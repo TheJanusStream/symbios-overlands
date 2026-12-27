@@ -16,8 +16,10 @@
 //   - a wasm panic ("panicked at");
 //   - a wgpu or pipeline validation error, whatever its console level;
 //   - a login backdrop that is not drawn (below);
-//   - the WebGPU bundle's two files not answering 200 at the page's ?v=: the
+//   - the WebGPU bundle's files not answering 200 at the page's ?v=: the
 //     page draws WebGL2 here, so they are fetched, not run;
+//   - a page that fetched the plain program: it takes the packed one first and
+//     the plain one only when that failed (#2126);
 //   - with --sha, a page that never carries that build, or loads another
 //     build's bundle;
 //   - with --expect-version, a request under assets/ without `?v=<that sha>`
@@ -686,8 +688,11 @@ async function main() {
   }
 
   // The WebGPU bundle is never run here (the runner draws WebGL2), so its
-  // two files are only asked for, at the version the page would ask for.
-  for (const file of ['symbios-overlands-webgpu.js', 'symbios-overlands-webgpu_bg.wasm']) {
+  // files are only asked for, at the version the page would ask for. The
+  // packed program is the deploy's: a local site has none.
+  const webgpu = ['symbios-overlands-webgpu.js', 'symbios-overlands-webgpu_bg.wasm'];
+  if (liveSha) webgpu.push('symbios-overlands-webgpu_bg.wasm.br');
+  for (const file of webgpu) {
     const url = `${base}${file}${liveSha ? `?v=${liveSha}` : ''}`;
     try {
       const res = await fetch(url, { cache: 'no-store' });
@@ -698,7 +703,7 @@ async function main() {
       fail('webgpu bundle', `${e.message} ${url}`);
     }
   }
-  note('WebGPU bundle: both files fetched, not run');
+  note(`WebGPU bundle: ${webgpu.length} files fetched, not run`);
 
   // 2. The browser: a fresh profile, a debugging port of its own choosing,
   // WebGL2 on SwiftShader since a runner has no GPU.
@@ -932,6 +937,9 @@ async function main() {
             const v = new URL(url).searchParams.get('v');
             if (!shaMatches(v, opt.sha)) failOnce('build', `the page loaded ${url}, not build ${opt.sha}`);
           }
+        }
+        if (liveSha && underSite(url) && /\/symbios-overlands(-webgpu)?_bg\.wasm(\?|$)/.test(url)) {
+          failOnce('packed program', `the page took the plain ${url}: its log says why`);
         }
         if (opt['expect-version']) {
           const why = versionProblem(url, base, opt['expect-version']);
