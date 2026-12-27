@@ -495,7 +495,7 @@ pub struct WorldRollArgs {
     #[arg(long)]
     pub like: Option<String>,
     /// What stays: `land`, `place`, `style`, `climate`, `sky`, `life`,
-    /// `ground`, in Berlin `borough`; with `-kind` behind land, place,
+    /// `game`, `ground`, in Berlin `borough`; with `-kind` behind land, place,
     /// climate or borough the kind alone; or a slider by its far end,
     /// `settled`, `dramatic`, `ancient`, `strange`, `lively`.
     #[arg(long, value_delimiter = ',')]

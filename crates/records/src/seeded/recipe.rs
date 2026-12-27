@@ -21,6 +21,7 @@
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::SeedableRng;
 
+use super::game::Game;
 use super::scene::{
     BiomeArchetype, LandformArchetype, SceneCharacter, ThemeArchetype, pick, pick_weighted,
     signed_unit_f32, theme_biomes, unit_f32,
@@ -36,7 +37,7 @@ const FIT_SALT: u64 = 0x2118_0F17_2118_0F17;
 pub const SURREAL: f32 = 1.0 / 7.0;
 
 /// The longest a recipe's line gets, every one of its lines said.
-pub const MAX_LINE: usize = 400;
+pub const MAX_LINE: usize = 460;
 
 /// The lands a world can lie on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -365,15 +366,18 @@ pub enum Aspect {
     Sky,
     /// Its sounds and what moves.
     Life,
+    /// Its game: how it is laid out, and what it is called.
+    Game,
 }
 
 impl Aspect {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Land,
         Self::Place,
         Self::Climate,
         Self::Sky,
         Self::Life,
+        Self::Game,
     ];
 
     /// The name its own seed has in a recipe's line.
@@ -384,6 +388,7 @@ impl Aspect {
             Self::Climate => "climate-seed",
             Self::Sky => "sky-seed",
             Self::Life => "life-seed",
+            Self::Game => "game-seed",
         }
     }
 
@@ -394,6 +399,7 @@ impl Aspect {
             Self::Climate => 0x1656_67B1_9E37_79F9,
             Self::Sky => 0xD6E8_FEB8_6659_FD93,
             Self::Life => 0xA076_1D64_78BD_642F,
+            Self::Game => 0xE703_7ED1_A0B4_28DB,
         }
     }
 }
@@ -419,6 +425,9 @@ pub struct Holds {
     pub theme: bool,
     pub sky: bool,
     pub life: bool,
+    /// Its game, and none is held like any other: [`Hold::Kind`] is the same
+    /// game laid out anew.
+    pub game: Hold,
     /// As [`Sliders::NAMES`] has them.
     pub sliders: [bool; 5],
 }
@@ -433,6 +442,7 @@ impl Holds {
         theme: true,
         sky: false,
         life: false,
+        game: Hold::Kind,
         sliders: [true; 5],
     };
 }
@@ -446,6 +456,7 @@ pub struct Recipe {
     pub theme: ThemeArchetype,
     pub biome: BiomeArchetype,
     pub sliders: Sliders,
+    pub game: Game,
     /// The seed each [`Aspect`] is drawn from, by [`Aspect::ALL`]: the
     /// recipe's own where nothing was kept of another roll.
     roots: [u64; Aspect::ALL.len()],
@@ -466,6 +477,8 @@ impl Recipe {
             theme,
             biome: theme_biomes(theme)[0],
             sliders,
+            // On dice of its own, so that no other line waits for it.
+            game: Game::drawn(seed, land),
             roots: [seed; Aspect::ALL.len()],
         };
         recipe.biome = recipe.climate(&mut rng);
@@ -482,6 +495,10 @@ impl Recipe {
         if holds.theme || [holds.land, holds.place, holds.climate] != [Hold::Roll; 3] {
             self.fit(&mut next, holds);
         }
+        next.game = match holds.game {
+            Hold::Roll => Game::drawn(seed, next.land),
+            _ => self.game,
+        };
         for ((mine, kept), &hold) in next
             .sliders
             .values_mut()
@@ -499,6 +516,7 @@ impl Recipe {
             holds.climate == Hold::Exact,
             holds.sky,
             holds.life,
+            holds.game == Hold::Exact,
         ];
         for ((mine, kept), hold) in next.roots.iter_mut().zip(self.roots).zip(exact) {
             if hold {
@@ -614,6 +632,9 @@ impl Recipe {
         if in_full || self.biome != own.biome {
             say("climate", &word(self.biome));
         }
+        if in_full || self.game != own.game {
+            say("game", &word(self.game));
+        }
         let dials = self.sliders.values().into_iter().zip(own.sliders.values());
         for (name, (mine, own)) in Sliders::NAMES.into_iter().zip(dials) {
             if in_full || mine != own {
@@ -639,8 +660,8 @@ impl Recipe {
     }
 
     /// This recipe with some of its lines said: `land=terraces,settled=0.8`.
-    /// A line is `land`, `place`, `theme`, `climate` or a slider's name, its
-    /// value as the kind is written in the code, large or small.
+    /// A line is `land`, `place`, `theme`, `climate`, `game` or a slider's
+    /// name, its value as the kind is written in the code, large or small.
     ///
     /// What is said need not fit what is not: a harbour front asked for in a
     /// gorge is laid out on what ground there is.
@@ -665,6 +686,7 @@ impl Recipe {
                 "place" => self.place = find(&PlaceKind::ALL, value)?,
                 "theme" => self.theme = find(&ThemeArchetype::ALL, value)?,
                 "climate" => self.biome = find(&BiomeArchetype::ALL, value)?,
+                "game" => self.game = find(&Game::ALL, value)?,
                 "settled" => self.sliders.settled = dial()?,
                 "dramatic" => self.sliders.dramatic = dial()?,
                 "ancient" => self.sliders.ancient = dial()?,
@@ -797,6 +819,33 @@ mod tests {
         }
     }
 
+    /// Every second world has a game, every kind of it is met, and a land's
+    /// other lines are what they were without one.
+    #[test]
+    fn every_second_world_has_a_game() {
+        let mut met: HashMap<Game, usize> = HashMap::new();
+        for seed in 0..2000 {
+            *met.entry(Recipe::for_seed(seed).game).or_default() += 1;
+        }
+        assert_eq!(met.len(), Game::ALL.len(), "{met:?}");
+        assert!((900..=1100).contains(&met[&Game::None]), "{met:?}");
+        assert!(met.values().all(|&n| n >= 80), "{met:?}");
+        let from = Recipe::for_seed(3).with("game=climb").unwrap();
+        let held = |game| Holds {
+            game,
+            ..Holds::default()
+        };
+        for seed in 0..50 {
+            let kind = from.rolled(seed, &held(Hold::Kind));
+            let exact = from.rolled(seed, &held(Hold::Exact));
+            assert_eq!((kind.game, exact.game), (Game::Climb, Game::Climb));
+            assert_eq!(exact.root(Aspect::Game), from.root(Aspect::Game));
+            assert_eq!(kind.root(Aspect::Game), seed);
+        }
+        let none = Recipe::for_seed(3).with("game=none").unwrap();
+        assert_eq!(none.rolled(8, &held(Hold::Kind)).game, Game::None);
+    }
+
     /// Each aspect has a seed of its own.
     #[test]
     fn the_aspects_draw_apart() {
@@ -895,6 +944,7 @@ mod tests {
                 land: [Hold::Roll, Hold::Kind, Hold::Exact][seed as usize % 3],
                 theme: seed % 5 == 0,
                 life: seed % 2 == 0,
+                game: [Hold::Exact, Hold::Roll, Hold::Kind][seed as usize % 3],
                 sliders: [seed % 7 == 0; 5],
                 ..Holds::default()
             };
@@ -906,12 +956,16 @@ mod tests {
             let line = recipe.line();
             assert_eq!(Recipe::read(&line), Ok(recipe), "{line}");
             assert!(line.len() <= MAX_LINE, "{} long: {line}", line.len());
+            let full = recipe.line_in_full();
+            assert_eq!(Recipe::read(&full), Ok(recipe), "{full}");
+            assert!(full.len() <= MAX_LINE, "{} long: {full}", full.len());
         }
         for wrong in [
             "",
             "x",
             "7:land",
             "7:land=moon",
+            "7:game=chess",
             "7:settled=2",
             "7:sky-seed=-1",
         ] {

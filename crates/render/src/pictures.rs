@@ -165,13 +165,11 @@ fn draw(exe: &Path, thing: Thing, drawings: &Path) -> Result<(), String> {
             let (seed, room) = entry
                 .build("did:render:catalogue")
                 .ok_or("the entry found no seed")?;
-            // Its recipe with its kinds said: a bare seed may be Berlin's.
-            let seed = entry.recipe().map_or(seed.to_string(), |recipe| {
-                format!(
-                    "{seed}:land={:?},place={:?},theme={:?},climate={:?}",
-                    recipe.land, recipe.place, recipe.theme, recipe.biome
-                )
-            });
+            // Its whole recipe: a bare seed may be Berlin's, and the entry holds
+            // how strange its world is.
+            let seed = entry
+                .recipe()
+                .map_or(seed.to_string(), |recipe| recipe.line_in_full());
             let landmark = landmark_of(&room).map(|[x, _, z]| [x, z]);
             let yaw = landmark
                 .and_then(|at| side_of_arrival(&room, at))

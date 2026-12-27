@@ -153,6 +153,34 @@ earth. The ground's fourth layer holds it; where snow lies on the mountains
 (Alpine, Boreal, Tundra, Glacial) that layer is the snow, and the second, the
 bare earth, holds the paving. A glacier's blue ice is bare only at the shore.
 
+**Places to find** (#2120): three to five in each world, away from the
+town, on ground the land has anyway - a top, the edge of a drop, a shore, an
+island one has to swim to, a glade, a hollow, a cave - each at the end of a
+painted trail, with a tall light one sees from afar, a few words on a board and
+something small close by. Everything there is named `seeded_find_` and its
+own word: `note_0` is the first place's board, `post_0` the finger post where
+its trail leaves the town, `mast` the tall light. The ground of each is a
+`Level` shape. Trees keep off all of it, and off the flat stones (`step`) along
+the last of the way.
+
+**Tunnels**: where high ground lies across the way a land may have one through
+it, with lights in it and a trail to both mouths, and a hill may have a cave
+with a place to find inside. Both are `Tunnel` shapes marked `seeded`; what
+stands in them is placed by its height (`snap_to_terrain: false`).
+
+**A game** in every second world (#2120), one of six: a treasure hunt whose
+pieces lie at the places to find, a race out to one of them, a climb before a
+light goes out, four lamps to be lit in the order written at a place, a flame
+carried from bowl to bowl, a small light that goes ahead. It is made of the play
+kit alone ([building.md](building.md), "Games"): one Rules item named after the game's title, and
+pieces named `seeded_game_` and their own word (`board`, `start`, `gate_1`,
+`by_bowl_2`, `prize`). `agent play check` lists them, and every one stands where
+one gets to on foot. To take it out, delete that Rules item and every item whose
+name begins with `seeded_game_`; in the World Editor's Things tab the button
+"Remove this world's game" does both, and the ground worn under its gates goes
+with them. A rule of yours that names a piece of your own makes the game yours,
+and the button goes.
+
 A world saved before 2026-12-27 keeps what it has: a `seeded_hamlet` of
 houses, or a `craft_pad`, `craft_mast`, `craft_windsock` and `craft_tyres`
 with their airstrip and track ("Places for crafts"). No new world gets those.
@@ -180,7 +208,8 @@ ones: one procedural world per theme, one square of real Berlin per borough
   it, and its `recipe`. They go out from the world you stand in, or from one of
   an earlier roll with `--like "<recipe>"`; `--keep` names what stays, as the
   locks of the window do: `--keep land-kind,style` for another land of the same
-  kind in the same style, `--keep climate,strange` for a line and a slider.
+  kind in the same style, `--keep climate,strange` for a line and a slider,
+  `--keep game` for another land with the same game.
   Rolling changes nothing, so roll until one is worth a walk.
 - `A world use "<recipe>" --wait` makes that one yours: what you placed yourself
   comes along to its place on the new ground (`--leave-mine` leaves it), it is

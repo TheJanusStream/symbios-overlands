@@ -55,7 +55,7 @@ pub(super) fn stands_on(area: &GroundArea, record: &RoomRecord, placement: &Plac
             let grown = size.0.max(1.0) * transform.scale.0[0].abs().max(1.0);
             let clear = avoid_water_clearance.0.max(0.0) * grown;
             // A craft's place meets the shore without snapping (#1782).
-            let place = crate::seeded::names::KEPT_BY_NAME.contains(&generator_ref.as_str());
+            let place = crate::seeded::names::is_kept_by_name(generator_ref);
             if *avoid_water || place {
                 let along = at.normalize_or(Vec2::X) * WALKED_STEP;
                 let steps = (WALKED / WALKED_STEP) as i32;

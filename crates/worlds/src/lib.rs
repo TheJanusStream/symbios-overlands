@@ -57,11 +57,13 @@
 #[cfg(test)]
 use overlands_records::sound_bake;
 use overlands_records::{
-    basis, catalogue, foundation, grounds, growing, grown, measure, pace, pds, seeded, time_of_day,
+    basis, catalogue, foundation, grounds, growing, grown, making, measure, pace, pds, seeded,
+    time_of_day,
 };
-// A few tests hold a world against what the game makes of it.
+// A few tests hold a world against what the game makes of it, and walk it on
+// the land the game digs.
 #[cfg(test)]
-use symbios_overlands::{grass, sound_clock, weather};
+use symbios_overlands::{grass, play, sound_clock, terrain, weather};
 
 /// What the game asks of the seeded worlds, handed in by the programs (`overlands_records::worlds::install`).
 pub static WORLDS: overlands_records::worlds::SeededWorlds =

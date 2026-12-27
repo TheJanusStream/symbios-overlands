@@ -31,6 +31,7 @@
 
 mod air;
 mod arrival;
+mod finds;
 mod ground;
 mod growth;
 mod place;
@@ -43,7 +44,7 @@ use geodata::GeoSquare;
 
 pub(crate) use ground::settlement_probe;
 #[cfg(test)]
-pub(crate) use ground::wind;
+pub(crate) use ground::{walking_probe, wind};
 #[cfg(test)]
 pub(crate) use growth::ROOM_VEGETATION_ENTITY_BUDGET;
 pub(crate) use place::GULLS;
@@ -496,7 +497,13 @@ async fn on_own_ground(recipe: Recipe, did: &str, pace: &mut Pace) -> (RoomRecor
     pace.rest().await;
     let landing = world.stand_arrival(arrival);
     pace.rest().await;
+    let woods = round.woods.clone();
     world.build_round(round, &town, &viewpoint, paving, growth);
+    pace.rest().await;
+    let water = finds::lakes(&world);
+    let sited = world.hide(recipe, &town, &woods, &water, pace).await;
+    pace.rest().await;
+    world.play(recipe, &town, &sited);
     pace.rest().await;
 
     // What sounds round the landing, each where it belongs, now that all

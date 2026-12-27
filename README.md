@@ -51,7 +51,8 @@ from L-systems, a wood drowned in a lake, spires that glow above the trees.
 
 *Every world starts from a roll, and the roll is yours to steer. Look at six
 at a time, change any line of one, lock what you like and roll the rest, and
-walk through it before you decide.*
+walk through it before you decide. Each has places to find at the end of a
+trail, and every second one a game to play.*
 
 ![The window for new avatars: nine figures with their names - oneself, a light plane, a zeppelin, a helicopter, a songbird, a sloop, a biplane, a wagon, somebody with a butterfly's wings - the picked one larger at the right, and at the left the lines it is made of, each with a drop-down, a die and a lock](docs/media/editor-new-avatar.png)
 

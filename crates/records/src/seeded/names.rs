@@ -69,9 +69,26 @@ pub fn is_house_set(generator_ref: &str) -> bool {
     generator_ref == HAMLET || generator_ref.starts_with(HOUSES)
 }
 
+/// What everything at a seeded world's places to find is named from (#2120),
+/// the thing's own word after this.
+pub const FIND: &str = "seeded_find_";
+
+/// What everything of a seeded world's game is named from (#2120), the thing's
+/// own word after this: by it a game is found and taken away again.
+pub const GAME: &str = "seeded_game_";
+
 /// Every generator whose ground the scatters keep off by its name, snapped
 /// or not: the feature and the crafts' places above.
-pub const KEPT_BY_NAME: [&str; 4] = [FEATURE, JETTY, WINDSOCK, TYRES];
+const KEPT_BY_NAME: [&str; 4] = [FEATURE, JETTY, WINDSOCK, TYRES];
+
+/// Whether the scatters keep off what is placed by `generator_ref` for its
+/// name alone: the feature, the crafts' places, and what stands at a place to
+/// find or belongs to a game.
+pub fn is_kept_by_name(generator_ref: &str) -> bool {
+    KEPT_BY_NAME.contains(&generator_ref)
+        || generator_ref.starts_with(FIND)
+        || generator_ref.starts_with(GAME)
+}
 
 /// The generator the seeded room's gate is placed by.
 pub const GATEWAY: &str = "social_gateway";

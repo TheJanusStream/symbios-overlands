@@ -26,8 +26,9 @@ const BUILT_WITH: &[(&str, &[&str], &[&str])] = &[
 ];
 
 /// What the tests of the crates below the game still ask it for: what the game
-/// makes of a piece or of a world. It only gets less, since a change to the game
-/// links these tests again.
+/// makes of a piece or of a world, and the land it digs, on which a seeded
+/// world's places and games are walked to (#2120). Better less than more: a
+/// change to the game links these tests again.
 const ASKED_ABOVE_BY_TESTS: &[(&str, &str)] = &[
     (
         "crates/catalogue/src/lib.rs",
@@ -35,7 +36,7 @@ const ASKED_ABOVE_BY_TESTS: &[(&str, &str)] = &[
     ),
     (
         "crates/worlds/src/lib.rs",
-        "use symbios_overlands::{grass, sound_clock, weather};",
+        "use symbios_overlands::{grass, play, sound_clock, terrain, weather};",
     ),
 ];
 

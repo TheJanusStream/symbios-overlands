@@ -117,7 +117,7 @@ impl Jetty {
     /// its deck's height over the water at `water_y`, running out along its
     /// front - one boat lying out to sea, a second beside it lying back to
     /// the land. Unsnapped, the scatters keeping off its bank end by its name
-    /// (`compile::scatter::KEPT_BY_NAME`).
+    /// (`names::is_kept_by_name`).
     pub fn wire(&self, water_y: f32, seed: u64) -> (Generator, Placement) {
         let mut rng = ChaCha8Rng::seed_from_u64(seed ^ CRAFTS_STREAM_SALT);
         let boats = 1 + (rng.next_u32() & 1) as usize;

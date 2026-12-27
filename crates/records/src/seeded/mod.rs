@@ -17,6 +17,7 @@
 pub mod avatar;
 pub mod band;
 pub mod blueprint;
+pub mod game;
 pub mod hash;
 pub mod names;
 pub mod oklch;
@@ -42,6 +43,7 @@ pub use avatar::{
 // this module.
 pub use avatar::mood;
 pub use blueprint::{Blueprint, Quarter};
+pub use game::Game;
 pub use hash::{fnv1a_64, fnv1a_64_continue};
 pub use recipe::{Aspect, Hold, Holds, LandKind, PlaceKind, Recipe, Sliders};
 pub use scene::{

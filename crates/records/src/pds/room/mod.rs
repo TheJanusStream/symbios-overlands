@@ -1108,6 +1108,7 @@ pub fn spawn_facing(yaw_deg: f32) -> Quat {
     Quat::from_rotation_y(yaw_deg.to_radians())
 }
 
+mod game;
 pub(crate) mod parts;
 #[cfg(test)]
 pub(crate) mod small_room;

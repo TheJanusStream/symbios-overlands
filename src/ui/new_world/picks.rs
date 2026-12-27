@@ -4,7 +4,7 @@
 use geodata::berlin::Borough;
 
 use crate::seeded::{
-    Aspect, BiomeArchetype, Blueprint, Hold, Holds, LandKind, PlaceKind, Quarter, Recipe,
+    Aspect, BiomeArchetype, Blueprint, Game, Hold, Holds, LandKind, PlaceKind, Quarter, Recipe,
     ThemeArchetype, scene::theme_biomes,
 };
 use crate::ui::rolling::Dice;
@@ -23,6 +23,7 @@ pub(super) enum Part {
     Climate,
     Sky,
     Life,
+    Game,
 }
 
 impl Part {
@@ -30,12 +31,12 @@ impl Part {
     pub fn has_kinds(self) -> bool {
         matches!(
             self,
-            Self::Borough | Self::Land | Self::Place | Self::Climate
+            Self::Borough | Self::Land | Self::Place | Self::Climate | Self::Game
         )
     }
 
     /// The lines of a world on its own ground, and of one in Berlin.
-    pub const OWN: [Self; 7] = [
+    pub const OWN: [Self; 8] = [
         Self::Ground,
         Self::Land,
         Self::Place,
@@ -43,6 +44,7 @@ impl Part {
         Self::Climate,
         Self::Sky,
         Self::Life,
+        Self::Game,
     ];
     pub const BERLIN: [Self; 3] = [Self::Ground, Self::Borough, Self::Style];
 
@@ -56,6 +58,7 @@ impl Part {
             Self::Climate => "Climate",
             Self::Sky => "Sky",
             Self::Life => "Life",
+            Self::Game => "Game",
         }
     }
 }
@@ -71,6 +74,7 @@ pub(super) enum Pick {
     Style(ThemeArchetype),
     Climate(BiomeArchetype),
     Sky(Light),
+    Game(Game),
 }
 
 /// What a roll keeps, and what the window goes back to when the ground is
@@ -115,6 +119,7 @@ const ALL_HELD: Holds = Holds {
     theme: true,
     sky: true,
     life: true,
+    game: Hold::Exact,
     sliders: [true; 5],
 };
 
@@ -151,6 +156,7 @@ impl Picks {
             Part::Style => two(self.holds.theme),
             Part::Sky => two(self.holds.sky),
             Part::Life => two(self.holds.life),
+            Part::Game => self.holds.game.into(),
         }
     }
 
@@ -165,6 +171,7 @@ impl Picks {
             Part::Style => self.holds.theme = held,
             Part::Sky => self.holds.sky = held,
             Part::Life => self.holds.life = held,
+            Part::Game => self.holds.game = lock.into(),
         }
     }
 
@@ -236,6 +243,7 @@ impl Picks {
                 land: kind(holds.land),
                 place: kind(holds.place),
                 climate: kind(holds.climate),
+                game: kind(holds.game),
                 sky: holds.sky,
                 life: holds.life,
                 ..Holds::KINDS
@@ -332,6 +340,7 @@ impl Picks {
             Part::Climate => Aspect::Climate,
             Part::Sky => return other_light(recipe, seed, dice),
             Part::Life => return recipe.redrawn(Aspect::Life, seed),
+            Part::Game => Aspect::Game,
             Part::Style => return self.another(recipe, |draw| Pick::Style(draw.theme), dice),
             Part::Ground | Part::Borough => return *recipe,
         };
@@ -340,6 +349,7 @@ impl Picks {
             _ if kind_kept => *recipe,
             Part::Land => self.another(recipe, |draw| Pick::Land(draw.land), dice),
             Part::Place => self.another(recipe, |draw| Pick::Place(draw.place), dice),
+            Part::Game => self.another(recipe, |draw| Pick::Game(draw.game), dice),
             _ => self.another(recipe, |draw| Pick::Climate(draw.biome), dice),
         };
         next.redrawn(aspect, seed)
@@ -383,6 +393,7 @@ impl Picks {
             Part::Style => ThemeArchetype::ALL.map(Pick::Style).to_vec(),
             Part::Climate => BiomeArchetype::ALL.map(Pick::Climate).to_vec(),
             Part::Sky => return light_choices(),
+            Part::Game => return game_choices(),
             Part::Life | Part::Ground | Part::Borough => vec![],
         };
         let mut options = by_name(picks);
@@ -501,6 +512,7 @@ impl Picks {
                     Pick::Land(_) => Part::Land,
                     Pick::Place(_) => Part::Place,
                     Pick::Style(_) => Part::Style,
+                    Pick::Game(_) => Part::Game,
                     _ => Part::Climate,
                 };
                 let changed = put(recipe, pick);
@@ -531,6 +543,7 @@ pub(super) fn value(part: Part, made: &Blueprint) -> &'static str {
         (Part::Climate, Blueprint::Own(recipe)) => recipe.biome.label(),
         (Part::Sky, Blueprint::Own(recipe)) => light(recipe).label(),
         (Part::Life, Blueprint::Own(_)) => "Sounds and motion",
+        (Part::Game, Blueprint::Own(recipe)) => recipe.game.label(),
         _ => "",
     }
 }
@@ -545,6 +558,7 @@ pub(super) fn is_picked(pick: Pick, made: &Blueprint) -> bool {
         (Pick::Place(place), Blueprint::Own(recipe)) => recipe.place == place,
         (Pick::Climate(biome), Blueprint::Own(recipe)) => recipe.biome == biome,
         (Pick::Sky(wanted), Blueprint::Own(recipe)) => light(recipe) == wanted,
+        (Pick::Game(game), Blueprint::Own(recipe)) => recipe.game == game,
         _ => false,
     }
 }
@@ -584,6 +598,13 @@ fn light_choices() -> Vec<(Pick, Choice)> {
         .collect()
 }
 
+/// Every game there is, none first.
+fn game_choices() -> Vec<(Pick, Choice)> {
+    let all = Game::ALL.into_iter();
+    all.map(|game| (Pick::Game(game), Choice::plain(game.label())))
+        .collect()
+}
+
 /// `recipe` with `pick` in it and nothing else changed.
 fn put(recipe: &Recipe, pick: Pick) -> Recipe {
     let mut recipe = *recipe;
@@ -592,6 +613,7 @@ fn put(recipe: &Recipe, pick: Pick) -> Recipe {
         Pick::Place(place) => recipe.place = place,
         Pick::Style(theme) => recipe.theme = theme,
         Pick::Climate(biome) => recipe.biome = biome,
+        Pick::Game(game) => recipe.game = game,
         Pick::Own | Pick::Berlin | Pick::Borough(_) | Pick::Sky(_) => {}
     }
     recipe
@@ -725,6 +747,31 @@ mod tests {
             let sky = own(&picks.reroll(Part::Sky, &made, &mut dice));
             assert_eq!(sky, recipe.redrawn(Aspect::Sky, sky.root(Aspect::Sky)));
             assert_ne!(light(&sky), light(&recipe));
+        }
+    }
+
+    /// Every game can be asked for and stays then, none as well; its die
+    /// rolls another one, or with its kind locked the same laid out anew.
+    #[test]
+    fn a_game_is_a_line_like_the_others() {
+        let mut dice = Dice::shaken(6.0, 7);
+        let made = Blueprint::Own(Recipe::for_seed(151));
+        for (pick, _) in Picks::new(&made).options(Part::Game, &made) {
+            let mut picks = Picks::new(&made);
+            let next = picks.choose(pick, &made, &mut dice);
+            assert!(is_picked(pick, &next), "{pick:?}");
+            assert_eq!(picks.lock(Part::Game), Lock::Kind);
+            picks.look_at(&next);
+            for rolled in picks.roll(&next, false, &mut dice) {
+                assert!(is_picked(pick, &rolled), "{pick:?}");
+            }
+            let anew = own(&picks.reroll(Part::Game, &next, &mut dice));
+            assert_eq!(anew.game, own(&next).game);
+            assert_ne!(anew.root(Aspect::Game), own(&next).root(Aspect::Game));
+            picks.set_lock(Part::Game, Lock::Open);
+            let other = own(&picks.reroll(Part::Game, &next, &mut dice));
+            assert_ne!(other.game, own(&next).game, "{pick:?}");
+            assert_eq!(other.root(Aspect::Land), own(&next).root(Aspect::Land));
         }
     }
 

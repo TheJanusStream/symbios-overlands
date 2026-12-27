@@ -1783,6 +1783,14 @@ pub fn room_admin_ui(
                     }
                     EditorTab::Generators => {
                         ui.allocate_ui(egui::vec2(ui.available_width(), body_height), |ui| {
+                            // The game a new world came with goes as one
+                            // (#2120).
+                            if generators::play::seeded_game_row(ui, record_mut) {
+                                widget_change = true;
+                                undo_labels
+                                    .slot(crate::ui::shortcuts::EditorKind::World)
+                                    .set("remove the game");
+                            }
                             // What the terrain's Grass section shows of the
                             // world (#1700), read before the tree borrows it.
                             let derived_grass = crate::grass::profile::derived_profile(record_mut);

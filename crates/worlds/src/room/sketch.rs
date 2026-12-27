@@ -10,7 +10,7 @@ use super::model::{self, Look};
 use super::{district, identity, words};
 use crate::pace::Pace;
 use crate::pds::{RoomRecord, find_terrain_config};
-use crate::seeded::{Aspect, Blueprint, Quarter, Recipe};
+use crate::seeded::{Aspect, Blueprint, Game, Quarter, Recipe};
 
 /// The sketch of the world `blueprint` says, with a picture for each of
 /// `shots`, at a `pace`.
@@ -40,7 +40,7 @@ pub(crate) async fn sketch_in_steps(
             let said = words::words(&outline);
             Sketch {
                 words: vec![said.place, said.land, said.sky],
-                holds: holds(&outline),
+                holds: holds(&outline, recipe.game),
                 light: Some(of_mood(outline.hour.mood)),
                 name: outline.name,
                 pictures,
@@ -76,7 +76,7 @@ fn of_berlin(quarter: &Quarter, pictures: Vec<model::Picture>) -> Sketch {
 }
 
 /// What a person finds there, the most telling first.
-fn holds(outline: &Outline) -> Vec<String> {
+fn holds(outline: &Outline, game: Game) -> Vec<String> {
     let town = &outline.town;
     let landmark = &outline.style.landmark;
     let mut holds = vec![format!(
@@ -97,6 +97,9 @@ fn holds(outline: &Outline) -> Vec<String> {
         "A hamlet further off",
         "hamlets further off",
     );
+    if game != Game::None {
+        holds.push(format!("A game: {}", game.label().to_lowercase()));
+    }
     holds
 }
 
@@ -185,6 +188,34 @@ mod tests {
         for wanted in Light::ALL {
             let met = (0..500).any(|seed| light(&recipe.redrawn(Aspect::Sky, seed)) == wanted);
             assert!(met, "{wanted:?}");
+        }
+    }
+
+    /// The time a whole world takes, as somebody waits for it who walks into
+    /// one that nobody saved: run by hand, `--ignored`.
+    #[test]
+    #[ignore = "a measurement"]
+    fn how_long_a_world_takes() {
+        let own = |seed: &u64| Blueprint::for_seed(*seed).berlin().is_none();
+        for game in [None, Some(Game::None), Some(Game::Hunt), Some(Game::Race)] {
+            let mut times = Vec::new();
+            for seed in (0..40).filter(own) {
+                let mut recipe = Recipe::for_seed(seed);
+                recipe.game = game.unwrap_or(recipe.game);
+                let begun = std::time::Instant::now();
+                futures_lite::future::block_on(super::super::build::build_in_steps(
+                    Blueprint::Own(recipe),
+                    "did:plc:howlong",
+                    &mut Pace::at_once(),
+                ));
+                times.push(begun.elapsed().as_secs_f32() * 1000.0);
+            }
+            times.sort_by(f32::total_cmp);
+            println!(
+                "{game:?}: middle {:.0} ms, longest {:.0} ms",
+                times[times.len() / 2],
+                times[times.len() - 1]
+            );
         }
     }
 

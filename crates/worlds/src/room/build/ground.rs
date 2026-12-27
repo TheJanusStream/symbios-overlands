@@ -39,6 +39,10 @@ const SETTLEMENT_PROXY_GRID: u32 = 96;
 /// each, a lot's width, so that a terrace's step and a river's bank are seen.
 const LAND_GRID: u32 = 160;
 
+/// How many cells to a side a land is walked at: some three metres each.
+/// Reading it is most of what a world's places cost, by the square of this.
+const WALKED_GRID: u32 = 320;
+
 /// The ground a world's sites are read on (#905), against its water at
 /// `water_y`: the proxy of the ground `terrain_cfg` generates with its shapes
 /// on it - a composed land's, and what the owner of a saved world laid.
@@ -46,7 +50,7 @@ pub(crate) fn settlement_probe(
     terrain_cfg: &SovereignTerrainConfig,
     water_y: f32,
 ) -> crate::TerrainProbe {
-    match rough(terrain_cfg, water_y) {
+    match rough(terrain_cfg, water_y, LAND_GRID) {
         Rough::Bare(ground) => crate::TerrainProbe::new(&ground, water_y),
         Rough::ToShape(job) => shaped(job.run(), water_y),
     }
@@ -59,7 +63,37 @@ pub(super) async fn settlement_probe_in_steps(
     water_y: f32,
     pace: &mut Pace,
 ) -> crate::TerrainProbe {
-    match rough(terrain_cfg, water_y) {
+    probe_in_steps(terrain_cfg, water_y, LAND_GRID, pace).await
+}
+
+/// The ground as the feet of somebody who walks it have it, at a `pace`: near
+/// enough as it is drawn that a bank of a few steps' width is one.
+pub(super) async fn walking_probe_in_steps(
+    terrain_cfg: &SovereignTerrainConfig,
+    water_y: f32,
+    pace: &mut Pace,
+) -> crate::TerrainProbe {
+    probe_in_steps(terrain_cfg, water_y, WALKED_GRID, pace).await
+}
+
+/// [`walking_probe_in_steps`] in one go.
+#[cfg(test)]
+pub(crate) fn walking_probe(
+    terrain_cfg: &SovereignTerrainConfig,
+    water_y: f32,
+) -> crate::TerrainProbe {
+    let mut pace = Pace::at_once();
+    futures_lite::future::block_on(walking_probe_in_steps(terrain_cfg, water_y, &mut pace))
+}
+
+/// A composed land's ground at `grid` cells to a side.
+async fn probe_in_steps(
+    terrain_cfg: &SovereignTerrainConfig,
+    water_y: f32,
+    grid: u32,
+    pace: &mut Pace,
+) -> crate::TerrainProbe {
+    match rough(terrain_cfg, water_y, grid) {
         Rough::Bare(ground) => crate::TerrainProbe::new(&ground, water_y),
         Rough::ToShape(job) => shaped(pace.run(*job).await, water_y),
     }
@@ -78,14 +112,15 @@ fn shaped(done: gen_jobs::GenResult, water_y: f32) -> crate::TerrainProbe {
     crate::TerrainProbe::new(&shaped, water_y)
 }
 
-fn rough(terrain_cfg: &SovereignTerrainConfig, water_y: f32) -> Rough {
+/// The ground of `terrain_cfg`, a composed land's at `grid` cells to a side.
+fn rough(terrain_cfg: &SovereignTerrainConfig, water_y: f32, grid: u32) -> Rough {
     if terrain_cfg.shapes.is_empty() {
         let params = crate::pds::terrain::heightmap_params_as_derived(terrain_cfg);
         let ground = gen_jobs::run_heightmap_proxy(&params, SETTLEMENT_PROXY_GRID);
         return Rough::Bare(ground);
     }
     let params = crate::pds::terrain::heightmap_params(terrain_cfg);
-    let ground = gen_jobs::run_heightmap_proxy(&params, LAND_GRID);
+    let ground = gen_jobs::run_heightmap_proxy(&params, grid);
     let half = (ground.width.saturating_sub(1)) as f32 * ground.scale * 0.5;
     let mut shapes = terrain_cfg.engine_shapes();
     for shape in &mut shapes {

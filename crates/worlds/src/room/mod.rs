@@ -20,6 +20,7 @@
 //! `crate::build_room` forwards to.
 
 pub mod accent;
+pub mod afoot;
 pub mod atmosphere;
 pub mod audio;
 pub mod build;
@@ -31,6 +32,8 @@ mod district;
 mod exotic;
 pub mod feature;
 pub mod fields;
+pub mod finds;
+pub mod games;
 pub mod gateway;
 pub mod grass;
 pub mod groundcover;

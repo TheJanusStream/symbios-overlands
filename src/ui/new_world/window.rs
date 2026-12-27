@@ -6,7 +6,7 @@ use bevy_egui::{EguiContexts, egui};
 use super::picks::{self, Part, Pick, Picks};
 use super::walk::{Ask, said};
 use super::{Exploring, Here, NewWorld, Said, key};
-use crate::seeded::Blueprint;
+use crate::seeded::{Blueprint, Game};
 use crate::ui::layout::UiWindow;
 use crate::ui::rolling::bar::{Bar, BarAct, bar};
 use crate::ui::rolling::grid::{self, GridAct, Tile};
@@ -669,6 +669,18 @@ fn part_line(
         Part::Life => (
             "What is heard and what moves about. The die beside it rolls others.",
             two_states("A roll draws it anew.", "Every roll keeps it as it is."),
+        ),
+        Part::Game => (
+            "What there is to play there. Where the land has no room for it, it gets another game",
+            if picks::is_picked(Pick::Game(Game::None), made) {
+                LockWords {
+                    open: "A roll may bring one.".into(),
+                    kind: Some("Every roll is a world without a game.".into()),
+                    exact: "Every roll is a world without a game.".into(),
+                }
+            } else {
+                three_states("game", &what)
+            },
         ),
     };
     let rolls = match (part, lock) {

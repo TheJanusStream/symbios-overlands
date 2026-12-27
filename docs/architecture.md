@@ -638,7 +638,8 @@ dice of its own; a quarter of seeds are a square of real Berlin instead) →
 the derivers in `crates/worlds/src/`, choosing with the words and dice of
 `crates/records/src/seeded/`, choose a landmark, compose a land for it, lay a
 town out on that land, and then fill in grass, palette, textures, light and
-weather, woods, fields and a layered ambient soundtrack → the result *is* a `RoomRecord`,
+weather, woods and fields, site a few places to find with a trail to each, lay
+out a game in every second world, and add a layered ambient soundtrack → the result *is* a `RoomRecord`,
 identical on every peer that derives it. Authored values always win; the
 derivers only fill what's unset.
 

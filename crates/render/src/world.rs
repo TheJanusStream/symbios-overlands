@@ -547,16 +547,46 @@ pub(super) fn resolve_focus(
 /// The ground-plane centroid of the record's `Absolute` placements - the
 /// built-up band a world shot should centre on. `None` for a record that
 /// places nothing absolutely.
+///
+/// A seeded world's far places and its game are not of its town, nor is what
+/// stands at such a place.
 fn settlement_centre(record: &RoomRecord) -> Option<Vec2> {
-    let mut sum = Vec2::ZERO;
-    let mut n = 0u32;
-    for placement in &record.placements {
-        if let crate::pds::Placement::Absolute { transform, .. } = placement {
-            sum += Vec2::new(transform.translation.0[0], transform.translation.0[2]);
-            n += 1;
-        }
+    use crate::seeded::names::{FIND, GAME};
+    /// As far as a place reaches from its board (m).
+    const PLACE: f32 = 20.0;
+    let stands: Vec<(&str, Vec2)> = record
+        .placements
+        .iter()
+        .filter_map(|placement| match placement {
+            crate::pds::Placement::Absolute {
+                generator_ref,
+                transform,
+                ..
+            } => {
+                let [x, _, z] = transform.translation.0;
+                Some((generator_ref.as_str(), Vec2::new(x, z)))
+            }
+            _ => None,
+        })
+        .collect();
+    let boards: Vec<Vec2> = stands
+        .iter()
+        .filter(|(name, _)| {
+            name.strip_prefix(FIND)
+                .is_some_and(|word| word.starts_with("note_"))
+        })
+        .map(|&(_, at)| at)
+        .collect();
+    let in_town = |&&(name, at): &&(&str, Vec2)| {
+        !name.starts_with(FIND)
+            && !name.starts_with(GAME)
+            && boards.iter().all(|board| board.distance(at) > PLACE)
+    };
+    let mut of_it: Vec<Vec2> = stands.iter().filter(in_town).map(|s| s.1).collect();
+    if of_it.is_empty() {
+        of_it = stands.iter().map(|s| s.1).collect();
     }
-    (n > 0).then(|| sum / n as f32)
+    (!of_it.is_empty()).then(|| of_it.iter().sum::<Vec2>() / of_it.len() as f32)
 }
 
 /// Where the walk starts and which way it goes, on the ground plane.
@@ -983,6 +1013,34 @@ fn ramped_walk(seconds: f32, pace: f32) -> (f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A world with a game and far places is looked at where its town is.
+    #[test]
+    fn the_middle_of_a_town_does_not_move_with_its_far_places() {
+        use crate::pds::{Fp3, Placement, TransformData};
+        use symbios_overlands::state::EditableRecord;
+        let placed = |name: &str, x: f32| Placement::Absolute {
+            generator_ref: name.to_owned(),
+            transform: TransformData {
+                translation: Fp3([x, 0.0, 0.0]),
+                ..Default::default()
+            },
+            snap_to_terrain: true,
+            avoid_water: false,
+            avoid_water_clearance: Default::default(),
+            seed: None,
+            params: Default::default(),
+            size: Default::default(),
+        };
+        let far = placed(&format!("{}note_0", crate::seeded::names::FIND), 400.0);
+        let mut record = RoomRecord::default_for_did("did:plc:render");
+        record.placements = vec![placed("landmark", 10.0), placed("house", 30.0)];
+        record.placements.push(far.clone());
+        record.placements.push(placed("bench", 405.0));
+        assert_eq!(settlement_centre(&record), Some(Vec2::new(20.0, 0.0)));
+        record.placements = vec![far];
+        assert_eq!(settlement_centre(&record), Some(Vec2::new(400.0, 0.0)));
+    }
 
     /// **`--first-person` looks out of a beast's seated eyes** (#1804), ahead
     /// of the axis through the root's half turn and at their own height over

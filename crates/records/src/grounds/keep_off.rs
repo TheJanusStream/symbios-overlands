@@ -13,7 +13,7 @@ use super::craft_room::CraftRooms;
 use crate::pds::{
     DefaultLanding, Fp2, Placement, RoomRecord, SovereignField, SovereignPathsConfig, TransformData,
 };
-use crate::seeded::names::{KEPT_BY_NAME, LANDMARK, ORCHARD, ORCHARD_CROWN};
+use crate::seeded::names::{LANDMARK, ORCHARD, ORCHARD_CROWN, is_kept_by_name};
 
 /// The room an arrival stands in at a world's landing (m), and the reach of
 /// the clear ground behind it the arrival camera looks from: no scatter
@@ -97,7 +97,7 @@ impl Stood for AsWritten {
 /// placement opting into Avoid Water, the seeded pipeline's marker (see
 /// `pad`), so an editor's own placements are never ground a scatter avoids -
 /// and the world's signature feature ([`FEATURE`](crate::seeded::names::FEATURE)) and its crafts' places
-/// ([`KEPT_BY_NAME`]), whose giant tree or
+/// ([`is_kept_by_name`]), whose giant tree or
 /// sea stack avoids no water and keeps its ground all the same (#1781). A
 /// place for a helicopter or an airship is kept off however it was placed
 /// (#1905), an editor's own too: a helipad dropped from the Catalogue keeps
@@ -127,9 +127,7 @@ pub fn kept_ground(record: &RoomRecord, stood: &impl Stood) -> Vec<(f32, f32, f3
         // A place for a craft keeps its ground and its craft's room however
         // it was placed (#1905): the room is the craft's, not its siting's.
         let craft = rooms.of(generator_ref);
-        if !(KEPT_BY_NAME.contains(&generator_ref.as_str())
-            || *snap_to_terrain && *avoid_water
-            || craft.is_some())
+        if !(is_kept_by_name(generator_ref) || *snap_to_terrain && *avoid_water || craft.is_some())
         {
             continue;
         }

@@ -241,7 +241,7 @@ mod tests {
     }
 
     /// The jetty stands under the name the compile keeps the scatters off
-    /// (`compile::scatter::KEPT_BY_NAME`), at its deck's height over the
+    /// (`names::is_kept_by_name`), at its deck's height over the
     /// water, its boats part of it.
     #[test]
     fn the_jetty_is_wired_at_its_decks_height() {

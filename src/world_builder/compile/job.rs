@@ -454,7 +454,7 @@ impl FingerprintPass {
                     let craft = rooms.of(generator_ref);
                     let kept = *snap_to_terrain
                         && (*avoid_water || generator_ref == crate::seeded::names::GATEWAY)
-                        || crate::seeded::names::KEPT_BY_NAME.contains(&generator_ref.as_str())
+                        || crate::seeded::names::is_kept_by_name(generator_ref)
                         || craft.is_some();
                     kept.then(|| {
                         [

@@ -275,6 +275,28 @@ pub(super) fn draw_rules_summary(ui: &mut egui::Ui, game: &RulesParams) {
     );
 }
 
+/// The line over the list for a world that was made with a game (#2120): what
+/// it is called, and a button that takes all of it away. Whether it did.
+pub(in crate::ui::room) fn seeded_game_row(
+    ui: &mut egui::Ui,
+    record: &mut crate::pds::RoomRecord,
+) -> bool {
+    let Some(title) = record.seeded_game() else {
+        return false;
+    };
+    let line = format!("This world has a game: {title}");
+    let gone = ui.horizontal_wrapped(|ui| {
+        ui.label(line);
+        ui.button("Remove this world's game")
+            .on_hover_text(
+                "Takes its board, its gates and lights and its rules away. Everything else \
+                 stays. Undo brings it back.",
+            )
+            .clicked()
+    });
+    gone.inner && record.take_away_game()
+}
+
 /// One metre measure of a zone's size, held to the sanitiser's bounds.
 /// Whether it changed.
 fn side_drag(ui: &mut egui::Ui, label: &str, value: &mut f32) -> bool {
