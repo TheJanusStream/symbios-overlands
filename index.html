@@ -683,11 +683,25 @@
             }
         }
 
+        // Meshes rest once they are laid, and a browser told so keeps them on
+        // the graphics card, which otherwise fetches them from the computer's
+        // memory in every frame (#2129). The app says when the buffers it
+        // makes are meshes, and only then: uniforms called resting were all
+        // zeros on some graphics (src/resting_meshes.rs).
+        function keepMeshesOnTheCard() {
+            const own = WebGL2RenderingContext.prototype.bufferData;
+            WebGL2RenderingContext.prototype.bufferData = function (target, data, usage, ...rest) {
+                const said = window.__overlandsLayingMeshes ? this.STATIC_DRAW : usage;
+                return own.call(this, target, data, said, ...rest);
+            };
+        }
+
         async function run() {
             try {
                 const [renderer, why] = await pickRenderer();
                 console.info('renderer: ' + renderer + ' (' + why + ')');
                 if (renderer === 'webgpu') watchDeviceLoss();
+                if (renderer === 'webgl2') keepMeshesOnTheCard();
                 const bundle = BUNDLES[renderer];
                 const { default: init } = await import(bundle.js);
                 try {

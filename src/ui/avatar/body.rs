@@ -308,12 +308,18 @@ fn roll_switched(body: &mut EngineAvatarRecord) {
 /// viewer's family picker. A body this build cannot read counts as the
 /// person it is drawn as, so picking a person on one rolls nothing, as
 /// before.
-fn body_kind(body: &EngineAvatarRecord) -> RiggedKind {
-    match RiggedKind::of_record(body) {
+///
+/// And whether it is one of the animals that come in species: they are as
+/// four-legged as the older beasts, and going from one to the other is a
+/// switch all the same.
+fn body_kind(body: &EngineAvatarRecord) -> (RiggedKind, bool) {
+    let kind = match RiggedKind::of_record(body) {
         RiggedKind::Unknown => RiggedKind::Person,
         RiggedKind::Winged(_) => RiggedKind::Winged(symbios_avatar::WingedFamily::Bird),
         kind => kind,
-    }
+    };
+    let of_a_species = matches!(body.archetype, symbios_avatar::Archetype::Animal(_));
+    (kind, of_a_species)
 }
 
 /// The name field's typed text while it differs from what the record keeps
@@ -518,8 +524,9 @@ fn draw_body_sections(
             if now != was {
                 roll_switched(engine);
                 outcome.label = Some(String::from(match now {
-                    RiggedKind::Beast => "switch to a four-legged body",
-                    RiggedKind::Winged(_) => "switch to a winged body",
+                    (RiggedKind::Beast, true) => "switch to an animal",
+                    (RiggedKind::Beast, false) => "switch to a four-legged body",
+                    (RiggedKind::Winged(_), _) => "switch to a winged body",
                     _ => "switch to a person",
                 }));
             }
@@ -1068,6 +1075,33 @@ mod tests {
             beasts.push(body.archetype);
         }
         assert_ne!(beasts[0], beasts[1], "two seeds rolled one beast");
+    }
+
+    /// The same for the animals that come in species, from a person and from
+    /// an older beast, which is as four-legged as they are: the seed rolls
+    /// one, not the viewer's default wolf, and it lies on its own collider.
+    #[test]
+    fn switching_to_an_animal_rolls_one_from_whatever_was_worn() {
+        use symbios_avatar::Archetype;
+        let mut rolled = Vec::new();
+        for did in ["did:plc:kind-switch", "did:plc:kind-switch-2"] {
+            let mut record = tuned_person(did);
+            for first in ["animal", "quadruped", "animal"] {
+                let driven = drive(&mut record, first);
+                assert!(driven.changed, "{did}: no switch to {first}");
+                let body = worn_body(&record).expect("still resolved").clone();
+                if first == "animal" {
+                    assert_eq!(driven.label.as_deref(), Some("switch to an animal"));
+                    let fitted = crate::pds::avatar::fit_on_foot(&body, on_foot(&record));
+                    assert!(fitted.is_lying());
+                    assert_eq!(on_foot(&record), &fitted, "{did}: another's collider");
+                    rolled.push(body.archetype);
+                }
+            }
+        }
+        assert_eq!(rolled[0], rolled[1], "one seed, one animal");
+        assert_ne!(rolled[0], rolled[2], "two seeds rolled one animal");
+        assert!(!rolled.contains(&Archetype::Animal(Default::default())));
     }
 
     /// **Every edit of a beast's body refits its collider in the same

@@ -71,8 +71,14 @@ impl Order {
         }
     }
 
-    /// The next step, if there is a hand for it. Answers what is said of the avatar once, when that is known.
-    pub fn go_on(&mut self, sitter: &Sitter, atlas: u32, hands: &mut Hands) -> Option<AvatarWords> {
+    /// The next step, if there is a hand for it: a body is built with a skin as wide as `atlas` has it. Answers what is
+    /// said of the avatar once, when that is known.
+    pub fn go_on(
+        &mut self,
+        sitter: &Sitter,
+        atlas: fn(&symbios_avatar::AvatarRecord) -> u32,
+        hands: &mut Hands,
+    ) -> Option<AvatarWords> {
         match self {
             Self::Waiting if hands.making > 0 => {
                 hands.making -= 1;
@@ -95,7 +101,7 @@ impl Order {
                 *self = match rigged {
                     Some(rigged) => {
                         let hat = hat_worn(&rigged.body, &rigged.attachments);
-                        let job = rigged_build_job(&rigged.body, atlas, hat);
+                        let job = rigged_build_job(&rigged.body, atlas(&rigged.body), hat);
                         Self::Building(record, crate::offload::offload(job))
                     }
                     None => Self::Ready(record, Ready::Craft),

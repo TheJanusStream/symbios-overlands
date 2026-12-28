@@ -18,7 +18,8 @@
 //! - **What is not the world's doing does not count** ([`Watch::see`]): a world
 //!   still being built, a window nobody looks at, one long pause.
 //!
-//! Everything that draws at a setting reads it through [`Drawn`]. The render
+//! Everything that draws at a setting reads it through [`Drawn`]. How much fur
+//! an animal wears is no setting, only a step's ([`Step::fur`]). The render
 //! tool and the agent client never watch their frames, so they draw what the
 //! settings say.
 
@@ -27,6 +28,7 @@ use std::time::Duration;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
+use bevy_symbios_avatar::{FurLod, FurStep};
 
 use crate::config::detail as cfg;
 use crate::diagnostics::{MetricsRegistry, names};
@@ -103,6 +105,20 @@ impl Step {
             Self::Lean => Some((GrassQuality::Off, cfg::LEAN_COVER_M, SunShadows::Off)),
         }
     }
+
+    /// The fur the animals wear at this step.
+    fn fur(self) -> FurLod {
+        let (steps, budget) = match self {
+            Self::Full => cfg::FUR,
+            Self::Light => cfg::LIGHT_FUR,
+            Self::Lean => cfg::LEAN_FUR,
+        };
+        let steps = steps
+            .iter()
+            .map(|&(until, layers)| FurStep { until, layers })
+            .collect();
+        FurLod { steps, budget }
+    }
 }
 
 /// How far the picture has gone down. Only the game has one.
@@ -117,9 +133,17 @@ pub(crate) struct Drawn<'w> {
 }
 
 impl Drawn<'_> {
-    fn cap(&self) -> Option<(GrassQuality, f32, SunShadows)> {
+    /// The step in force: none down where the person refused them.
+    fn step(&self) -> Step {
         let eases = self.settings.as_ref().is_none_or(|s| s.ease_off);
-        self.eased.as_ref().filter(|_| eases)?.0.cap()
+        self.eased
+            .as_ref()
+            .filter(|_| eases)
+            .map_or(Step::Full, |eased| eased.0)
+    }
+
+    fn cap(&self) -> Option<(GrassQuality, f32, SunShadows)> {
+        self.step().cap()
     }
 
     pub(crate) fn grass(&self) -> GrassQuality {
@@ -315,6 +339,17 @@ fn switch_sun_shadows(
     }
 }
 
+/// Gives the animals the fur of the step in force. Every one of them is
+/// dressed anew for it, so it is written only when the step is another.
+fn thin_the_fur(drawn: Drawn, mut worn: Local<Option<Step>>, fur: Option<ResMut<FurLod>>) {
+    let step = drawn.step();
+    if let Some(mut fur) = fur
+        && worn.replace(step) != Some(step)
+    {
+        fur.set_if_neq(step.fur());
+    }
+}
+
 /// The game's own: the render tool and the agent draw what they are asked.
 pub struct DetailPlugin;
 
@@ -328,7 +363,7 @@ impl Plugin for DetailPlugin {
                     (arrive, ease_off)
                         .chain()
                         .run_if(in_state(AppState::InGame)),
-                    switch_sun_shadows,
+                    (switch_sun_shadows, thin_the_fur),
                 )
                     .chain(),
             );
@@ -445,6 +480,53 @@ mod tests {
             drawn(spare, Some(Step::Light)),
             (GrassQuality::Off, 50.0, SunShadows::Off)
         );
+    }
+
+    /// Fur goes with the steps, comes back when they are refused, and is left
+    /// alone in between: a write would dress every animal anew.
+    #[test]
+    fn the_fur_thins_with_the_steps() {
+        #[derive(Resource, Default)]
+        struct Written(usize);
+
+        let mut app = App::new();
+        app.init_resource::<LocalSettings>()
+            .init_resource::<Eased>()
+            .init_resource::<Written>()
+            .insert_resource(FurLod {
+                steps: Vec::new(),
+                budget: 0,
+            })
+            .add_systems(
+                Update,
+                (
+                    thin_the_fur,
+                    |fur: Res<FurLod>, mut written: ResMut<Written>| {
+                        written.0 += usize::from(fur.is_changed());
+                    },
+                )
+                    .chain(),
+            );
+        let layers = |app: &mut App| {
+            app.update();
+            app.update();
+            app.world().resource::<FurLod>().clone()
+        };
+        assert_eq!(layers(&mut app), Step::Full.fur());
+        app.world_mut().resource_mut::<Eased>().0 = Step::Lean;
+        assert_eq!(layers(&mut app), Step::Lean.fur());
+        assert_eq!(app.world().resource::<Written>().0, 2);
+        app.world_mut().resource_mut::<LocalSettings>().ease_off = false;
+        assert_eq!(layers(&mut app), Step::Full.fur());
+
+        // Each step is less than the one before it, and steps end further and
+        // further off, with fewer and fewer layers.
+        let steps = [Step::Full, Step::Light, Step::Lean].map(Step::fur);
+        assert!(steps.is_sorted_by(|a, b| a.budget > b.budget));
+        for fur in &steps {
+            assert!(fur.steps.is_sorted_by(|a, b| a.until < b.until));
+            assert!(fur.steps.is_sorted_by(|a, b| a.layers > b.layers));
+        }
     }
 
     /// Down in a slow world, one step up in the next, and no further.

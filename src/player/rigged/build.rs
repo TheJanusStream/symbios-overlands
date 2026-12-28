@@ -13,8 +13,8 @@ use crate::player::visuals::{rigged_build_job, rigged_root_offset, settled_atlas
 use crate::state::{LiveAvatarRecord, LocalPlayer, RemotePeer};
 
 use super::{
-    DRAFT_ATLAS, RiggedApplied, RiggedBuild, RiggedBuildFailed, RiggedRoot, RiggedSettle,
-    RiggedSteady, RiggedTrail, SETTLE_SECS, next_room_seed,
+    RiggedApplied, RiggedBuild, RiggedBuildFailed, RiggedRoot, RiggedSettle, RiggedSteady,
+    RiggedTrail, SETTLE_SECS, draft_atlas, next_room_seed,
 };
 use crate::pds::avatar::RiggedKind;
 
@@ -188,7 +188,11 @@ pub(in crate::player) fn kick_rigged_builds(
                         .get(chassis)
                         .ok()
                         .is_none_or(|s| now - s.changed_at >= SETTLE_SECS);
-                    let atlas = if settled { full_atlas } else { DRAFT_ATLAS };
+                    let atlas = if settled {
+                        full_atlas
+                    } else {
+                        draft_atlas(&resolved.body)
+                    };
                     let atlas_owed = built.is_some_and(|built| built.atlas < atlas);
                     // A record whose last build FAILED is reconciled: there is
                     // nothing left to try (#1255). The atlas ladder is skipped

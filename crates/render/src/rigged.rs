@@ -1158,8 +1158,23 @@ const HEAD_MARGIN: f32 = 1.25;
 /// above the skull's centre ([`Socket::Crown`]'s anchor is the head joint,
 /// carrying the skull's radius). A tall body and a short one both fill the
 /// tile, because the span is theirs. `None` for a body with no head.
+///
+/// An animal's head is as long as it is high and carries its ears on top, so it
+/// is the sphere over every joint of its first head, which has one at the nose.
 pub(crate) fn head_frame(rig: &symbios_avatar::Rig) -> Option<HeadFrame> {
     let skull = Socket::Crown.anchor(rig)?;
+    if rig.anatomy.head == symbios_avatar::HeadKind::Beast {
+        let first = |joint: &usize| !rig.twins.iter().any(|twin| twin.joint == *joint);
+        let held = rig.in_zone(symbios_avatar::Zone::Head).into_iter();
+        let places = held.filter(first).map(|joint| rig.joints[joint].position);
+        let (min, max) = places.fold((skull.position, skull.position), |(min, max), at| {
+            (min.min(at), max.max(at))
+        });
+        return Some(HeadFrame {
+            centre: (min + max) * 0.5,
+            radius: (max.distance(min) * 0.5).max(skull.radius) * HEAD_MARGIN,
+        });
+    }
     let neck = Socket::Neck.anchor(rig)?.position;
     let top = skull.position + Vec3::Y * skull.radius * HAIR_ROOM;
     Some(HeadFrame {

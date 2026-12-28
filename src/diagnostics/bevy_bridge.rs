@@ -142,6 +142,8 @@ struct AssetStores<'w> {
     /// The avatar skin's (#2001, bevy_symbios_avatar 0.27): one per skin mesh
     /// per body; absent where `AvatarPlugin` is not built over an asset server.
     skins: Option<Res<'w, Assets<bevy_symbios_avatar::SkinMaterial>>>,
+    /// The animals' standing fur's: one per animal, on the same terms.
+    furs: Option<Res<'w, Assets<bevy_symbios_avatar::FurMaterial>>>,
     images: Res<'w, Assets<Image>>,
 }
 
@@ -247,7 +249,8 @@ fn scrape_bevy_diagnostics(
         names::RUNTIME_MATERIAL_HANDLE_COUNT,
         (assets.materials.len()
             + assets.weathered.as_ref().map_or(0, |w| w.len())
-            + assets.skins.as_ref().map_or(0, |s| s.len())) as f64,
+            + assets.skins.as_ref().map_or(0, |s| s.len())
+            + assets.furs.as_ref().map_or(0, |f| f.len())) as f64,
     );
     // Image-asset registry: the dominant memory consumer across a region re-seed
     // and the one the mesh/material counts miss (caches retain `Handle<Image>`) -
@@ -839,11 +842,12 @@ mod tests {
     /// #2001: since bevy_symbios_avatar 0.27 (its #64) a body's skin is a
     /// `SkinMaterial`, kept in a store of its own, so the material gauge reads
     /// that store beside the plain one: without it every skin mesh dropped out
-    /// of the count, and a skin leak would not have shown. A world without the
-    /// store (a headless tool, a test) still counts the rest.
+    /// of the count, and a skin leak would not have shown. An animal's fur is a
+    /// `FurMaterial` in a third store. A world without them (a headless tool, a
+    /// test) still counts the rest.
     #[test]
     fn the_material_gauge_counts_the_avatar_skin() {
-        use bevy_symbios_avatar::{SkinExtension, SkinMaterial};
+        use bevy_symbios_avatar::{FurExtension, FurMaterial, SkinExtension, SkinMaterial};
 
         let gauge = |with_skin_store: bool| {
             let mut app = App::new();
@@ -868,19 +872,24 @@ mod tests {
                     })
                 })
                 .collect();
+            let mut furs = Assets::<FurMaterial>::default();
+            let _fur = furs.add(FurMaterial {
+                base: StandardMaterial::default(),
+                extension: FurExtension::default(),
+            });
             if with_skin_store {
-                app.insert_resource(skins);
+                app.insert_resource(skins).insert_resource(furs);
             }
             app.update();
             app.world()
                 .resource::<MetricsRegistry>()
                 .gauge_latest(names::RUNTIME_MATERIAL_HANDLE_COUNT)
         };
-        assert_eq!(gauge(true), Some(3.0), "one plain material and two skins");
+        assert_eq!(gauge(true), Some(4.0), "one plain, two skins and a fur");
         assert_eq!(
             gauge(false),
             Some(1.0),
-            "no skin store, the plain one alone"
+            "neither store, the plain one alone"
         );
     }
 

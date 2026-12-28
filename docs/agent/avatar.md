@@ -53,7 +53,7 @@ body, or a worn item by its record) and the node's place in it.
   avatar`, unsaved until `A save avatar`. What you wear or hold comes along to a
   person or an animal, and parts you put on a craft to the next craft
   (`--leave-mine` leaves them; `own_things_kept` counts them).
-- A recipe is a line of text such as `7:kind=beast/dog,strange=0.8`: a seed and
+- A recipe is a line of text such as `7:kind=beast/fox,cartoon=0.8`: a seed and
   the lines that are not its own. Change one and use it: `kind`, `style`,
   `ornate`, `wear`, `strange`, `cartoon` say themselves; a part such as `hair`
   is a number, and another number is other hair.
@@ -445,24 +445,43 @@ wrong and the offsets need tuning".
 
 ## A four-legged body
 
-A rigged body can be a dog, a cat or a horse instead of a person, or a cross
-of them (#1799). In the Avatar window's Body tab, `quadruped` rolls one from
-the body's seed and `humanoid` rolls a person back (`A ui click "Avatar > body
-> quadruped"`), or send a whole body with `A avatar set /body ...`. Either way
-its collider, walk, run, weight and jump follow the body in the same undo step,
-and `status.locomotion` reads `four_legged`. Others see the new body once it is
-saved (`A save avatar --wait`), like any rigged sculpt.
+A rigged body can be an animal instead of a person: one of a **species**, or a
+cross of two of one family (#2128). There are a wolf, a fox, a retriever, a
+corgi, a nine-tailed fox and a three-headed hound; cats and horses are still
+drawn the older way, as families that cross (#1799).
+
+- **By name**: `A avatar use "7:kind=beast/wolf"`, or
+  `kind=beast/wolf+fox/0.4` for a cross that is four tenths a fox; a name of
+  several words takes hyphens, `beast/nine-tailed-fox`. The Catalogue has one of
+  each species.
+- **In the Avatar window's Body tab**, `animal` rolls one from the body's seed,
+  `quadruped` a cat, a horse or an old dog, and `humanoid` a person (`A ui click
+  "Avatar > body > animal"`). Under it are the family and the species, what it
+  is crossed with and how far, a dozen sliders from young to long-furred, how
+  many heads and tails it has, and its coat: any coat goes on any species, and
+  six colours of its own go over it.
+- **As a record**, with `A avatar set /body ...`: an `archetype` of
+  `network.symbios.avatar.defs#animal`, its `species` by name, `traits` in
+  thousandths, `coat` by name.
+
+Either way its collider, walk, run, weight and jump follow the body in the same
+undo step, and `status.locomotion` reads `four_legged`. Others see the new body
+once it is saved (`A save avatar --wait`), like any rigged sculpt.
 
 An account can also start as one: one seed in eight of those on foot is a
 beast, about one avatar in 48 (#1808). Offline,
-`A start --offline --stand-in did:plc:agentofflinebeast22222ia` is a dog, and
-the render tool's `--family-seeds beast` lists more seeds.
+`A start --offline --stand-in did:plc:agentofflinebeast22222ia` is a wolf
+crossed with a nine-tailed fox, and the render tool's `--family-seeds beast`
+lists more seeds.
 
 - **It walks as a person does**: `walk-to`, `follow`, Shift to run, swimming.
   `look --view eyes` looks from its own eyes.
 - **Its collider lies along its trunk** and cannot be set by hand: the body is
-  what sizes it. The default dog is 0.88 m long and 0.36 m deep, the cat 0.69
-  by 0.29, the horse 2.28 by 0.89.
+  what sizes it. The default cat is 0.69 m long and 0.29 m deep, the horse 2.28
+  by 0.89.
+- **Its fur stands up where a camera is near** and is painted farther off, so it
+  looks shaggier at arm's length than across a street. That is each viewer's
+  own machine's doing, and a slow one draws less of it.
 - **It gestures at what it says**, as a person does. A greeting's words wag, a
   thanks plays a bow, a yes tilts the head, and a no plays nothing. `sit`, `lie
   down` and `get up` (or `up`) are a beast's alone and mean nothing to a person.

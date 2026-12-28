@@ -6,7 +6,7 @@ use super::for_tests::finished;
 use super::*;
 use crate::pds::AvatarRecord;
 use crate::pds::avatar::locomotion::LocomotionPreset as _;
-use crate::pds::avatar::locomotion::default_beast;
+use crate::pds::avatar::locomotion::{Beast, default_beast};
 use crate::pds::avatar::wardrobe::{EngineAvatarRecord, engine_default_for_did};
 use crate::player::emote::Emote;
 use crate::player::humanoid::{WaterColumn, WaterState, water_state};
@@ -22,12 +22,11 @@ use bevy_symbios_multiuser::prelude::*;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 use symbios_avatar::anim::emote;
-use symbios_avatar::plan::Family;
 use symbios_avatar::{Avatar, AvatarConfig, Rig, Zone};
 use symbios_texture::TextureMap;
 
 const FRAME: f32 = 1.0 / 60.0;
-const FAMILIES: [Family; 3] = [Family::Dog, Family::Cat, Family::Horse];
+const FAMILIES: [Beast; 7] = Beast::ALL;
 
 /// Whose chassis a body hangs under: the two read their record and their
 /// speed differently.
@@ -162,6 +161,7 @@ fn copy_of(avatar: &Avatar) -> Avatar {
         finish: avatar.finish.as_ref().map(texture),
         budget: avatar.budget,
         far_hair: avatar.far_hair.clone(),
+        pelt: avatar.pelt.clone(),
         parts: avatar.parts.clone(),
     }
 }
@@ -298,8 +298,8 @@ fn pelvis_drop(app: &App, root: Entity, chassis: Entity) -> f32 {
 #[test]
 fn a_sitting_beast_stays_seated_through_a_rebuild() {
     for under in [Under::Local, Under::Peer] {
-        let record = beast_record(Family::Dog);
-        let body = default_beast(Family::Dog);
+        let record = beast_record(Beast::Dog);
+        let body = default_beast(Beast::Dog);
         let offset = crate::player::visuals::rigged_root_offset(&record);
         let mut app = app();
         let chassis = chassis(&mut app, under, record, Vec3::Y * offset);
@@ -367,8 +367,8 @@ fn a_sitting_beast_stays_seated_through_a_rebuild() {
 /// frame.
 #[test]
 fn a_beast_going_down_carries_on_through_a_rebuild() {
-    let record = beast_record(Family::Dog);
-    let body = default_beast(Family::Dog);
+    let record = beast_record(Beast::Dog);
+    let body = default_beast(Beast::Dog);
     let offset = crate::player::visuals::rigged_root_offset(&record);
     let mut app = app();
     let chassis = chassis(&mut app, Under::Peer, record, Vec3::Y * offset);
@@ -402,7 +402,7 @@ fn a_beast_going_down_carries_on_through_a_rebuild() {
 #[test]
 fn only_a_beast_carries_its_driver_and_only_its_own() {
     let person = engine_default_for_did("did:plc:rebuild-test");
-    let beast = default_beast(Family::Dog);
+    let beast = default_beast(Beast::Dog);
     let mut app = app();
     let record = person_record("did:plc:rebuild-test");
 
@@ -490,7 +490,7 @@ fn a_carried_driver_runs_on_any_other_beast() {
         .collect();
     let mut counts = std::collections::BTreeSet::new();
     for seed in 0..40i64 {
-        let mut record = default_beast(Family::Dog);
+        let mut record = default_beast(Beast::Dog);
         record.reroll(seed);
         counts.insert(
             Rig::from_skeleton(&record.skeleton())
@@ -507,7 +507,7 @@ fn a_carried_driver_runs_on_any_other_beast() {
     let chassis = chassis(
         &mut app,
         Under::Peer,
-        beast_record(Family::Dog),
+        beast_record(Beast::Dog),
         Vec3::Y * 0.2,
     );
     land(&mut app, chassis, &shapes[0], 64, 0.2);
@@ -631,7 +631,7 @@ fn a_body_hangs_from_the_collider_its_record_says() {
     for under in [Under::Local, Under::Peer] {
         let person = person_record("did:plc:hang-test");
         let tall = crate::player::visuals::rigged_root_offset(&person);
-        let lying = beast_record(Family::Dog);
+        let lying = beast_record(Beast::Dog);
         let low = crate::player::visuals::rigged_root_offset(&lying);
         assert!(low < tall * 0.5);
 
@@ -692,7 +692,7 @@ fn a_body_hangs_from_the_collider_its_record_says() {
         // under a chassis gone up to a person's height.
         let mut app = crate::player::rigged::beast_tests::app();
         let chassis2 = self::chassis(&mut app, under, lying.clone(), Vec3::Y * low);
-        land(&mut app, chassis2, &default_beast(Family::Dog), 64, low);
+        land(&mut app, chassis2, &default_beast(Beast::Dog), 64, low);
         run(&mut app, 0.1);
         let root = root_of(&mut app, chassis2);
         assert_eq!(hang(&app, root), -low);
@@ -711,7 +711,7 @@ fn a_body_lands_at_the_hang_its_record_says_now() {
     for under in [Under::Local, Under::Peer] {
         let person = person_record("did:plc:landing-test");
         let tall = crate::player::visuals::rigged_root_offset(&person);
-        let low = crate::player::visuals::rigged_root_offset(&beast_record(Family::Dog));
+        let low = crate::player::visuals::rigged_root_offset(&beast_record(Beast::Dog));
         let mut app = app();
         let chassis = chassis(&mut app, under, person, Vec3::Y * tall);
         let body = engine_default_for_did("did:plc:landing-test");
@@ -838,10 +838,10 @@ fn creeping_peer(
 /// touched: it reads what the playout does.
 #[test]
 fn a_creeping_peer_stays_at_rest() {
-    let dog = default_beast(Family::Dog);
+    let dog = default_beast(Beast::Dog);
     for (creep, hz) in [(0.012, 60.0), (0.012, 144.0), (0.09, 60.0), (0.09, 144.0)] {
         let (app, root, played, read) =
-            creeping_peer(creep, hz, 8.0, Some("Sit"), &dog, beast_record(Family::Dog));
+            creeping_peer(creep, hz, 8.0, Some("Sit"), &dog, beast_record(Beast::Dog));
         println!("creeping {creep} m/s at {hz} Hz plays out at up to {played:.3} m/s");
         assert!(
             played > 0.1,
@@ -855,7 +855,7 @@ fn a_creeping_peer_stays_at_rest() {
         assert_eq!(read, 0.0, "the fill read a creep of {creep} m/s at {hz} Hz");
     }
     let (app, root, played, _) =
-        creeping_peer(0.0, 60.0, 2.0, Some("Sit"), &dog, beast_record(Family::Dog));
+        creeping_peer(0.0, 60.0, 2.0, Some("Sit"), &dog, beast_record(Beast::Dog));
     assert_eq!(played, 0.0);
     assert_eq!(gesture_of(&app, root).as_deref(), Some("Sit"));
 
@@ -879,11 +879,11 @@ fn a_creeping_peer_stays_at_rest() {
 /// crossing of the hold at most.
 #[test]
 fn a_peer_walking_off_gets_up_at_its_real_speed() {
-    let record = beast_record(Family::Dog);
+    let record = beast_record(Beast::Dog);
     let offset = crate::player::visuals::rigged_root_offset(&record);
     let mut app = app();
     let chassis = chassis(&mut app, Under::Peer, record, Vec3::Y * offset);
-    land(&mut app, chassis, &default_beast(Family::Dog), 64, offset);
+    land(&mut app, chassis, &default_beast(Beast::Dog), 64, offset);
     run(&mut app, 0.5);
     let root = root_of(&mut app, chassis);
     for (speed, late) in [(1.0, 5), (0.2, 20)] {
@@ -1030,7 +1030,7 @@ fn a_beast_surfaces_with_its_head_out() {
         .map(|&family| (format!("{family:?}"), default_beast(family)))
         .collect();
     for seed in 0..6i64 {
-        let mut record = default_beast(Family::Dog);
+        let mut record = default_beast(Beast::Dog);
         record.reroll(seed);
         bodies.push((format!("roll {seed}"), record));
     }
@@ -1106,7 +1106,7 @@ fn a_beast_surfaces_with_its_head_out() {
 /// over the water, by more than its capsule's radius.
 #[test]
 fn a_beast_afloat_is_read_by_the_top_of_its_column() {
-    let mut record = beast_record(Family::Cat);
+    let mut record = beast_record(Beast::Cat);
     let crate::pds::LocomotionConfig::Humanoid(p) = &mut record.locomotion else {
         panic!("on foot")
     };
@@ -1119,7 +1119,7 @@ fn a_beast_afloat_is_read_by_the_top_of_its_column() {
     let mut app = app();
     app.insert_resource(pond());
     let chassis = chassis(&mut app, Under::Peer, record, Vec3::Y * floated);
-    land(&mut app, chassis, &default_beast(Family::Cat), 64, radius);
+    land(&mut app, chassis, &default_beast(Beast::Cat), 64, radius);
     let root = root_of(&mut app, chassis);
     app.world_mut()
         .get_mut::<Drive>(root)
@@ -1148,8 +1148,8 @@ fn a_beast_afloat_is_read_by_the_top_of_its_column() {
 #[test]
 fn a_rebuild_keeps_a_beasts_swim_its_lift_and_its_stride() {
     // Between the thresholds, in water that does not start a swim.
-    let record = beast_record(Family::Dog);
-    let body = default_beast(Family::Dog);
+    let record = beast_record(Beast::Dog);
+    let body = default_beast(Beast::Dog);
     let crate::pds::LocomotionConfig::Humanoid(p) = &record.locomotion else {
         panic!("on foot")
     };
@@ -1369,7 +1369,7 @@ fn probe_a_beasts_triangles() {
     }
     let mut rows: Vec<(usize, usize)> = Vec::new();
     for seed in 0..48i64 {
-        let mut record = default_beast(Family::Dog);
+        let mut record = default_beast(Beast::Dog);
         record.reroll(seed);
         let Some(avatar) = Avatar::build_with(
             &record,
@@ -1452,7 +1452,7 @@ fn a_chat_line_plays_what_its_body_knows() {
         ("the weather is fine", None),
     ] {
         let (mut app, chassis, root) =
-            speaking(beast_record(Family::Dog), &default_beast(Family::Dog));
+            speaking(beast_record(Beast::Dog), &default_beast(Beast::Dog));
         say(&mut app, chassis, text);
         assert_eq!(
             gesture_of(&app, root).as_deref(),
@@ -1508,7 +1508,7 @@ fn every_beast_emote_is_a_gesture_of_its_own() {
 fn a_beast_told_to_sit_stays_until_told_to_get_up() {
     for (down, up) in [("sit", "get up"), ("lie down", "up")] {
         let (mut app, chassis, root) =
-            speaking(beast_record(Family::Dog), &default_beast(Family::Dog));
+            speaking(beast_record(Beast::Dog), &default_beast(Beast::Dog));
         let at = app
             .world()
             .get::<Transform>(chassis)
@@ -1568,7 +1568,7 @@ fn dressing_app() -> App {
 }
 
 /// A record on foot wearing the catalogue's `slugs` on `body`.
-fn wearing(family: Family, body: &EngineAvatarRecord, slugs: &[&str]) -> AvatarRecord {
+fn wearing(family: Beast, body: &EngineAvatarRecord, slugs: &[&str]) -> AvatarRecord {
     let mut record = AvatarRecord::wearing("3jzfcijpj2z2a");
     record.locomotion = beast_record(family).locomotion;
     let attachments = slugs
@@ -1651,9 +1651,9 @@ fn a_beast_and_a_person_each_leave_off_what_is_not_theirs() {
         "circlet",
     ];
     let person = engine_default_for_did("did:plc:wear-person");
-    let beast = default_beast(Family::Dog);
+    let beast = default_beast(Beast::Dog);
     for under in [Under::Local, Under::Peer] {
-        let record = wearing(Family::Dog, &beast, &slugs);
+        let record = wearing(Beast::Dog, &beast, &slugs);
         let offset = crate::player::visuals::rigged_root_offset(&record);
         let mut app = dressing_app();
         let chassis = chassis(&mut app, under, record, Vec3::Y * offset);
@@ -1667,7 +1667,7 @@ fn a_beast_and_a_person_each_leave_off_what_is_not_theirs() {
 
         // The owner changes body: the record changes with it, as the editor
         // leaves it, and the build lands.
-        let as_person = wearing(Family::Dog, &person, &slugs);
+        let as_person = wearing(Beast::Dog, &person, &slugs);
         match under {
             Under::Local => {
                 app.insert_resource(LiveAvatarRecord(as_person));
@@ -1688,7 +1688,7 @@ fn a_beast_and_a_person_each_leave_off_what_is_not_theirs() {
         );
 
         // And back.
-        let as_beast = wearing(Family::Dog, &beast, &slugs);
+        let as_beast = wearing(Beast::Dog, &beast, &slugs);
         match under {
             Under::Local => {
                 app.insert_resource(LiveAvatarRecord(as_beast));
@@ -1719,8 +1719,8 @@ fn a_beast_and_a_person_each_leave_off_what_is_not_theirs() {
 fn what_a_sitting_beast_wears_survives_its_rebuild() {
     let slugs = ["beast_collar", "saddle_pad", "ear_bow"];
     for under in [Under::Local, Under::Peer] {
-        let body = default_beast(Family::Dog);
-        let record = wearing(Family::Dog, &body, &slugs);
+        let body = default_beast(Beast::Dog);
+        let record = wearing(Beast::Dog, &body, &slugs);
         let offset = crate::player::visuals::rigged_root_offset(&record);
         let mut app = dressing_app();
         let chassis = chassis(&mut app, under, record, Vec3::Y * offset);
@@ -1792,11 +1792,11 @@ fn a_collar_and_a_pad_follow_a_resting_body() {
             .expect("a posed joint")
     };
     for (family, gesture) in [
-        (Family::Dog, "Sit"),
-        (Family::Cat, "Sit"),
-        (Family::Dog, "Lie Down"),
-        (Family::Horse, "Lie Down"),
-        (Family::Horse, "Sit"),
+        (Beast::Dog, "Sit"),
+        (Beast::Cat, "Sit"),
+        (Beast::Dog, "Lie Down"),
+        (Beast::Horse, "Lie Down"),
+        (Beast::Horse, "Sit"),
     ] {
         let body = default_beast(family);
         let record = wearing(family, &body, &["beast_collar", "saddle_pad"]);
@@ -2002,10 +2002,10 @@ fn patch_at(patch: &bevy_symbios_avatar::GroundPatch, x: f32, z: f32) -> f32 {
 fn a_beast_on_a_slope_is_handed_the_slope_in_its_own_frame() {
     const GRADE: f32 = 0.2;
     for (family, under) in [
-        (Family::Dog, Under::Local),
-        (Family::Cat, Under::Peer),
-        (Family::Horse, Under::Local),
-        (Family::Horse, Under::Peer),
+        (Beast::Dog, Under::Local),
+        (Beast::Cat, Under::Peer),
+        (Beast::Horse, Under::Local),
+        (Beast::Horse, Under::Peer),
     ] {
         let record = beast_record(family);
         let body = default_beast(family);
@@ -2071,8 +2071,8 @@ fn a_beast_on_a_slope_is_handed_the_slope_in_its_own_frame() {
 #[test]
 fn only_a_beast_on_the_terrain_is_handed_it() {
     let slope = |_: f32, z: f32| -3.0 - 0.2 * z;
-    let record = beast_record(Family::Dog);
-    let body = default_beast(Family::Dog);
+    let record = beast_record(Beast::Dog);
+    let body = default_beast(Beast::Dog);
     let on = |lift: f32| Transform::from_xyz(0.0, slope(0.0, 0.0) + drop_of(&record) + lift, 0.0);
     for under in [Under::Local, Under::Peer] {
         let standing = filled_over(terrain(slope), None, under, record.clone(), &body, on(0.0));
@@ -2162,7 +2162,7 @@ fn block(min: Vec3, max: Vec3) -> (Vec3, Transform) {
 /// is what the physics says it rests on. A peer has no collider and is
 /// played out exactly at `place`, so a peer's `place` is where a local
 /// chassis came to rest ([`rest_place`]).
-fn standing(app: &mut App, under: Under, family: Family, place: Transform) -> (Entity, Entity) {
+fn standing(app: &mut App, under: Under, family: Beast, place: Transform) -> (Entity, Entity) {
     let record = beast_record(family);
     let offset = crate::player::visuals::rigged_root_offset(&record);
     let chassis = match under {
@@ -2194,7 +2194,7 @@ fn standing(app: &mut App, under: Under, family: Family, place: Transform) -> (E
 fn rest_place(
     ground: &dyn Fn(f32, f32) -> f32,
     solids: &[(Vec3, Transform)],
-    family: Family,
+    family: Beast,
     place: Transform,
 ) -> Transform {
     let mut app = grounded(ground, solids);
@@ -2208,7 +2208,7 @@ fn beast_resting(
     ground: &dyn Fn(f32, f32) -> f32,
     solids: &[(Vec3, Transform)],
     under: Under,
-    family: Family,
+    family: Beast,
     place: Transform,
 ) -> (App, Entity, Entity) {
     let place = match under {
@@ -2242,7 +2242,7 @@ fn drawn_soles(app: &App, root: Entity) -> Vec<Vec3> {
 }
 
 /// A beast's lying capsule, read off the body `family` defaults to.
-fn capsule_of(family: Family) -> crate::pds::avatar::locomotion::LyingCapsule {
+fn capsule_of(family: Beast) -> crate::pds::avatar::locomotion::LyingCapsule {
     crate::pds::avatar::locomotion::LyingCapsule::of(&built(&default_beast(family), 64).rig)
         .expect("a beast lies along its trunk")
 }
@@ -2272,7 +2272,7 @@ fn a_beast_on_a_floor_cut_into_a_hillside_stands_on_the_floor() {
             Vec3::new(-4.0, -4.0 * grade - 1.0, -4.0),
             Vec3::new(4.0, top, 4.0),
         );
-        for family in [Family::Horse, Family::Dog] {
+        for family in Beast::BUILDS {
             let capsule = capsule_of(family);
             let record = beast_record(family);
             // Its front a hand short of the edge: the rig's +Z is the
@@ -2335,7 +2335,7 @@ fn a_beast_at_a_pads_uphill_edge_puts_its_fore_feet_on_the_pad() {
         Vec3::new(-3.0, -6.0 * grade - 1.0, 0.0),
         Vec3::new(3.0, 0.0, 6.0),
     );
-    for family in [Family::Horse, Family::Dog] {
+    for family in Beast::BUILDS {
         let capsule = capsule_of(family);
         let record = beast_record(family);
         let rig = built(&default_beast(family), 64).rig;
@@ -2387,7 +2387,7 @@ fn a_beast_at_a_pads_uphill_edge_puts_its_fore_feet_on_the_pad() {
 fn a_tall_obstacle_beside_a_beast_lifts_no_foot_onto_it() {
     let grade = 0.2;
     let hill = move |_: f32, z: f32| -grade * z;
-    let family = Family::Horse;
+    let family = Beast::Horse;
     let capsule = capsule_of(family);
     let record = beast_record(family);
     let side = capsule.radius + 0.15;
@@ -2443,7 +2443,7 @@ fn a_beast_resting_on_a_deck_or_a_ribbon_is_handed_its_top() {
         half,
         Transform::from_xyz(0.0, centre_y, 0.0).with_rotation(Quat::from_rotation_x(tilt)),
     );
-    for family in [Family::Horse, Family::Dog] {
+    for family in Beast::BUILDS {
         let record = beast_record(family);
         // Dropped onto the deck from a hand over it at its front end, uphill.
         let capsule = capsule_of(family);
@@ -2502,7 +2502,7 @@ fn a_beast_resting_on_a_deck_or_a_ribbon_is_handed_its_top() {
 fn a_chassis_is_sampled_where_it_is_drawn_this_frame() {
     // Flat to the brow at z = 0, then falling away a third of a metre a metre.
     let hill = |_: f32, z: f32| if z < 0.0 { 2.0 } else { 2.0 - 0.33 * z };
-    let family = Family::Horse;
+    let family = Beast::Horse;
     let record = beast_record(family);
     let body = default_beast(family);
     let reach = bevy_symbios_avatar::GroundPatch::reach(&built(&body, 64).rig).expect("it stands");
@@ -2562,7 +2562,7 @@ fn a_chassis_is_sampled_where_it_is_drawn_this_frame() {
 fn walked_pop(
     ground: &dyn Fn(f32, f32) -> f32,
     solids: &[(Vec3, Transform)],
-    family: Family,
+    family: Beast,
     from: f32,
     to: f32,
 ) -> (f32, f32, usize) {
@@ -2652,7 +2652,7 @@ fn probe_a_beast_walking_onto_a_pad() {
         Vec3::new(-3.0, -6.0 * grade - 1.0, 0.0),
         Vec3::new(3.0, 0.0, 6.0),
     );
-    for family in [Family::Horse, Family::Dog] {
+    for family in Beast::BUILDS {
         for (way, from, to) in [("onto", -3.0, 3.0), ("off", 3.0, -3.0)] {
             let (at_toggle, elsewhere, toggles) = walked_pop(&ground, &[pad], family, from, to);
             println!(
@@ -2697,7 +2697,7 @@ fn probe_the_cost_of_the_ground_beside_a_building() {
             Vec3::new(x + 0.15, 2.5, z + 0.15),
         ));
     }
-    let family = Family::Horse;
+    let family = Beast::Horse;
     let capsule = capsule_of(family);
     let record = beast_record(family);
     let rig = built(&default_beast(family), 64).rig;
@@ -2878,7 +2878,7 @@ fn patch_samples(drive: &Drive, root: &GlobalTransform) -> Vec<(Vec3, f32)> {
 #[test]
 fn a_beast_under_a_low_slab_stands_on_the_terrain() {
     let flat = |_: f32, _: f32| 0.0;
-    for (family, low, high) in [(Family::Cat, 0.32, 0.35), (Family::Dog, 0.39, 0.44)] {
+    for (family, low, high) in [(Beast::Cat, 0.32, 0.35), (Beast::Dog, 0.39, 0.44)] {
         let capsule = capsule_of(family);
         assert!(
             capsule.radius * 2.0 < low - 0.01,
@@ -2910,7 +2910,7 @@ fn a_beast_under_a_low_slab_stands_on_the_terrain() {
         }
     }
     // The cat faces -Z: its front is the rig's +Z.
-    let family = Family::Cat;
+    let family = Beast::Cat;
     let capsule = capsule_of(family);
     let front = capsule.to + capsule.radius;
     let boardwalk = block(
@@ -3004,7 +3004,7 @@ fn a_road_network_is_gathered_only_where_its_triangles_are() {
     let flat = |_: f32, _: f32| 0.0;
     let canopy = block(Vec3::new(-30.0, 3.0, -30.0), Vec3::new(30.0, 3.1, 30.0));
     let mut app = grounded_with(&flat, &[canopy], vec![street_grid(10.0, 3.0, 1.0, STREET)]);
-    let rig = built(&default_beast(Family::Horse), 64).rig;
+    let rig = built(&default_beast(Beast::Horse), 64).rig;
     let reach = bevy_symbios_avatar::GroundPatch::reach(&rig).expect("it stands");
     let gathered = |app: &mut App, root: GlobalTransform| {
         app.world_mut()
@@ -3069,7 +3069,7 @@ fn a_road_network_is_gathered_only_where_its_triangles_are() {
 #[test]
 fn a_peers_cast_is_kept_while_it_stands_still() {
     let flat = |_: f32, _: f32| 0.0;
-    let family = Family::Dog;
+    let family = Beast::Dog;
     let capsule = capsule_of(family);
     let drop = drop_of(&beast_record(family));
     // The floor ahead, its edge a hand in front of the dog's front end.

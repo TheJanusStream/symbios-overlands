@@ -13,13 +13,19 @@
 //! better. Both go on in steps of a few numbers, so that a frame pays for as
 //! many as it has time for.
 
+use std::sync::OnceLock;
+
+use symbios_avatar::animal::coats;
 use symbios_avatar::hair::{ChinStyle, FlankStyle, MoustacheStyle, ScalpStyle};
 use symbios_avatar::plan::{Agouti, Blended, Category, Fur, Pattern, White, WingedFamily};
-use symbios_avatar::{Archetype, HumanoidParams, LockSet, QuadrupedParams, WingedParams};
+use symbios_avatar::{
+    AnimalParams, Archetype, HumanoidParams, LockSet, QuadrupedParams, WingedParams,
+};
 
 use super::rolled::{self, Beside};
 use super::wardrobe::EngineAvatarRecord;
 use super::words;
+use crate::seeded::avatar::breed::capital;
 use crate::seeded::avatar::gait::AvatarGait;
 use crate::seeded::avatar::recipe::{AvatarKind, AvatarPart, AvatarRecipe, PLAIN};
 
@@ -59,6 +65,9 @@ const PACE: &str = "Pace";
 const STEP: &str = "Step";
 const SIZE: &str = "Size";
 const EARS: &str = "Ears";
+const MUZZLE: &str = "Muzzle";
+const COAT: &str = "Coat";
+const FUR: &str = "Fur";
 const CROWN: &str = "On the head";
 const MARKS: &str = "Markings";
 const MANE: &str = "Mane";
@@ -140,7 +149,19 @@ const ORDER: &[(&str, &[&str])] = &[
     (PACE, &["Slow", "Easy", "Brisk", "Fast"]),
     (STEP, &["Smooth", "A little springy", "Springy"]),
     (SIZE, &["Small", "Of average size", "Large"]),
-    (EARS, &["Upright ears", "Drooping ears"]),
+    (
+        EARS,
+        &[
+            "Small ears",
+            "Usual ears",
+            "Large ears",
+            "Upright ears",
+            "Drooping ears",
+        ],
+    ),
+    (MUZZLE, &["Short muzzle", "Usual muzzle", "Long muzzle"]),
+    (COAT, &[]),
+    (FUR, &["Short fur", "Usual fur", "Long fur"]),
     (CROWN, &["Nothing on the head", "Antlers", "Horns"]),
     (
         MARKS,
@@ -217,6 +238,9 @@ const PLAIN_LOOKS: &[&str] = &[
     "No mane",
     "Smooth tail",
     "Oval",
+    "Grown",
+    "Usual ears",
+    "Usual muzzle",
 ];
 
 impl Look {
@@ -337,6 +361,7 @@ fn walk(root: u64, asks: Asks) -> Vec<Look> {
 fn on(body: &EngineAvatarRecord, part: AvatarPart) -> Vec<Look> {
     match &body.archetype {
         Archetype::Humanoid(shape) => on_person(body, shape, part),
+        Archetype::Animal(params) => on_animal(params, part),
         Archetype::Quadruped(params) => on_beast(params, part),
         Archetype::Winged(params) => on_winged(params, part),
         Archetype::Unknown { .. } => vec![],
@@ -584,6 +609,57 @@ fn size(length: f32, own: f32) -> Look {
     Look::new(SIZE, name)
 }
 
+/// How far a slider of an animal lies off its species before it is told.
+const TOLD: f32 = 0.2;
+
+/// Of three names the one for where a slider stands.
+pub(super) fn off_its_kind(slider: f32, names: [&'static str; 3]) -> &'static str {
+    match slider {
+        at if at < -TOLD => names[0],
+        at if at > TOLD => names[2],
+        _ => names[1],
+    }
+}
+
+/// Whether an animal is seen to be young.
+pub(super) fn is_a_cub(params: &AnimalParams) -> bool {
+    params.traits.young > 0.3
+}
+
+/// The name of an animal's coat, as a list has it.
+fn coat_of(params: &AnimalParams) -> &'static str {
+    static NAMES: OnceLock<Vec<String>> = OnceLock::new();
+    let names = NAMES.get_or_init(|| coats::ALL.iter().map(|coat| capital(coat.name)).collect());
+    let own = params.dressed().name;
+    let its = names.iter().find(|name| name.eq_ignore_ascii_case(own));
+    its.map_or("Plain", String::as_str)
+}
+
+fn on_animal(params: &AnimalParams, part: AvatarPart) -> Vec<Look> {
+    let traits = &params.traits;
+    match part {
+        AvatarPart::Build => {
+            let size = off_its_kind(traits.size, ["Small", "Of average size", "Large"]);
+            let age = if is_a_cub(params) { "Young" } else { "Grown" };
+            vec![Look::new(AGE, age), Look::new(SIZE, size)]
+        }
+        AvatarPart::Face => {
+            let ears = ["Small ears", "Usual ears", "Large ears"];
+            let muzzle = ["Short muzzle", "Usual muzzle", "Long muzzle"];
+            vec![
+                Look::new(MUZZLE, off_its_kind(traits.muzzle, muzzle)),
+                Look::new(EARS, off_its_kind(traits.ears, ears)),
+            ]
+        }
+        AvatarPart::Colouring => vec![Look::new(COAT, coat_of(params))],
+        AvatarPart::Hair => {
+            let long = ["Short fur", "Usual fur", "Long fur"];
+            vec![Look::new(FUR, off_its_kind(traits.fur, long))]
+        }
+        _ => vec![],
+    }
+}
+
 fn on_beast(params: &QuadrupedParams, part: AvatarPart) -> Vec<Look> {
     match part {
         AvatarPart::Build => {
@@ -681,6 +757,9 @@ fn on_winged(params: &WingedParams, part: AvatarPart) -> Vec<Look> {
 /// How many numbers are drawn to see what there is: what one in a hundred has
 /// is met with near certainty.
 const GATHERED: u64 = 560;
+/// As many of an animal, which wears a coat of another species one time in
+/// sixteen: each of them is met, and a number costs next to nothing.
+const GATHERED_OF_ANIMALS: u64 = 2400;
 /// Where they begin: the same for everybody, so that a list is the same
 /// tomorrow.
 const GATHER_FROM: u64 = 0x2121_10C5_2121_10C5;
@@ -713,7 +792,11 @@ impl Offers {
     }
 
     pub fn is_done(&self) -> bool {
-        self.next >= GATHERED
+        let enough = match self.of.kind {
+            AvatarKind::Animal(_) => GATHERED_OF_ANIMALS,
+            _ => GATHERED,
+        };
+        self.next >= enough
     }
 
     /// Look at one more number. Whether there are more to look at.

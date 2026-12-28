@@ -560,9 +560,8 @@ mod tests {
     fn a_name_reads_right_over_a_beast_at_rest() {
         use crate::pds::avatar::locomotion::default_beast;
         use symbios_avatar::anim::driver::{Driver, Inputs, level_ground};
-        use symbios_avatar::plan::Family;
         use symbios_avatar::{Avatar, AvatarConfig};
-        for family in [Family::Dog, Family::Cat, Family::Horse] {
+        for family in crate::pds::avatar::locomotion::Beast::ALL {
             let avatar = Avatar::build_with(
                 &default_beast(family),
                 &AvatarConfig {

@@ -31,7 +31,9 @@ direct WebRTC mesh.
   not the look ([building.md](building.md), "WebAssembly"). Under WebGL2 what
   a frame sends stays in the page's memory until the card is through with it,
   so while more than four frames wait the next one begins later
-  ([`frames_waiting.rs`](../src/frames_waiting.rs), #2111).
+  ([`frames_waiting.rs`](../src/frames_waiting.rs), #2111). Its meshes are
+  laid with a word to the page that they rest, so that the browser keeps them
+  on the card ([`resting_meshes.rs`](../src/resting_meshes.rs), #2129).
 - **Procedural ecosystem:** the sovereign `symbios` family -
   [`symbios-ground`](https://github.com/TheJanusStream/symbios-ground) (Voronoi
   terracing + hydraulic and thermal erosion),
@@ -522,7 +524,8 @@ almost everything downstream:
   any body authored in the editor's Body tab. Its engine record is one of
   three body plans, and the game asks which through one kind
   ([`RiggedKind`](../crates/records/src/pds/avatar/kind.rs), #1875): a **person**, a
-  **four-legged beast** (dog, cat, horse or a cross, #1799) or a **winged
+  **four-legged beast** (an animal of a species, #2128, or a cat, a horse or
+  their cross as before, #1799) or a **winged
   body** (bird, bat, sugar glider or a cross, led by one family, #1859). It is
   read off the record where the record is what matters (the editor, the
   wardrobe, the fit) and off the built rig where the drawn body is (motion,
@@ -1172,7 +1175,9 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   floating and their mounts needing embed fudge factors. The humanoid family short-circuits both
   pipelines and rolls a seeded `symbios-avatar` engine record instead, whose
   stature the locomotion capsule is then cut to; the beast family rolls one on
-  four legs, with the capsule lying along its trunk; the winged family rolls a
+  four legs, with the capsule lying along its trunk, and what the engine's older
+  draw calls a dog is one of the dogs' species
+  ([`AvatarKind::beast`](../crates/records/src/seeded/avatar/recipe.rs), #2128); the winged family rolls a
   bird, a bat, a glider or a cross as the engine mixes them, its size clamped
   to the engine's range (#1882), fitted - as one made in the editor is - by its
   leading family's posture, with the flight section its body flies by
@@ -1191,9 +1196,10 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   (#1840): recipes, not stored records - each a slug, a name, its
   `AvatarPins` and a start seed, built on demand by a hunt for the first seed
   that draws them and `vehicles::avatar_for_seed` and cached for the process. One entry
-  per craft type, plus six people, six beasts and five winged bodies (an owl,
-  a fruit bat, a sugar glider and two crosses, #1882) chosen by what the
-  engine's own roll varies; a drift test holds every entry to its name. The
+  per craft type and one per species of animal, which its recipe names, plus six
+  people, a cat, a horse and their cross and five winged bodies (an owl, a fruit
+  bat, a sugar glider and two crosses, #1882) chosen by what the engine's own
+  roll varies; a drift test holds every entry to its name. The
   Attachments category holds the wearables, a person's and
   an animal's: the collar and the ear bow for a beast or a winged body, the
   saddle pad for a beast, and the leg band (#1879) for a winged body.

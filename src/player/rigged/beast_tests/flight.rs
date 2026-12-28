@@ -1677,7 +1677,7 @@ fn a_person_or_a_beast_flying_the_prototype_is_drawn_as_before() {
     let did = "did:plc:flightlesspersonaaaaaaaaa";
     let mut cases = vec![
         (person_record(did), engine_default_for_did(did)),
-        (beast_record(Family::Dog), default_beast(Family::Dog)),
+        (beast_record(Beast::Dog), default_beast(Beast::Dog)),
     ];
     for (record, body) in &mut cases {
         if let crate::pds::LocomotionConfig::Humanoid(p) = &mut record.locomotion {

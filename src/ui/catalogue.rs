@@ -2885,7 +2885,7 @@ mod tests {
         assert!(hits("sloop").contains("avatar_boat_sloop"));
         assert!(hits("Tandem").contains("avatar_helicopter_tandem"));
         for (query, family) in [
-            ("beast", crate::seeded::ChassisFamily::Beast),
+            ("animal", crate::seeded::ChassisFamily::Beast),
             ("winged", crate::seeded::ChassisFamily::Winged),
             ("airship", crate::seeded::ChassisFamily::Airship),
             ("people", crate::seeded::ChassisFamily::Humanoid),
@@ -2946,7 +2946,7 @@ mod tests {
     fn the_avatar_buttons_say_why_they_are_disabled() {
         use crate::pds::InventoryRecord;
         use crate::pds::inventory::avatar_item_tests::rigged_record;
-        let entry = avatar("avatar_beast_dog");
+        let entry = avatar("avatar_animal_retriever");
 
         assert_eq!(
             avatar_wear_blocked(entry, None).as_deref(),
@@ -3685,7 +3685,7 @@ mod tests {
                 .unwrap_or_else(|| panic!("no {text}: {said:?}"))
         };
 
-        let control = said_for_the_visitors_body("avatar_beast_dog", false);
+        let control = said_for_the_visitors_body("avatar_animal_retriever", false);
         assert!(
             live(&control, "Wear"),
             "the premise: the visit's body could wear it: {control:?}"
@@ -3694,7 +3694,7 @@ mod tests {
             !control.iter().any(|(t, _)| t.starts_with("Wear: ")),
             "{control:?}"
         );
-        let said = said_for_the_visitors_body("avatar_beast_dog", true);
+        let said = said_for_the_visitors_body("avatar_animal_retriever", true);
         assert!(!live(&said, "Wear"), "a guest's Wear is armed");
         assert!(says(&said, &format!("Wear: {GUEST_WEAR}")), "{said:?}");
         assert!(!live(&said, "Copy to inventory"), "a guest's Copy is armed");

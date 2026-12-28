@@ -26,12 +26,12 @@ pub mod humanoid;
 pub use airplane::AirplaneParams;
 pub use car::CarParams;
 pub use fit::fit_on_foot;
+#[cfg(any(test, feature = "test-kit"))]
+pub use fit::{Beast, default_beast, default_winged, fitted_record};
 pub use fit::{
     LyingCapsule, RunAnchor, beast_on_foot, carries_beast, follow, follow_body, restore_body_shape,
     winged_on_foot,
 };
-#[cfg(any(test, feature = "test-kit"))]
-pub use fit::{default_beast, default_winged, fitted_record};
 pub use flight::FlightParams;
 pub use helicopter::HelicopterParams;
 pub use hover_boat::HoverBoatParams;

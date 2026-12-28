@@ -71,6 +71,18 @@ use crate::pds::avatar::EngineAvatarRecord;
 /// the item preview's picture of a person or a beast is built at
 /// ([`crate::player::visuals::draft_atlas`], #1842).
 pub(super) const DRAFT_ATLAS: u32 = 256;
+/// The same for an animal of a species. Its coat is painted hair by hair, a
+/// texel each, and its fur is cut by the locks they lie in: on a sheet of 256
+/// they are as wide as leaves.
+const FURRED_DRAFT_ATLAS: u32 = 512;
+
+/// The atlas `body` is built at while its record is still moving.
+pub(super) fn draft_atlas(body: &EngineAvatarRecord) -> u32 {
+    match body.archetype {
+        symbios_avatar::Archetype::Animal(_) => FURRED_DRAFT_ATLAS,
+        _ => DRAFT_ATLAS,
+    }
+}
 /// How long the record must be still before the full-atlas build is owed.
 const SETTLE_SECS: f32 = 0.8;
 

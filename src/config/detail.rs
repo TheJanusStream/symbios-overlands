@@ -22,5 +22,19 @@ pub const BEHIND_SECS: usize = 3;
 pub const LIGHT_COVER_M: f32 = 75.0;
 pub const LEAN_COVER_M: f32 = 50.0;
 
+/// The fur animals wear near the camera, as `(until, layers)`, the nearest
+/// first, and how many layers all of them share. Three layers to 16 m are the
+/// step the game's camera rests in ([`super::camera`]): it is what one sees of
+/// one's own animal, and the last a slow machine gives up.
+///
+/// A layer costs its vertices and hardly its pixels, so the share is what
+/// counts. Measured in a browser on a large card: 20 wolves in this fur took
+/// half a millisecond more than bare, and bare ones two.
+pub type Fur = (&'static [(f32, usize)], usize);
+pub const FUR: Fur = (&[(4.0, 12), (8.0, 6), (16.0, 3)], 48);
+/// The same at the first step down, and at the second.
+pub const LIGHT_FUR: Fur = (&[(4.0, 6), (16.0, 3)], 18);
+pub const LEAN_FUR: Fur = (&[(6.0, 3)], 6);
+
 const _: () = assert!(LEAN_COVER_M >= super::draw_distance::MIN_M);
 const _: () = assert!(LIGHT_COVER_M % super::draw_distance::STEP_M == 0.0);

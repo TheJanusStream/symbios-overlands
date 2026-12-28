@@ -850,7 +850,6 @@ pub(super) mod tests {
     #[test]
     fn a_body_from_the_web_worker_is_dressed_the_same() {
         use symbios_avatar::WingedFamily;
-        use symbios_avatar::plan::Family;
         let beast_worn: Vec<ResolvedAttachment> = BEAST_CUT
             .iter()
             .chain(["circlet"].iter())
@@ -864,7 +863,7 @@ pub(super) mod tests {
         let mut right = catalogue_worn("leg_band");
         right.record.socket = symbios_avatar::Socket::RightFoot.name().to_string();
         winged_worn.push(right);
-        let beasts = [Family::Dog, Family::Cat, Family::Horse].map(|family| {
+        let beasts = crate::pds::avatar::locomotion::Beast::ALL.map(|family| {
             (
                 format!("{family:?}"),
                 crate::pds::avatar::locomotion::default_beast(family),
@@ -1015,8 +1014,7 @@ pub(super) mod tests {
     /// ears, though the engine will measure a beast's skull if it is asked.
     #[test]
     fn a_beast_wears_what_it_is_cut_for_and_the_circlet() {
-        use symbios_avatar::plan::Family;
-        for family in [Family::Dog, Family::Cat, Family::Horse] {
+        for family in crate::pds::avatar::locomotion::Beast::ALL {
             let avatar = symbios_avatar::Avatar::build_with(
                 &crate::pds::avatar::locomotion::default_beast(family),
                 &symbios_avatar::AvatarConfig {
@@ -1034,9 +1032,16 @@ pub(super) mod tests {
             let circlet = [catalogue_worn("circlet")];
             let (joint, seat, _) = placements(&avatar, None, &circlet)[0];
             assert_eq!(seat.scale, Vec3::ONE, "{family:?}: resized the circlet");
+            // An ear is a root on the head and a tip that springs.
+            let joints = &avatar.rig.joints;
+            let ears_hang_from = joints
+                .iter()
+                .filter(|tip| tip.role == symbios_avatar::Role::Spring)
+                .filter_map(|tip| joints[tip.parent?].parent)
+                .find(|&head| joints[head].zone == symbios_avatar::Zone::Head);
             assert_eq!(
                 Some(joint),
-                avatar.parts.beast.as_ref().map(|beast| beast.ears.head),
+                ears_hang_from,
                 "{family:?}: rides the head joint the ears hang from"
             );
 

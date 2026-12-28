@@ -24,10 +24,13 @@
 //! `engine_winged_for_seed`): the style, ornateness and wear axes feed only
 //! the vehicle builders, so pinning them would choose nothing a person can
 //! see. What the engine roll varies is a person's frame (masculine to
-//! feminine), age and build, a beast's family - dog, cat or horse - and a
+//! feminine), age and build, a beast's family - cat or horse - and a
 //! winged body's - bird, bat or sugar glider (#1882) - and whether it is a
 //! cross of two. So each rigged entry carries a [`Look`], the part of the
 //! roll its name promises, and its start seed is one whose roll shows it.
+//!
+//! **An animal of a species is not hunted for** (#2128): every species is an
+//! entry, and its recipe says which it is, whatever the number would draw.
 //!
 //! **Seeds may draw differently in a later version** - cross-version
 //! determinism is not a constraint on the seeded builders. The test
@@ -40,9 +43,10 @@ use std::sync::OnceLock;
 use crate::pds::AvatarRecord;
 use crate::pds::avatar::EngineAvatarRecord;
 use crate::pds::inventory::AvatarItem;
+use crate::seeded::avatar::Breed;
 use crate::seeded::{
-    AirplaneType, AirshipType, AvatarPins, BoatType, ChassisFamily, CraftType, HelicopterType,
-    SkiffType,
+    AirplaneType, AirshipType, AvatarKind, AvatarPins, AvatarRecipe, BoatType, ChassisFamily,
+    CraftType, HelicopterType, SkiffType,
 };
 
 /// How many trials past its start an entry's hunt may take. The pinned
@@ -63,6 +67,8 @@ pub enum Look {
         age: Age,
         build: Build,
     },
+    /// An animal of this species.
+    Animal(&'static str),
     /// A beast of this family, crossed with `cross` when it is one.
     Beast {
         family: symbios_avatar::plan::Family,
@@ -151,6 +157,12 @@ impl Look {
                 };
                 frame_ok && age_ok && build_ok
             }
+            Self::Animal(species) => match body.map(|body| &body.archetype) {
+                Some(symbios_avatar::Archetype::Animal(params)) => {
+                    params.species == species && params.cross.is_none()
+                }
+                _ => false,
+            },
             Self::Beast { family, cross } => match body.map(|body| &body.archetype) {
                 Some(symbios_avatar::Archetype::Quadruped(params)) => {
                     params.family == family && params.hybrid == cross
@@ -203,7 +215,7 @@ pub struct AvatarEntry {
 pub struct Built {
     /// The seed the hunt found.
     pub seed: u64,
-    /// What [`crate::vehicles::avatar_for_seed`] built from it.
+    /// What [`crate::vehicles::avatar_for_recipe`] built from it.
     pub record: AvatarRecord,
     /// The record as an avatar item, or why it cannot be one.
     pub item: Result<AvatarItem, String>,
@@ -271,6 +283,25 @@ impl AvatarEntry {
         }
     }
 
+    /// `species` as `seed` rolls one.
+    const fn animal(
+        slug: &'static str,
+        name: &'static str,
+        description: &'static str,
+        species: &'static str,
+        seed: u64,
+    ) -> Self {
+        Self {
+            slug,
+            name,
+            description,
+            pins: pins(ChassisFamily::Beast, None),
+            start: seed,
+            look: Look::Animal(species),
+            built: OnceLock::new(),
+        }
+    }
+
     const fn beast(
         slug: &'static str,
         name: &'static str,
@@ -330,9 +361,23 @@ impl AvatarEntry {
     }
 
     /// The seed the entry builds from: the first at or after its start
-    /// that draws its pins.
+    /// that draws its pins, and of a species the start itself.
     pub fn seed(&self) -> Option<u64> {
-        self.pins.find_seed(self.start)
+        match self.look {
+            Look::Animal(_) => Some(self.start),
+            _ => self.pins.find_seed(self.start),
+        }
+    }
+
+    /// What the entry builds: its seed's own avatar, or that seed's animal of
+    /// its species.
+    fn recipe(&self) -> Option<AvatarRecipe> {
+        let mut recipe = AvatarRecipe::for_seed(self.seed()?);
+        if let Look::Animal(species) = self.look {
+            let species = symbios_avatar::animal::species::named(species)?;
+            recipe.kind = AvatarKind::Animal(Breed::pure(species));
+        }
+        Some(recipe)
     }
 
     /// The avatar this entry builds, built the first time it is asked for
@@ -343,12 +388,12 @@ impl AvatarEntry {
             .get_or_init(|| {
                 #[cfg(test)]
                 BUILDS.with(|n| n.set(n.get() + 1));
-                self.seed().map(|seed| {
-                    let record = crate::vehicles::avatar_for_seed(seed);
+                self.recipe().map(|recipe| {
+                    let record = crate::vehicles::avatar_for_recipe(&recipe);
                     let item = AvatarItem::from_record(&record);
                     let parts = record.body.visuals().map(crate::pds::generator::node_count);
                     Built {
-                        seed,
+                        seed: recipe.seed,
                         record,
                         item,
                         parts,
@@ -405,7 +450,7 @@ pub const CATEGORY: &str = "Avatars";
 pub fn family_label(family: ChassisFamily) -> &'static str {
     match family {
         ChassisFamily::Humanoid => "Person",
-        ChassisFamily::Beast => "Beast",
+        ChassisFamily::Beast => "Animal",
         ChassisFamily::Winged => "Winged",
         ChassisFamily::Boat => "Boat",
         ChassisFamily::Skiff => "Land-skiff",
@@ -419,7 +464,7 @@ pub fn family_label(family: ChassisFamily) -> &'static str {
 pub fn family_group(family: ChassisFamily) -> &'static str {
     match family {
         ChassisFamily::Humanoid => "People",
-        ChassisFamily::Beast => "Beasts",
+        ChassisFamily::Beast => "Animals",
         ChassisFamily::Winged => "Winged",
         ChassisFamily::Boat => "Boats",
         ChassisFamily::Skiff => "Land-skiffs",
@@ -446,7 +491,7 @@ use symbios_avatar::WingedFamily as Wings;
 use symbios_avatar::plan::Family as Beast;
 
 /// Every avatar the Catalogue offers, in browse order.
-pub static AVATARS: [AvatarEntry; 45] = [
+pub static AVATARS: [AvatarEntry; 48] = [
     // ---- People: the engine's frame, age and build ----
     AvatarEntry::person(
         "avatar_person_young_woman",
@@ -492,15 +537,50 @@ pub static AVATARS: [AvatarEntry; 45] = [
         (Frame::Masculine, Age::Any, Build::Slight),
         1_279,
     ),
-    // ---- Beasts: the engine's family, and its crosses ----
-    AvatarEntry::beast(
-        "avatar_beast_dog",
-        "Dog",
-        "A dog on four legs.",
-        Beast::Dog,
-        None,
-        1_840_132,
+    // ---- Animals of a species ----
+    AvatarEntry::animal(
+        "avatar_animal_wolf",
+        "Wolf",
+        "A wolf, long in the leg, with a thick ruff and a hanging tail.",
+        "wolf",
+        16,
     ),
+    AvatarEntry::animal(
+        "avatar_animal_fox",
+        "Fox",
+        "A fox with a narrow muzzle, tall ears and a brush of a tail.",
+        "fox",
+        11,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_retriever",
+        "Retriever",
+        "A retriever, a friendly big house dog with hanging ears.",
+        "retriever",
+        36,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_corgi",
+        "Corgi",
+        "A corgi, a small dog on very short legs with very large ears.",
+        "corgi",
+        26,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_nine_tailed_fox",
+        "Nine-tailed fox",
+        "A fox out of the old tales, a fan of nine tails behind it.",
+        "nine-tailed fox",
+        19,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_three_headed_hound",
+        "Three-headed hound",
+        "The hound that guards the gate below, with three heads that watch.",
+        "three-headed hound",
+        20,
+    ),
+    // ---- Beasts: the engine's family, and its crosses ----
     AvatarEntry::beast(
         "avatar_beast_cat",
         "Cat",
@@ -518,28 +598,12 @@ pub static AVATARS: [AvatarEntry; 45] = [
         1_840_059,
     ),
     AvatarEntry::beast(
-        "avatar_beast_dog_cat",
-        "Dog and cat cross",
-        "A dog with a cat in its blood, on four legs.",
-        Beast::Dog,
-        Some(Beast::Cat),
-        1_840_057,
-    ),
-    AvatarEntry::beast(
         "avatar_beast_cat_horse",
         "Cat and horse cross",
         "A cat with a horse in its blood, on four legs.",
         Beast::Cat,
         Some(Beast::Horse),
         1_840_238,
-    ),
-    AvatarEntry::beast(
-        "avatar_beast_horse_dog",
-        "Horse and dog cross",
-        "A horse with a dog in its blood, on four legs.",
-        Beast::Horse,
-        Some(Beast::Dog),
-        1_846_494,
     ),
     // ---- Winged: the engine's family, and its crosses (#1882) ----
     AvatarEntry::winged(
@@ -842,8 +906,9 @@ mod tests {
                 "{slug}: found {seed}, {} trials past its start",
                 seed.wrapping_sub(entry.start)
             );
-            assert_eq!(ChassisFamily::for_seed(seed), entry.family(), "{slug}");
-            assert_eq!(CraftType::for_seed(seed), entry.craft_type(), "{slug}");
+            let recipe = entry.recipe().expect("a recipe");
+            assert_eq!(recipe.kind.chassis(), entry.family(), "{slug}");
+            assert_eq!(recipe.kind.craft(), entry.craft_type(), "{slug}");
             if let Some(craft) = entry.craft_type() {
                 assert_eq!(entry.name, craft.label(), "{slug} is named for its type");
                 assert_eq!(craft.family(), entry.family(), "{slug}");
@@ -853,9 +918,12 @@ mod tests {
             assert_eq!(built.seed, seed);
             assert_eq!(
                 built.record,
-                crate::vehicles::avatar_for_seed(seed),
+                crate::vehicles::avatar_for_recipe(&recipe),
                 "{slug}"
             );
+            if !matches!(entry.look, Look::Animal(_)) {
+                assert_eq!(recipe, AvatarRecipe::for_seed(seed), "{slug}");
+            }
             let item = built.item.as_ref().expect("copies to an item");
             assert_eq!(item.kind(), kind_of(entry.family()), "{slug}");
             assert_eq!(entry.is_rigged(), built.record.body.visuals().is_none());
@@ -868,8 +936,8 @@ mod tests {
     }
 
     /// Every craft type is its own entry, exactly once; the rigged
-    /// families carry a spread, every entry a distinct seed - forty-five
-    /// different avatars, not one avatar forty-five times.
+    /// families carry a spread, every species one, and every entry has a
+    /// distinct seed.
     #[test]
     fn every_kind_is_covered_and_no_two_entries_are_one_avatar() {
         for family in FAMILY_ORDER {
@@ -883,11 +951,21 @@ mod tests {
         }
         for (family, entries) in [
             (ChassisFamily::Humanoid, 6),
-            (ChassisFamily::Beast, 6),
+            // A cat, a horse and a cross, and every species.
+            (
+                ChassisFamily::Beast,
+                3 + symbios_avatar::animal::species::ALL.len(),
+            ),
             (ChassisFamily::Winged, 5),
         ] {
             let n = AVATARS.iter().filter(|e| e.family() == family).count();
             assert_eq!(n, entries, "{} has {n} entries", family_group(family));
+        }
+        for species in &symbios_avatar::animal::species::ALL {
+            let its = AVATARS
+                .iter()
+                .filter(|e| e.look == Look::Animal(species.name));
+            assert_eq!(its.count(), 1, "{} has an entry", species.name);
         }
         let seeds: HashSet<u64> = AVATARS.iter().filter_map(AvatarEntry::seed).collect();
         assert_eq!(seeds.len(), AVATARS.len(), "two entries share a seed");
@@ -930,12 +1008,15 @@ mod tests {
                 "avatar_person_older_man",
                 "avatar_person_heavy_set_woman",
                 "avatar_person_slight_man",
-                "avatar_beast_dog",
+                "avatar_animal_wolf",
+                "avatar_animal_fox",
+                "avatar_animal_retriever",
+                "avatar_animal_corgi",
+                "avatar_animal_nine_tailed_fox",
+                "avatar_animal_three_headed_hound",
                 "avatar_beast_cat",
                 "avatar_beast_horse",
-                "avatar_beast_dog_cat",
                 "avatar_beast_cat_horse",
-                "avatar_beast_horse_dog",
                 "avatar_winged_owl",
                 "avatar_winged_bat",
                 "avatar_winged_glider",
@@ -989,10 +1070,7 @@ mod tests {
     /// Each look's own control: a roll that is not the look is refused.
     #[test]
     fn a_look_refuses_a_body_that_is_not_it() {
-        let dog = Look::Beast {
-            family: Beast::Dog,
-            cross: None,
-        };
+        let dog = Look::Animal("retriever");
         let cat = crate::pds::avatar::wardrobe::engine_beast_for_seed(
             avatar_by_slug("avatar_beast_cat").unwrap().seed().unwrap(),
         );

@@ -624,7 +624,7 @@ fn a_winged_driver_carried_across_a_change_of_family_runs() {
 #[test]
 fn nothing_is_carried_into_or_out_of_a_winged_body() {
     let person = engine_default_for_did("did:plc:rebuild-test");
-    let dog = default_beast(Family::Dog);
+    let dog = default_beast(Beast::Dog);
     let bird = default_winged(WingedFamily::Bird);
     let bat = default_winged(WingedFamily::Bat);
     for (other, other_plays, winged, winged_plays) in [

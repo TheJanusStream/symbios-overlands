@@ -39,9 +39,9 @@ impl View {
         stature: Some(PERCH),
         ..Self::UPRIGHT
     };
-    /// What goes on four legs: from further round, so that its length is seen.
+    /// What goes on four legs: from further round, so that its length is seen, and not so far that a head hides another.
     pub const ON_FOUR: Self = Self {
-        round: 0.95,
+        round: 0.72,
         above: 0.2,
         stature: None,
     };

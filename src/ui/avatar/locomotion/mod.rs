@@ -894,11 +894,11 @@ mod inert_panel_tests {
         (output, dirty)
     }
 
-    /// A record wearing `family`'s default beast, resolved, on its fitted
+    /// A record wearing `kind`'s default body, resolved, on its fitted
     /// On foot preset.
-    fn beast(family: symbios_avatar::plan::Family) -> AvatarRecord {
+    fn beast(kind: impl Into<crate::pds::avatar::locomotion::Beast>) -> AvatarRecord {
         use crate::pds::avatar::LocomotionPreset;
-        let body = crate::pds::avatar::locomotion::default_beast(family);
+        let body = crate::pds::avatar::locomotion::default_beast(kind);
         let mut record = AvatarRecord::wearing("3jzfcijpj2z2a");
         record.locomotion =
             crate::pds::avatar::fit_on_foot(&body, &crate::pds::HumanoidParams::default())
@@ -923,7 +923,6 @@ mod inert_panel_tests {
     /// height.
     #[test]
     fn a_beasts_tab_reads_its_collider_and_a_persons_keeps_its_capsule() {
-        use symbios_avatar::plan::Family;
         let capsule_rows = [
             "Radius (m)",
             "Cylinder length (m)",
@@ -937,7 +936,7 @@ mod inert_panel_tests {
             "Swim speed (m/s)",
             "Wading speed factor",
         ];
-        for family in [Family::Dog, Family::Cat, Family::Horse] {
+        for family in crate::pds::avatar::locomotion::Beast::ALL {
             let mut record = beast(family);
             let p = match &record.locomotion {
                 LocomotionConfig::Humanoid(p) => (**p).clone(),

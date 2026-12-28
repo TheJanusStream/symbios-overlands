@@ -1259,6 +1259,7 @@ pub fn register_render_layer_propagation(app: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pds::avatar::locomotion::Beast;
     use bevy_panorbit_camera::PanOrbitCameraSystemSet;
 
     const AT_REST: f64 = cfg::ZOOM_PUSH_SETTLE_S + 0.01;
@@ -1418,13 +1419,13 @@ mod tests {
         );
     }
 
-    /// A beast `family` rolled from `seed`, every lock lifted, as the editor's
-    /// kind switch rolls one; `None` keeps the family's default.
+    /// A `beast` rolled from `seed`, every lock lifted, as the editor's kind
+    /// switch rolls one; `None` keeps its default.
     fn beast_body(
-        family: symbios_avatar::Family,
+        beast: impl Into<Beast>,
         seed: Option<i64>,
     ) -> crate::pds::avatar::EngineAvatarRecord {
-        let mut body = crate::pds::avatar::locomotion::default_beast(family);
+        let mut body = crate::pds::avatar::locomotion::default_beast(beast);
         if let Some(seed) = seed {
             body.locks = symbios_avatar::LockSet::NONE;
             body.reroll(seed);
@@ -1432,19 +1433,26 @@ mod tests {
         body
     }
 
-    /// `family`'s default grown or shrunk to the end of every size axis.
-    fn extreme_beast(
-        family: symbios_avatar::Family,
-        largest: bool,
-    ) -> crate::pds::avatar::EngineAvatarRecord {
-        let mut body = beast_body(family, None);
-        let symbios_avatar::Archetype::Quadruped(params) = &mut body.archetype else {
-            unreachable!("a beast");
+    /// `beast`'s default grown or shrunk to the end of every size axis.
+    fn extreme_beast(beast: Beast, largest: bool) -> crate::pds::avatar::EngineAvatarRecord {
+        let mut body = beast_body(beast, None);
+        let params = match &mut body.archetype {
+            symbios_avatar::Archetype::Quadruped(params) => params,
+            symbios_avatar::Archetype::Animal(params) => {
+                let way = if largest { 1.0 } else { -1.0 };
+                params.traits.size = way;
+                params.traits.long = way;
+                params.traits.legs = -way;
+                params.traits.heft = way;
+                body.sanitize();
+                return body;
+            }
+            _ => unreachable!("a beast"),
         };
         // A cat with the deepest chest on the shortest legs does not build
         // (the engine's build answers None), so its largest stops short of
         // both ends.
-        let axis = if largest && family == symbios_avatar::Family::Cat {
+        let axis = if largest && beast == Beast::Cat {
             2.0
         } else {
             3.0
@@ -1480,7 +1488,7 @@ mod tests {
         use symbios_avatar::{Family, Pose, Zone};
 
         let mut bodies = Vec::new();
-        for family in [Family::Dog, Family::Cat, Family::Horse] {
+        for family in Beast::ALL {
             bodies.push((format!("{family:?}"), beast_body(family, None)));
             bodies.push((format!("big {family:?}"), extreme_beast(family, true)));
             bodies.push((format!("small {family:?}"), extreme_beast(family, false)));
@@ -1658,9 +1666,8 @@ mod tests {
     #[test]
     fn a_lying_body_with_no_rig_looks_from_its_nose() {
         use crate::vehicles::beast_record;
-        use symbios_avatar::Family;
 
-        for family in [Family::Dog, Family::Cat, Family::Horse] {
+        for family in Beast::ALL {
             let locomotion = beast_record(family).locomotion;
             let LocomotionConfig::Humanoid(p) = &locomotion else {
                 unreachable!("a beast on foot");

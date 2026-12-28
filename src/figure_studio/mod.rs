@@ -74,8 +74,11 @@ pub const KEPT: usize = 64;
 /// Where the two stages are: too high for their crafts to be heard, and too far apart for one's lamps to reach the other.
 const SMALL_SITE: Vec3 = Vec3::new(0.0, 2_400.0, 0.0);
 const LARGE_SITE: Vec3 = Vec3::new(600.0, 2_400.0, 0.0);
-/// The skin of the large figure: between the small ones' and a player's, whose finest it could not show.
-const LARGE_ATLAS: u32 = 512;
+/// The skin of the large figure: twice as wide as a small one's, which for a person is still half a player's. It could
+/// not show the finest.
+fn large_atlas(body: &symbios_avatar::AvatarRecord) -> u32 {
+    draft_atlas(body) * 2
+}
 /// The studio's own frames after which what nobody asked for again is let go.
 const A_WHILE: u64 = 20;
 
@@ -303,7 +306,7 @@ impl FigureStudio {
         if let Some(large) = large
             && let Some(order) = &mut large.order
         {
-            order.go_on(&large.sitter, LARGE_ATLAS, &mut hands);
+            order.go_on(&large.sitter, large_atlas, &mut hands);
             if matches!(order, Order::Failed) {
                 large.order = None;
                 large.failed = true;
@@ -316,7 +319,7 @@ impl FigureStudio {
             let Some(order) = &mut entry.order else {
                 return false;
             };
-            if let Some(words) = order.go_on(&entry.sitter, draft_atlas(), &mut hands) {
+            if let Some(words) = order.go_on(&entry.sitter, draft_atlas, &mut hands) {
                 entry.figure.words = Some(words);
             }
             if matches!(order, Order::Failed) {

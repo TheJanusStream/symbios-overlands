@@ -55,6 +55,7 @@
 
 pub mod armoured;
 pub mod body;
+pub mod breed;
 pub mod buggy;
 pub mod character;
 pub mod chassis;
@@ -78,6 +79,7 @@ pub mod wagon;
 
 pub use armoured::ArmouredVariant;
 pub use body::{AvatarBody, BodyArchetype, StylizationTier};
+pub use breed::Breed;
 pub use buggy::BuggyVariant;
 pub use character::{
     AvatarCharacter, AvatarPins, AvatarSeed, FinishRegister, OrnatenessTier, WearTier,

@@ -1341,7 +1341,7 @@ $A stop                              # never logs out: the session is kept
 $A start --offline                   # no account: a stand-in, alone, saves nothing
 $A start --offline --stand-in did:plc:agentofflinecar22222222e   # ...that drives a car
 $A start --offline --stand-in did:plc:agentofflineair222222222   # ...that flies an airship
-$A start --offline --stand-in did:plc:agentofflinebeast22222ia   # ...that walks as a dog
+$A start --offline --stand-in did:plc:agentofflinebeast22222ia   # ...that walks as a wolf
 $A start --offline --stand-in did:plc:agentofflinewinged2222cu   # ...that is an owl
 # Editing its own world (#1422) - live for whoever is there, kept only once saved:
 $A placements --within 40            # what is placed, by index, where it is drawn
@@ -1525,7 +1525,9 @@ the events `rule_fired`, `timer_started`, `timer_stopped` and
 `did:plc:agentofflinecar22222222e` is a roadster,
 `did:plc:agentofflineboat2222222d` a steam tug,
 `did:plc:agentofflineair222222222` an airship (a twin envelope until #1657,
-a Zeppelin since), `did:plc:agentofflinebeast22222ia` a dog (#1808),
+a Zeppelin since),
+`did:plc:agentofflinebeast22222ia` a wolf crossed with a nine-tailed fox
+(#2128),
 `did:plc:agentofflinewinged2222cu` an owl (#1882) - and the other
 commands reach it with `--account <DID>`; `--room <DID>` puts it in another
 seeded world. Either DID has to be well formed (`did:plc:` and 24 of `a-z`

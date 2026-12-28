@@ -542,7 +542,8 @@ pub const TRAVEL_WAIT: Duration = Duration::from_secs(5 * 60);
 /// helicopter: a twin envelope, the slowest of them to turn, until #1657,
 /// and a Zeppelin since - her CivicCampus theme is one of the Zeppelin's
 /// homes, so the fan-out's types left her one, #1658-#1663),
-/// `did:plc:agentofflinebeast22222ia` a dog on four legs (#1808) and
+/// `did:plc:agentofflinebeast22222ia` a wolf crossed with a nine-tailed fox
+/// (a dog until #2128) and
 /// `did:plc:agentofflinewinged2222cu` an owl (#1882) - found with the
 /// render tool's `--outfit` (#1421, #1430).
 pub const OFFLINE_DID: &str = "did:plc:agentofflinestandin22222";

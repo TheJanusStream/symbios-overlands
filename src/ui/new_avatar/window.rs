@@ -9,6 +9,7 @@ use super::wear::{Ask, Mine, Wearing};
 use super::{Candidate, Exploring, FIGURES, NewAvatar, Pictures, Searching, Viewed};
 use crate::figure_studio::{Figure, FigureStudio, LARGE, Look as LookFrom, SMALL, Sitter, Ticket};
 use crate::pds::avatar::looks::{self, Look, Offers, Search};
+use crate::seeded::avatar::breed::capital;
 use crate::seeded::{AvatarKind, AvatarLine, AvatarPart, AvatarRecipe, ChassisFamily};
 use crate::ui::layout::UiWindow;
 use crate::ui::new_world::step_button;
@@ -884,7 +885,7 @@ fn about(line: AvatarLine, chassis: ChassisFamily) -> &'static str {
             AvatarPart::Colouring if is_person => "How light or dark the skin is",
             AvatarPart::Colouring => "The colours, and the marks on them",
             AvatarPart::Hair if is_person => "The hair, its colour, and a beard",
-            AvatarPart::Hair => "How long the mane and the tail are",
+            AvatarPart::Hair => "How long the fur is",
             AvatarPart::Clothes => "What is worn, and in which colour",
             AvatarPart::Extras => "What nobody is born with: ears, tails, horns, wings, marks",
             AvatarPart::Walk => "How somebody walks",
@@ -968,7 +969,7 @@ fn own(ui: &mut egui::Ui, keeps: bool, mine: &Mine, made: &Candidate, acts: &mut
         (true, true) => format!("Keeps {count}."),
         (false, true) => format!("Leaves {count} behind. Undo brings them back."),
     };
-    small(ui, picks::capital(&note));
+    small(ui, capital(&note));
 }
 
 /// The recipe as a line of text, for those who like it.

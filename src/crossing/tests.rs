@@ -275,7 +275,7 @@ fn a_person_goes_through_as_they_went_in() {
 
 #[test]
 fn animals_go_through_as_they_went_in() {
-    for family in [Family::Dog, Family::Cat, Family::Horse] {
+    for family in crate::pds::avatar::locomotion::Beast::ALL {
         let mut bench = WalkBench::standing(&beast_record(family), 0.0, 0.0);
         let far = stood(Vec3::new(60.0, 0.0, 30.0), 0.5 * PI);
         pair(bench.world_mut(), -12.0, DOOR, far, DOOR);

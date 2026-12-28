@@ -715,8 +715,7 @@ mod tests {
     fn a_beast_is_named_for_its_legs() {
         use crate::pds::avatar::locomotion::LocomotionPreset as _;
         use crate::vehicles::beast_record;
-        use symbios_avatar::plan::Family;
-        for family in [Family::Dog, Family::Cat, Family::Horse] {
+        for family in crate::pds::avatar::locomotion::Beast::ALL {
             assert_eq!(super::locomotion_word(&beast_record(family)), "four_legged");
         }
         let mut person = crate::vehicles::avatar_for_did("did:plc:status-test");

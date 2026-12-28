@@ -17,10 +17,9 @@ use symbios_avatar::extras::Slider;
 use symbios_avatar::plan::{Blended, Category, CompositePriors, Kin, Lineage, Rolls};
 use symbios_avatar::{Archetype, Composites, Extra, LockSet, QuadrupedParams, WingedParams};
 
-use super::wardrobe::{
-    EngineAvatarRecord, engine_beast_for_seed, engine_default_for_seed, engine_winged_for_seed,
-};
+use super::wardrobe::{EngineAvatarRecord, engine_default_for_seed, engine_winged_for_seed};
 use crate::seeded::ThemeArchetype;
+use crate::seeded::avatar::breed::Breed;
 use crate::seeded::avatar::recipe::{AvatarKind, AvatarPart, AvatarRecipe, PLAIN};
 
 /// The engine body `recipe` says, `None` for a craft.
@@ -57,7 +56,8 @@ pub(super) fn above(dial: f32) -> f32 {
 pub(super) fn donor(kind: AvatarKind, root: u64) -> Option<EngineAvatarRecord> {
     match kind {
         AvatarKind::Person => Some(engine_default_for_seed(root)),
-        AvatarKind::Beast(kin) => Some(of_kin(engine_beast_for_seed(root), root, |body| {
+        AvatarKind::Animal(breed) => Some(of_breed(breed, root)),
+        AvatarKind::Beast(kin) => Some(of_kin(beast_of_old(root), root, |body| {
             let Archetype::Quadruped(params) = body else {
                 return false;
             };
@@ -81,6 +81,34 @@ pub(super) fn donor(kind: AvatarKind, root: u64) -> Option<EngineAvatarRecord> {
         })),
         AvatarKind::Craft(_) => None,
     }
+}
+
+/// `root`'s roll of an animal of `breed`. The breed is under the frame's lock.
+fn of_breed(breed: Breed, root: u64) -> EngineAvatarRecord {
+    let mut body = EngineAvatarRecord::new("Wanderer", Archetype::Animal(breed.params()));
+    body.locks = LockSet::NONE.with(Category::Frame);
+    body.reroll(root as i64);
+    body.locks = LockSet::NONE;
+    body.sanitize();
+    body
+}
+
+/// The four-legged body `root` rolled before there were species.
+///
+/// **Its size is held to the engine's accepted range**, on the reasoning of
+/// [`engine_default_for_seed`]: the rare wildcard reaches a 20 cm cat or a horse
+/// 2.3 m at the back, and this is the body an identity is given before they
+/// have ever opened an editor.
+fn beast_of_old(root: u64) -> EngineAvatarRecord {
+    let plan = Archetype::Quadruped(QuadrupedParams::default());
+    let mut body = EngineAvatarRecord::rolled("Wanderer", plan, root as i64);
+    let (low, high) = symbios_avatar::plan::quadruped_height_range();
+    if let Archetype::Quadruped(params) = &mut body.archetype {
+        params.height = params.height.clamp(low, high);
+    }
+    // Re-quantised for the reason its person's is.
+    body.sanitize();
+    body
 }
 
 /// Whether two lineages are one: a record keeps a blend in thousandths.
@@ -169,6 +197,15 @@ fn put_together(recipe: &AvatarRecipe) -> Option<EngineAvatarRecord> {
             clear_the_back(&mut body);
             // The engine makes a face somebody's from the record's own seed.
             body.seed = of_the_face;
+        }
+        (Archetype::Animal(mine), Archetype::Animal(head), Archetype::Animal(paint)) => {
+            let (own, its) = (&mut mine.traits, head.traits);
+            (own.head, own.muzzle, own.eyes, own.ears) = (its.head, its.muzzle, its.eyes, its.ears);
+            mine.coat = paint.coat;
+            mine.colours = paint.colours;
+            if let Archetype::Animal(fur) = from(AvatarPart::Hair)?.archetype {
+                mine.traits.fur = fur.traits.fur;
+            }
         }
         (Archetype::Quadruped(mine), Archetype::Quadruped(head), Archetype::Quadruped(paint)) => {
             mine.head_size = head.head_size;
@@ -348,6 +385,13 @@ fn draw_as_cartoon(body: &mut EngineAvatarRecord, t: f32) {
             let face = &mut body.face;
             face.style += (symbios_avatar::face::STYLE_RANGE.1 - face.style) * t;
             face.likeness += 0.6 * t;
+        }
+        Archetype::Animal(params) => {
+            // A cub's head on what it is grown into.
+            let traits = &mut params.traits;
+            traits.young += (1.0 - traits.young) * 0.8 * t;
+            traits.eyes += 0.5 * t;
+            traits.head += 0.3 * t;
         }
         Archetype::Quadruped(params) => {
             params.appeal += 1.6 * t;

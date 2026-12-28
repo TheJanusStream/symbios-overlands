@@ -101,7 +101,9 @@ const GLIDER_TAKEOFF: f32 = 2.0;
 pub fn fit_on_foot(body: &EngineAvatarRecord, base: &HumanoidParams) -> HumanoidParams {
     match &body.archetype {
         Archetype::Humanoid(params) => person(params.height, base),
-        Archetype::Quadruped(_) => beast(body, base).unwrap_or_else(|| base.clone()),
+        Archetype::Animal(_) | Archetype::Quadruped(_) => {
+            beast(body, base).unwrap_or_else(|| base.clone())
+        }
         Archetype::Winged(params) => winged(body, params, base).unwrap_or_else(|| base.clone()),
         Archetype::Unknown { .. } => person(UNKNOWN_STATURE, base),
     }
@@ -463,7 +465,7 @@ pub fn restore_body_shape(record: &mut crate::pds::AvatarRecord) -> bool {
         return false;
     };
     let fit = match body.archetype {
-        Archetype::Quadruped(_) if !p.is_lying() => {
+        Archetype::Animal(_) | Archetype::Quadruped(_) if !p.is_lying() => {
             Some(fit_on_foot(body, p)).filter(HumanoidParams::is_lying)
         }
         Archetype::Humanoid(_) if p.is_lying() => follow(body, None, p, &mut None),
@@ -604,9 +606,9 @@ pub fn follow(
     // (#1861) - a person or a beast that flies was never winged.
     let was_winged = before.is_some_and(|before| matches!(before.archetype, Archetype::Winged(_)));
     let fit = match &body.archetype {
-        Archetype::Quadruped(_) | Archetype::Winged(_) => {
+        Archetype::Animal(_) | Archetype::Quadruped(_) | Archetype::Winged(_) => {
             let derive = |body: &EngineAvatarRecord| match &body.archetype {
-                Archetype::Quadruped(_) => beast(body, p).map(|mut fit| {
+                Archetype::Animal(_) | Archetype::Quadruped(_) => beast(body, p).map(|mut fit| {
                     // A winged body's section was sized for its wings: the
                     // beast it became does not fly by it.
                     if was_winged {
@@ -621,7 +623,10 @@ pub fn follow(
             // The body before the edit, when the preset was fitted to its
             // kind: a lying beast's, a flying winged body's.
             let was = before.filter(|before| match (&body.archetype, &before.archetype) {
-                (Archetype::Quadruped(_), Archetype::Quadruped(_)) => p.is_lying(),
+                (
+                    Archetype::Animal(_) | Archetype::Quadruped(_),
+                    Archetype::Animal(_) | Archetype::Quadruped(_),
+                ) => p.is_lying(),
                 (Archetype::Winged(_), Archetype::Winged(_)) => p.flies(),
                 _ => false,
             });
@@ -686,14 +691,74 @@ pub fn follow_body(
     true
 }
 
-/// The default body of `family`, as the engine's family picker makes one -
-/// the dog, the cat and the horse the tests fit.
+/// An animal the tests stand, walk and swim: the default of an older family,
+/// or a species - one as large as an animal gets, one long and low, and one
+/// with several heads and one with several tails (#2128).
 #[cfg(any(test, feature = "test-kit"))]
-pub fn default_beast(family: symbios_avatar::plan::Family) -> EngineAvatarRecord {
-    let mut params = symbios_avatar::plan::QuadrupedParams::default();
-    params.set_kind(family, None, 0.0);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Beast {
+    Dog,
+    Cat,
+    Horse,
+    Wolf,
+    Corgi,
+    NineTailedFox,
+    ThreeHeadedHound,
+}
+
+#[cfg(any(test, feature = "test-kit"))]
+impl Beast {
+    pub const ALL: [Self; 7] = [
+        Self::Dog,
+        Self::Cat,
+        Self::Horse,
+        Self::Wolf,
+        Self::Corgi,
+        Self::NineTailedFox,
+        Self::ThreeHeadedHound,
+    ];
+    /// Of each build one, for a test that runs long.
+    pub const BUILDS: [Self; 4] = [Self::Dog, Self::Horse, Self::Wolf, Self::Corgi];
+}
+
+#[cfg(any(test, feature = "test-kit"))]
+impl From<symbios_avatar::plan::Family> for Beast {
+    fn from(family: symbios_avatar::plan::Family) -> Self {
+        use symbios_avatar::plan::Family;
+        match family {
+            Family::Dog => Self::Dog,
+            Family::Cat => Self::Cat,
+            Family::Horse => Self::Horse,
+        }
+    }
+}
+
+/// The default body of `beast`, as the editor's list of kinds makes one.
+#[cfg(any(test, feature = "test-kit"))]
+pub fn default_beast(beast: impl Into<Beast>) -> EngineAvatarRecord {
+    use symbios_avatar::plan::{Family, QuadrupedParams};
+    let of_family = |family| {
+        let mut params = QuadrupedParams::default();
+        params.set_kind(family, None, 0.0);
+        Archetype::Quadruped(params)
+    };
+    let of_species = |name| {
+        let species = symbios_avatar::animal::species::ALL
+            .iter()
+            .find(|species| species.name == name)
+            .expect("a species of the engine's");
+        Archetype::Animal(symbios_avatar::AnimalParams::of(species))
+    };
     EngineAvatarRecord {
-        archetype: Archetype::Quadruped(params),
+        archetype: match beast.into() {
+            Beast::Dog => of_family(Family::Dog),
+            Beast::Cat => of_family(Family::Cat),
+            Beast::Horse => of_family(Family::Horse),
+            Beast::Wolf => of_species("wolf"),
+            Beast::Corgi => of_species("corgi"),
+            Beast::NineTailedFox => of_species("nine-tailed fox"),
+            Beast::ThreeHeadedHound => of_species("three-headed hound"),
+        },
         ..EngineAvatarRecord::default()
     }
 }
@@ -732,8 +797,8 @@ mod tests {
     use super::*;
     use symbios_avatar::plan::Family;
 
-    fn beast_of(family: Family) -> EngineAvatarRecord {
-        default_beast(family)
+    fn beast_of(beast: impl Into<Beast>) -> EngineAvatarRecord {
+        default_beast(beast)
     }
 
     /// **The camera asks the body's kind, not the preset's shape** (#1804):
@@ -780,7 +845,7 @@ mod tests {
     /// and its tail beyond its ends.
     #[test]
     fn a_beasts_collider_lies_along_its_trunk() {
-        for family in [Family::Dog, Family::Cat, Family::Horse] {
+        for family in Beast::ALL {
             let body = beast_of(family);
             let fit = fit_on_foot(&body, &HumanoidParams::default());
             let rig = Rig::from_skeleton(&body.skeleton()).expect("a beast rigs");
@@ -900,18 +965,26 @@ mod tests {
         );
     }
 
-    /// `family`'s default body, shrunk or grown to the end of every size
+    /// `beast`'s default body, shrunk or grown to the end of every size
     /// axis the engine has: the smallest beast it rolls, or the largest.
-    fn extreme_beast(family: Family, largest: bool) -> EngineAvatarRecord {
-        let mut body = beast_of(family);
-        let Archetype::Quadruped(params) = &mut body.archetype else {
-            unreachable!("a beast");
-        };
+    fn extreme_beast(beast: Beast, largest: bool) -> EngineAvatarRecord {
+        let mut body = beast_of(beast);
         let way = if largest { 1.0 } else { -1.0 };
-        params.height = if largest { 4.24 } else { 0.05 };
-        params.body_length = 3.0 * way;
-        params.leg_length = -3.0 * way;
-        params.chest_depth = 3.0 * way;
+        match &mut body.archetype {
+            Archetype::Quadruped(params) => {
+                params.height = if largest { 4.24 } else { 0.05 };
+                params.body_length = 3.0 * way;
+                params.leg_length = -3.0 * way;
+                params.chest_depth = 3.0 * way;
+            }
+            Archetype::Animal(params) => {
+                params.traits.size = way;
+                params.traits.long = way;
+                params.traits.legs = -way;
+                params.traits.heft = way;
+            }
+            _ => unreachable!("a beast"),
+        }
         body
     }
 
@@ -926,10 +999,11 @@ mod tests {
     fn a_beasts_jump_keeps_its_speed_at_both_ends() {
         let person = HumanoidParams::default();
         let leaves = person.jump_impulse.0 / person.mass.0;
-        for family in [Family::Dog, Family::Cat, Family::Horse] {
+        let mut on_the_floor = 0;
+        for family in Beast::ALL {
             let small = fit_on_foot(&extreme_beast(family, false), &person);
             assert!(small.is_lying(), "the smallest {family:?} lies");
-            assert_eq!(small.mass.0, 0.1, "the premise: the mass's floor holds it");
+            on_the_floor += usize::from(small.mass.0 == 0.1);
             let off = small.jump_impulse.0 / small.mass.0 - leaves;
             assert!(
                 off.abs() < 1e-3,
@@ -946,6 +1020,7 @@ mod tests {
                 large.mass.0
             );
         }
+        assert_eq!(on_the_floor, 3, "the premise: the mass's floor holds some");
     }
 
     /// Mass scales with the body and the jump keeps its change of speed (D4):
@@ -1079,10 +1154,7 @@ mod tests {
     /// premise, checked here, that this test can fail.
     #[test]
     fn a_tuned_run_comes_back_from_an_edit_out_and_back() {
-        let mut beasts: Vec<EngineAvatarRecord> = [Family::Dog, Family::Cat, Family::Horse]
-            .into_iter()
-            .map(beast_of)
-            .collect();
+        let mut beasts: Vec<EngineAvatarRecord> = Beast::ALL.into_iter().map(beast_of).collect();
         let mut rolled = EngineAvatarRecord::rolled(
             "Beast",
             Archetype::Quadruped(symbios_avatar::QuadrupedParams::default()),
@@ -1100,8 +1172,11 @@ mod tests {
             for stride in [0.003f32, 0.007, 0.01] {
                 let sized = |step: i32| {
                     let mut body = start.clone();
-                    if let Archetype::Quadruped(q) = &mut body.archetype {
-                        q.height += stride * step as f32;
+                    let grown = stride * step as f32;
+                    match &mut body.archetype {
+                        Archetype::Quadruped(q) => q.height += grown,
+                        Archetype::Animal(animal) => animal.traits.size += grown,
+                        _ => unreachable!("a beast"),
                     }
                     body
                 };

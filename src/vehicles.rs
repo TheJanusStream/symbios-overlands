@@ -126,15 +126,15 @@ pub fn voice_label(seed: u64) -> String {
     (bodies().voice_label)(seed)
 }
 
-/// A record wearing `family`'s default body on foot, its locomotion fitted
+/// A record wearing `beast`'s default body on foot, its locomotion fitted
 /// to it - what the editor's refit will leave (#1802).
 #[cfg(any(test, feature = "test-kit"))]
-pub fn beast_record(family: symbios_avatar::plan::Family) -> AvatarRecord {
+pub fn beast_record(beast: impl Into<crate::pds::avatar::locomotion::Beast>) -> AvatarRecord {
     use crate::pds::avatar::locomotion::{
         HumanoidParams, LocomotionPreset as _, default_beast, fit_on_foot,
     };
     let mut record = avatar_for_did("did:plc:beast-bench");
     record.locomotion =
-        fit_on_foot(&default_beast(family), &HumanoidParams::default()).into_config();
+        fit_on_foot(&default_beast(beast), &HumanoidParams::default()).into_config();
     record
 }

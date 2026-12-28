@@ -9,11 +9,13 @@ use symbios_avatar::plan::{
     Agouti, Coat, CoatChannel, Family, Pattern, Pigment, Plumage, White, WingedFamily,
 };
 use symbios_avatar::texture::coat_colour;
-use symbios_avatar::{Archetype, Extra, QuadrupedParams, WingedParams};
+use symbios_avatar::{AnimalParams, Archetype, Extra, QuadrupedParams, WingedParams};
 
 use super::gait::GaitParams;
 use super::locomotion::LocomotionConfig;
+use super::looks::{is_a_cub, off_its_kind};
 use super::wardrobe::EngineAvatarRecord;
+use crate::seeded::avatar::breed::{Breed, capital};
 use crate::seeded::avatar::recipe::{AvatarKind, AvatarRecipe};
 use crate::seeded::{CraftType, OrnatenessTier, WearTier};
 
@@ -32,6 +34,7 @@ impl AvatarWords {
     /// Of an engine body, a person's or an animal's.
     pub fn of_body(body: &EngineAvatarRecord, gait: &GaitParams, drive: &LocomotionConfig) -> Self {
         let (name, says) = match &body.archetype {
+            Archetype::Animal(params) => of_animal(params),
             Archetype::Quadruped(params) => (of_beast(params), of_coat(params)),
             Archetype::Winged(params) => of_winged(params),
             _ => (of_person(body), seen_on(body)),
@@ -115,14 +118,6 @@ fn short_name(craft: CraftType) -> &'static str {
         CraftType::Airship(Z::Hybrid) => "airship",
         CraftType::Airship(Z::Floater) => "sky jelly",
     }
-}
-
-pub(super) fn capital(word: &str) -> String {
-    let mut letters = word.chars();
-    letters
-        .next()
-        .map(|first| first.to_uppercase().chain(letters).collect())
-        .unwrap_or_default()
 }
 
 fn sentence(words: &str) -> String {
@@ -398,6 +393,30 @@ fn hair(body: &EngineAvatarRecord) -> String {
     }
 }
 
+fn of_animal(params: &AnimalParams) -> (String, String) {
+    let name = Breed::of(params).label();
+    let name = if is_a_cub(params) {
+        format!("Young {}", name.to_lowercase())
+    } else {
+        name
+    };
+    let mut says = off_its_kind(params.traits.size, ["small, ", "", "large, "]).to_string();
+    says += params.dressed().name;
+    says += " coat";
+    says += off_its_kind(params.traits.fur, [", short fur", "", ", long fur"]);
+    let own = params.kind();
+    for (count, its, what) in [
+        (params.heads, own.heads, "heads"),
+        (params.tails, own.tails, "tails"),
+    ] {
+        // As many as its species has is what its name says.
+        if count > 0 && count != its {
+            says += &format!(", {count} {}", if count == 1 { &what[..4] } else { what });
+        }
+    }
+    (name, says)
+}
+
 fn of_beast(params: &QuadrupedParams) -> String {
     let grown = &params.ornaments;
     if grown.horn.is_some() && params.family == Family::Horse {
@@ -541,10 +560,13 @@ fn gait_in_words(body: &Archetype, gait: &GaitParams, drive: &LocomotionConfig) 
         _ => 0.0,
     };
     let pace = pace_on_foot(speed);
-    let person = !matches!(body, Archetype::Quadruped(_) | Archetype::Winged(_));
+    let person = !matches!(
+        body,
+        Archetype::Animal(_) | Archetype::Quadruped(_) | Archetype::Winged(_)
+    );
     let verb = match body {
         Archetype::Winged(_) => "Walks and flies",
-        Archetype::Quadruped(_) => "Runs",
+        Archetype::Animal(_) | Archetype::Quadruped(_) => "Runs",
         _ => "Walks",
     };
     let bounce = gait.step_bounce_amplitude.0;

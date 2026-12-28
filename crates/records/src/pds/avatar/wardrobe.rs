@@ -1470,27 +1470,12 @@ pub fn stop_test_body() -> EngineAvatarRecord {
     record
 }
 
-/// The engine body the seeded four-legged family builds through (#1808): the
-/// engine's own roll, which mixes dogs, cats, horses and their crosses as it
-/// does for an editor's re-roll (owner decision D10).
-///
-/// **Its size is held to the engine's accepted range**, on the reasoning of
-/// [`engine_default_for_seed`]: the rare wildcard reaches a 20 cm cat or a horse
-/// 2.3 m at the back, and this is the body an identity is given before they
-/// have ever opened an editor.
+/// The engine body the seeded four-legged family builds through (#1808): an
+/// animal of the kind the seed draws ([`crate::seeded::AvatarKind::beast`]), as that seed rolls
+/// one of its kind.
 pub fn engine_beast_for_seed(seed: u64) -> EngineAvatarRecord {
-    let mut record = EngineAvatarRecord::rolled(
-        "Wanderer",
-        symbios_avatar::Archetype::Quadruped(symbios_avatar::QuadrupedParams::default()),
-        seed as i64,
-    );
-    let (low, high) = symbios_avatar::plan::quadruped_height_range();
-    if let symbios_avatar::Archetype::Quadruped(params) = &mut record.archetype {
-        params.height = params.height.clamp(low, high);
-    }
-    // Re-quantised for the reason its person's is.
-    record.sanitize();
-    record
+    let kind = crate::seeded::AvatarKind::beast(seed);
+    super::rolled::donor(kind, seed).unwrap_or_default()
 }
 
 /// The engine body the seeded winged family builds through (#1882): the

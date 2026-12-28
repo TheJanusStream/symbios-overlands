@@ -853,7 +853,10 @@ impl Stepping<'_, '_, '_> {
             let past = (self.walker.at - step.edge).dot(step.inward);
             // A lying body's front end is what comes over the edge.
             let reach = self.walker.reach() + radius;
-            let there = past + reach > radius * 1.1 && feet > step.top - 0.03;
+            // The rest it rolls over on its round end, which a small one does
+            // over little: a corgi stood before a kerb of 3 cm (#2128).
+            let rest = (radius * 0.2).min(0.03);
+            let there = past + reach > radius * 1.1 && feet > step.top - rest;
             if there || step.age > 1.0 || step.inward.dot(self.way) < 0.2 {
                 footing.last = Some(*step);
                 footing.step = None;
@@ -1027,8 +1030,11 @@ impl Stepping<'_, '_, '_> {
         let edge = hit.point1;
         let beside = walker.ball() + 0.005;
         let drop = |at: Vec3| walker.drop(ground, filter, at, most + 0.05, 0.1);
+        // The smaller the body, the lower the step that is a wall to its round
+        // end, and the less way there is to see that it rises at once.
+        let near = ((radius - 0.04) * 0.1).clamp(0.005, 0.02);
         // A round edge is met below its top: there the tread begins further in.
-        let (onto, tread) = [0.02, radius * 0.3].into_iter().find_map(|onto| {
+        let (onto, tread) = [near, radius * 0.3].into_iter().find_map(|onto| {
             drop(edge + inward * onto)
                 .filter(|tread| tread.normal.y >= WALKABLE_Y)
                 .map(|tread| (onto, tread))

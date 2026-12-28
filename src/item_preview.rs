@@ -1011,7 +1011,7 @@ pub(crate) fn take_build_kicks() -> usize {
 fn kick_body_build(wants: &WantedBody) -> StageBuild {
     #[cfg(test)]
     KICKS.with(|n| n.set(n.get() + 1));
-    let job = rigged_build_job(&wants.record, draft_atlas(), wants.hat);
+    let job = rigged_build_job(&wants.record, draft_atlas(&wants.record), wants.hat);
     #[cfg(test)]
     if let Some(task) = held::hold(&job) {
         return StageBuild {
@@ -1882,7 +1882,7 @@ mod body_tests {
                 ..
             } => {
                 assert_eq!(**asked, *record, "the subject's own engine record");
-                assert_eq!(*atlas, draft_atlas(), "at the draft rung");
+                assert_eq!(*atlas, draft_atlas(record), "at the draft rung");
                 assert!(*far_hair, "the game's own job, far tier and all");
             }
             _ => panic!("the stage asked for some other job"),

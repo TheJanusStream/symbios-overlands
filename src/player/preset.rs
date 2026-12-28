@@ -1038,8 +1038,7 @@ mod tests {
     /// below its middle.
     #[test]
     fn a_beasts_chassis_lies_along_it() {
-        use symbios_avatar::plan::Family;
-        for family in [Family::Dog, Family::Cat, Family::Horse] {
+        for family in crate::pds::avatar::locomotion::Beast::ALL {
             let record = crate::vehicles::beast_record(family);
             let LocomotionConfig::Humanoid(p) = &record.locomotion else {
                 panic!("a beast on foot");
@@ -1054,7 +1053,9 @@ mod tests {
             else {
                 panic!("a {family:?} is not lying on its capsule: {shape:?}");
             };
-            assert_eq!((radius, length), (p.capsule_radius.0, p.capsule_length.0));
+            // The physics takes the length for two ends and gives it back.
+            assert_eq!(radius, p.capsule_radius.0);
+            assert!((length - p.capsule_length.0).abs() < 1e-6, "{length}");
             assert!(
                 (ahead - p.capsule_ahead()).abs() < 1e-6 && p.capsule_ahead() != 0.0,
                 "a {family:?}'s capsule is centred {ahead} m ahead, its record {}",

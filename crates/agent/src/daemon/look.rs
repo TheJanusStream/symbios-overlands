@@ -904,14 +904,13 @@ mod tests {
     #[test]
     fn a_beasts_eye_view_sees_nothing_of_itself() {
         use crate::player::visuals::rigged_root_transform;
-        use symbios_avatar::plan::Family;
         let config = symbios_avatar::AvatarConfig {
             atlas: 16,
             ..Default::default()
         };
         let centre = Vec3::new(3.0, 7.0, -2.0);
         let mut bodies: Vec<(String, crate::pds::avatar::EngineAvatarRecord)> = Vec::new();
-        for family in [Family::Dog, Family::Cat, Family::Horse] {
+        for family in crate::pds::avatar::locomotion::Beast::ALL {
             let body = crate::pds::avatar::locomotion::default_beast(family);
             bodies.push((format!("{family:?}"), body));
         }

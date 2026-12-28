@@ -118,6 +118,8 @@ pub mod player;
 pub mod prefs;
 pub mod protocol;
 pub(crate) mod record_cut;
+#[cfg_attr(not(all(target_arch = "wasm32", webgl2)), allow(dead_code))]
+mod resting_meshes;
 /// A whole save, from the read to the last batch, against a data server on
 /// a local port (#2068). Native only: it needs a socket to listen on.
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -443,6 +445,10 @@ pub fn build_client_app(app: &mut App, boot: boot_params::BootParams, shell: Cli
     // page's memory, so they may not get far ahead of it.
     #[cfg(all(target_arch = "wasm32", webgl2))]
     app.add_plugins(frames_waiting::FramesWaitingPlugin);
+    // And told which buffers are meshes, the browser keeps those on the card
+    // (#2129).
+    #[cfg(all(target_arch = "wasm32", webgl2))]
+    app.add_plugins(resting_meshes::RestingMeshesPlugin);
     // The desktop's counterpart: a loop bevy_audio plays can only begin where
     // it repeats from, so a sound with a place on the wall clock is given a
     // source of its own first.

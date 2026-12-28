@@ -1445,6 +1445,7 @@ pub fn yaw_behind(facing: Quat) -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pds::avatar::locomotion::Beast;
     use crate::ui::headless::Headless as _;
     use bevy::MinimalPlugins;
 
@@ -2314,15 +2315,16 @@ mod tests {
 
     /// A record wearing `family`'s default body, resolved, on the preset the
     /// editor fits to it.
-    fn beast_wearing(family: symbios_avatar::Family) -> crate::pds::AvatarRecord {
+    fn beast_wearing(beast: impl Into<Beast>) -> crate::pds::AvatarRecord {
+        let beast = beast.into();
         let mut record = crate::pds::AvatarRecord::wearing("3jzfcijpj2z2a");
         if let Some(rig) = record.body.rigged_mut() {
             rig.resolved = Some(crate::pds::avatar::ResolvedRig {
-                body: crate::pds::avatar::locomotion::default_beast(family),
+                body: crate::pds::avatar::locomotion::default_beast(beast),
                 attachments: Vec::new(),
             });
         }
-        record.locomotion = crate::vehicles::beast_record(family).locomotion;
+        record.locomotion = crate::vehicles::beast_record(beast).locomotion;
         record
     }
 
@@ -2369,9 +2371,8 @@ mod tests {
     /// follow keeps the focus there as the chassis moves.
     #[test]
     fn a_beasts_orbit_stands_at_its_eyes_and_follows_its_height() {
-        use symbios_avatar::Family;
         let mut radii = Vec::new();
-        for family in [Family::Dog, Family::Cat, Family::Horse] {
+        for family in Beast::ALL {
             let record = beast_wearing(family);
             let p = on_foot(&record).clone();
             let avatar = built(&crate::pds::avatar::locomotion::default_beast(family));

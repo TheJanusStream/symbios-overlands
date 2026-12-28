@@ -121,6 +121,7 @@ fn said_of(body: &EngineAvatarRecord, part: AvatarPart) -> String {
             format!("{extras:?}")
         }
         (_, AvatarPart::Colouring) => match &body.archetype {
+            Archetype::Animal(p) => format!("{}{:?}", p.coat, p.colours),
             Archetype::Quadruped(p) => format!("{:?}{:?}", body.skin, p.coat),
             Archetype::Winged(p) => format!("{:?}{:?}{:?}", body.skin, p.coat, p.plumage),
             _ => format!("{:?}", body.skin),
@@ -154,6 +155,18 @@ fn said_of(body: &EngineAvatarRecord, part: AvatarPart) -> String {
             let outfit = &body.outfit;
             format!("{:?} {:?} {:?}", outfit.top, outfit.trousers, outfit.shoes)
         }
+        (Archetype::Animal(p), AvatarPart::Build) => {
+            let t = &p.traits;
+            format!(
+                "{} {} {} {} {} {} {}",
+                t.young, t.size, t.heft, t.long, t.legs, t.neck, t.tail
+            )
+        }
+        (Archetype::Animal(p), AvatarPart::Face) => {
+            let t = &p.traits;
+            format!("{} {} {} {}", t.head, t.muzzle, t.eyes, t.ears)
+        }
+        (Archetype::Animal(p), AvatarPart::Hair) => format!("{}", p.traits.fur),
         (Archetype::Quadruped(p), AvatarPart::Build) => format!(
             "{} {} {} {} {} {} {} {} {} {} {} {:?}",
             c.mass,

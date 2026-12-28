@@ -222,9 +222,10 @@ pub fn settled_atlas() -> u32 {
 /// 200 pixels of it and its face a few dozen, and a 256 atlas already gives
 /// that face more texels than it covers pixels - the full 1,024 would cost a
 /// quarter more build and sixteen times the texture memory for a picture that
-/// cannot show the difference.
-pub(crate) fn draft_atlas() -> u32 {
-    super::rigged::DRAFT_ATLAS
+/// cannot show the difference. An animal's painted hair is finer than a face,
+/// and its rung is twice as wide.
+pub(crate) fn draft_atlas(body: &crate::pds::avatar::EngineAvatarRecord) -> u32 {
+    super::rigged::draft_atlas(body)
 }
 
 /// The job that builds a rigged body's engine record at `atlas`, its hair

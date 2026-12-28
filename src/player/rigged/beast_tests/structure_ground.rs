@@ -52,7 +52,7 @@ fn resting_on(
     solids: &[Solid],
     trimeshes: &[Collider],
     under: Under,
-    family: Family,
+    family: Beast,
     place: Transform,
 ) -> (App, Entity, Entity) {
     let place = match under {
@@ -106,6 +106,10 @@ fn ribbon(
     Collider::trimesh(vertices, indices)
 }
 
+/// The beasts whose legs reach past what these tests build: not a cat's or a
+/// corgi's.
+const REACHING: [Beast; 3] = [Beast::Dog, Beast::Horse, Beast::Wolf];
+
 /// The patch's ground under the lowest point of each foot `root`'s body is
 /// drawn standing on, against `surface` there: how far over it each sole is.
 fn soles_over(app: &App, root: Entity, surface: &dyn Fn(f32, f32) -> f32) -> Vec<(Vec3, f32)> {
@@ -150,7 +154,7 @@ fn a_beast_on_a_sloped_road_stands_on_its_top() {
         // The ground a foot stands on over the road: its top, or the terrain
         // over a ribbon buried in it.
         let top = move |x: f32, z: f32| ground(x, z) + lift_at(x, z).max(0.0);
-        for family in [Family::Dog, Family::Horse] {
+        for family in REACHING {
             let capsule = capsule_of(family);
             let record = beast_record(family);
             for yaw in [0.0f32, std::f32::consts::FRAC_PI_2] {
@@ -240,7 +244,7 @@ fn a_beast_at_a_decks_edge_holds_its_legs_at_the_deck() {
     const DECK: f32 = 1.0;
     let flat = |_: f32, _: f32| 0.0;
     let drop_limit = FootingConfig::default().max_pelvis_drop;
-    for family in [Family::Dog, Family::Horse] {
+    for family in REACHING {
         let capsule = capsule_of(family);
         let record = beast_record(family);
         // Facing -Z, its rear (the rig's -Z) is toward +Z, its side toward +X.
@@ -326,7 +330,7 @@ fn a_beast_at_a_decks_edge_beside_a_ramp_holds_its_legs_at_the_deck() {
     const RUN: f32 = 1.0;
     let flat = |_: f32, _: f32| 0.0;
     let drop_limit = FootingConfig::default().max_pelvis_drop;
-    for family in [Family::Dog, Family::Horse] {
+    for family in REACHING {
         let capsule = capsule_of(family);
         let record = beast_record(family);
         // Facing -Z, its rear (the rig's -Z) is toward +Z.
@@ -480,7 +484,7 @@ fn a_beast_at_a_decks_edge_beside_a_ramp_holds_its_legs_at_the_deck() {
 fn a_beast_in_a_walled_room_stands_on_its_floor() {
     const FLOOR: f32 = 0.25;
     let flat = |_: f32, _: f32| 0.0;
-    for family in [Family::Dog, Family::Horse] {
+    for family in REACHING {
         let capsule = capsule_of(family);
         let record = beast_record(family);
         let (w, l) = (
@@ -554,7 +558,7 @@ fn a_beast_in_a_walled_room_stands_on_its_floor() {
 fn a_beast_on_a_block_that_moves_is_handed_no_patch() {
     const TOP: f32 = 0.3;
     let flat = |_: f32, _: f32| 0.0;
-    for family in [Family::Dog, Family::Horse] {
+    for family in REACHING {
         let record = beast_record(family);
         let place = Transform::from_xyz(0.0, TOP + drop_of(&record) + 0.01, 0.0);
         for (body, patched, rests) in [
@@ -606,7 +610,7 @@ fn a_peers_cast_says_what_the_owners_contacts_say() {
         RigidBody::Static,
     );
     let block = |body| solid(Vec3::new(-3.0, -0.5, -3.0), Vec3::new(3.0, 0.3, 3.0), body);
-    for family in [Family::Dog, Family::Horse] {
+    for family in REACHING {
         let capsule = capsule_of(family);
         let drop = drop_of(&beast_record(family));
         let front = capsule.to + capsule.radius;
@@ -704,7 +708,7 @@ fn a_beast_resting_on_a_log_stands_on_the_ground_beside_it() {
     const RADIUS: f32 = 0.15;
     let flat = |_: f32, _: f32| 0.0;
     let open_under = 0.1;
-    for family in [Family::Dog, Family::Horse] {
+    for family in REACHING {
         let capsule = capsule_of(family);
         let record = beast_record(family);
         // Behind the centre (toward +Z, facing -Z), under the capsule's rear.
@@ -788,7 +792,7 @@ fn a_dog_on_a_stepping_stone_on_a_hill_stands_on_both() {
     let grade = libm::tanf(20f32.to_radians());
     // The hill rises toward -Z, the way a chassis faces at no yaw.
     let hill = move |_: f32, z: f32| -grade * z;
-    let family = Family::Dog;
+    let family = Beast::Dog;
     let capsule = capsule_of(family);
     let record = beast_record(family);
     // Proud of the hill under the capsule's uphill end, so it rests on it.
@@ -870,7 +874,7 @@ fn a_beast_on_a_road_over_a_crest_or_in_a_sag_stands_on_it() {
         let road = ribbon(&ground, WIDTH, LENGTH, &|_, _| LIFT);
         let top = move |x: f32, z: f32| ground(x, z) + LIFT;
         let shape = if crest { "crest" } else { "sag" };
-        for family in [Family::Dog, Family::Horse] {
+        for family in REACHING {
             let capsule = capsule_of(family);
             let record = beast_record(family);
             let end = capsule.to.max(-capsule.from) + capsule.radius;
@@ -934,7 +938,7 @@ fn a_beast_near_the_edge_of_a_road_over_a_crest_stands_on_the_terrain_past_it() 
         let ground = move |_: f32, z: f32| -grade * z.abs();
         let road = ribbon(&ground, WIDTH, LENGTH, &|_, _| LIFT);
         let top = move |x: f32, z: f32| ground(x, z) + LIFT;
-        for family in [Family::Dog, Family::Horse] {
+        for family in REACHING {
             let record = beast_record(family);
             for gap in [0.4f32, 0.6] {
                 let place =
@@ -1023,7 +1027,7 @@ fn a_beast_on_a_narrow_sloped_beam_follows_its_slope() {
     let grade = libm::tanf(tilt);
     // The beam's top along its centre line, rising toward -Z.
     let beam_top = move |z: f32| HIGH - grade * z;
-    for family in [Family::Dog, Family::Horse] {
+    for family in REACHING {
         let capsule = capsule_of(family);
         let record = beast_record(family);
         // Under the patch column nearest the body's centre line.
@@ -1117,7 +1121,7 @@ fn a_beast_on_a_small_platform_on_a_hill_holds_its_legs_at_the_platform() {
     // The hill rises toward -Z, the way a chassis faces at no yaw.
     let hill = move |_: f32, z: f32| -grade * z;
     let drop_limit = FootingConfig::default().max_pelvis_drop;
-    for family in [Family::Dog, Family::Horse] {
+    for family in REACHING {
         let capsule = capsule_of(family);
         let record = beast_record(family);
         let rig = built(&default_beast(family), 64).rig;
@@ -1216,7 +1220,7 @@ fn a_beast_on_a_small_platform_on_a_hill_holds_its_legs_at_the_platform() {
 /// line, on a chassis at the origin facing `-Z`: the grid is centred on the
 /// reach, a whole number of steps across, and the rigged root's half turn
 /// mirrors the body's `x` into the world's.
-fn centre_column(family: Family) -> f32 {
+fn centre_column(family: Beast) -> f32 {
     let rig = built(&default_beast(family), 64).rig;
     let reach = bevy_symbios_avatar::GroundPatch::reach(&rig).expect("a reach");
     let side = ((reach.size().max_element() / 0.25).ceil() + 1.0).max(2.0);
@@ -1242,7 +1246,7 @@ fn a_beast_on_a_beam_steepening_ahead_follows_it_up() {
     const HALF: Vec3 = Vec3::new(0.1, 0.05, 0.0);
     let flat = |_: f32, _: f32| 0.0;
     let (gentle, steep) = (20f32.to_radians(), 30f32.to_radians());
-    for family in [Family::Dog, Family::Horse] {
+    for family in REACHING {
         let capsule = capsule_of(family);
         let record = beast_record(family);
         let x = centre_column(family);

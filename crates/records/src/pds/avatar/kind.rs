@@ -29,7 +29,7 @@ use super::EngineAvatarRecord;
 pub enum RiggedKind {
     /// A person: the humanoid plan, a person's trunk.
     Person,
-    /// A four-legged beast: the quadruped plan.
+    /// A four-legged beast: an animal of a species, or the quadruped plan.
     Beast,
     /// A winged body (bird, bat, glider or a cross), led by this family.
     Winged(WingedFamily),
@@ -45,7 +45,7 @@ impl RiggedKind {
     pub fn of_record(body: &EngineAvatarRecord) -> Self {
         match &body.archetype {
             Archetype::Humanoid(_) => Self::Person,
-            Archetype::Quadruped(_) => Self::Beast,
+            Archetype::Animal(_) | Archetype::Quadruped(_) => Self::Beast,
             Archetype::Winged(params) => Self::Winged(Kinship::of(params).leading),
             Archetype::Unknown { .. } => Self::Unknown,
         }
@@ -96,6 +96,7 @@ pub fn rolled_bodies(seeds: std::ops::Range<i64>) -> Vec<EngineAvatarRecord> {
     use symbios_avatar::{QuadrupedParams, WingedParams};
     let plans = [
         Archetype::Humanoid(Default::default()),
+        Archetype::Animal(Default::default()),
         Archetype::Quadruped(QuadrupedParams::default()),
         Archetype::Winged(WingedParams::default()),
     ];
@@ -137,7 +138,7 @@ mod tests {
                     assert_eq!(RiggedKind::of_rig(&rig), RiggedKind::Person);
                     assert_ne!(rig.ground_contacts().len(), 4);
                 }
-                Archetype::Quadruped(_) => {
+                Archetype::Animal(_) | Archetype::Quadruped(_) => {
                     assert_eq!(RiggedKind::of_rig(&rig), RiggedKind::Beast);
                     assert_eq!(rig.ground_contacts().len(), 4);
                 }

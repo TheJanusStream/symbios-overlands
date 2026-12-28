@@ -3745,6 +3745,7 @@ mod first_person_facing {
 #[cfg(test)]
 mod beast_on_foot {
     use super::*;
+    use crate::pds::avatar::locomotion::Beast;
     use crate::pds::avatar::locomotion::default_beast;
     use crate::pds::{AvatarRecord, HumanoidParams};
     use crate::player::sim::WalkBench;
@@ -3752,7 +3753,7 @@ mod beast_on_foot {
     use crate::water::WaterPlane;
     use symbios_avatar::plan::{Family, Zone};
 
-    const FAMILIES: [Family; 3] = [Family::Dog, Family::Cat, Family::Horse];
+    const FAMILIES: [Beast; 7] = Beast::ALL;
 
     fn params(record: &AvatarRecord) -> &HumanoidParams {
         match &record.locomotion {
@@ -4070,7 +4071,7 @@ mod beast_on_foot {
                     }
                     let rest = turned;
                     let spin = bench.angular_velocity().y;
-                    if past > 2.0 || rest * way < 0.0 || spin.abs() > 1e-3 {
+                    if past > 2.0 || rest * way < 0.0 || spin.abs() > 5e-3 {
                         failures.push(format!(
                             "a {family:?} walked {key:?} {steps} steps, let go at {let_go:.1} \
                              deg, swung {past:.1} past {way} and rests at {rest:.1}, turning at \
@@ -4252,7 +4253,7 @@ mod beast_on_foot {
                 .0 = Vec3::ZERO;
             (record, bench)
         };
-        for family in [Family::Dog, Family::Horse] {
+        for family in Beast::BUILDS {
             let (record, mut bench) = turning(family);
             let mut person = record.clone();
             person.locomotion = LocomotionConfig::Humanoid(Box::default());

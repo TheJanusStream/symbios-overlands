@@ -329,8 +329,11 @@ pub(super) const PAST_AN_EDGE: f32 = 0.0;
 /// How much of what a body's stance spans, along a way, the samples a plane
 /// under its feet is fitted through must span for the plane to tilt that way
 /// (#1834 review, [`Plane::fit`]): most of it - both girdles, not a log's
-/// row or two between them, nor a stone under one.
-const SPANS_THE_STANCE: f32 = 0.75;
+/// row or two between them, nor a stone under one. Each sample stands for the
+/// [`GROUND_STEP`] of ground round it, so of a stance four rows long three are
+/// enough, as at a deck's edge under a wolf's hind feet (#2128), and of three
+/// two are not.
+const SPANS_THE_STANCE: f32 = 0.7;
 
 /// What a chassis rests on this frame, as the physics reads it (#1833).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -748,10 +751,14 @@ impl Plane {
                 .fold((f32::INFINITY, f32::NEG_INFINITY), |(l, m), p| {
                     (l.min(p), m.max(p))
                 });
-            if high > low && pp > 0.0 && high - low >= SPANS_THE_STANCE * (most - least) {
-                slope += axis * (ph / pp);
-            } else {
+            let spanned = high - low + GROUND_STEP;
+            let stance = most - least + GROUND_STEP;
+            if spanned < SPANS_THE_STANCE * stance {
                 spans = false;
+            } else if high > low && pp > 0.0 {
+                // A stance one column wide, a wolf's (#2128), is spanned by
+                // that column, which says nothing of a tilt across it.
+                slope += axis * (ph / pp);
             }
         }
         Fit {

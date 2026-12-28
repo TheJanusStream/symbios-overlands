@@ -458,7 +458,13 @@ jobs:
           # symbios-texture 0.8.2), the flame books (#2096) and the ground's
           # shapes (symbios-ground 0.4.3) are drawn here. 99.8 % of the raw
           # budget. Both raised to about 5 % above.
-          check ./dist/gen-worker_bg.wasm 7170000 2610000
+          #             7,157,101 B raw / 2,677,758 B gzip on 2026-12-28,
+          # measured locally as `scripts/gate.sh --worker` builds it, on
+          # symbios-avatar 0.28.0 (#2128): 2.6 % over the gzip budget, 99.8 %
+          # of the raw one. Animals are made anew here, and their hide
+          # (assets/hide.bin, 162 KB) comes as data that hardly packs, 0.12 MB
+          # of the gzip. Both raised to about 5 % above.
+          check ./dist/gen-worker_bg.wasm 7515000 2812000
           exit $fail
 
       - name: Setup Pages
