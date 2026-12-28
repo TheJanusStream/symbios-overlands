@@ -1256,12 +1256,10 @@ mod tests {
     #[test]
     fn a_body_naming_kinds_from_a_newer_build_still_arrives() {
         use symbios_avatar::{
-            Archetype, FootKind, HeadKind, MeshKind, QuadrupedParams, Role, TrunkKind, Zone,
+            AnimalParams, Archetype, FootKind, HeadKind, MeshKind, Role, TrunkKind, Zone,
         };
-        let mut record = symbios_avatar::AvatarRecord::new(
-            "Newer",
-            Archetype::Quadruped(QuadrupedParams::default()),
-        );
+        let mut record =
+            symbios_avatar::AvatarRecord::new("Newer", Archetype::Animal(AnimalParams::default()));
         record.reroll(5);
         let GenResult::Avatar(built) = GenJob::AvatarBuild {
             record: Box::new(record),
@@ -1455,7 +1453,7 @@ mod tests {
             person.size
         );
         assert_eq!(
-            measured(symbios_avatar::Archetype::Quadruped(Default::default())),
+            measured(symbios_avatar::Archetype::Animal(Default::default())),
             None,
             "a beast is never measured as a person"
         );

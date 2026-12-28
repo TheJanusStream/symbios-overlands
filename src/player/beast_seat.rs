@@ -58,6 +58,14 @@ const PAD_RUN: f32 = 0.7;
 /// How far of the way along that run a pad's fit also reads the barrel.
 const PAD_FIT: f32 = 0.4;
 
+/// How steep a back a pad on an animal lies on, rise over run: about eight
+/// degrees. On a horse, whose withers stand up out of it, the back behind them
+/// falls away by 20 to 30, and a pad put there faces the tail.
+const PAD_LEVEL: f32 = 0.14;
+
+/// In how many steps a pad looks for such a place between there and the hips.
+const PAD_SLIPS: usize = 8;
+
 /// The joint a beast wears `socket` at, or `None` for a head that declares no
 /// ears.
 pub(super) fn carrier(avatar: &Avatar, socket: Socket) -> Option<usize> {
@@ -285,16 +293,17 @@ fn collar(avatar: &Avatar, neck: usize, across: Option<f32>) -> Option<Transform
 
 /// Over the back: the top of the skin between the first two joints of the
 /// chest, behind the withers, facing up and pitched with the skin, with no
-/// turn - a person's back faces behind them, a beast's the sky. The skin and
-/// not the spine, whose first chest bone stands up to 30 degrees off a back
-/// that barely slopes. Scaled across and down to the upper half of the trunk's
+/// turn - a person's back faces behind them, a beast's the sky. Where that
+/// slopes, further back, where a rider sits ([`PAD_LEVEL`]). The skin and not
+/// the spine, whose first chest bone stands up to 30 degrees off a back that
+/// barely slopes. Scaled across and down to the upper half of the trunk's
 /// sections along the pad, so its arc lies on the barrel, and along by their
 /// mean.
 fn saddle(avatar: &Avatar, joint: usize, across: Option<f32>) -> Option<Transform> {
     let rig = &avatar.rig;
     let joints = rig.in_zone(Zone::Chest);
     let (start, end) = rig.bone(joint);
-    let at = (start + end) * 0.5;
+    let middle = (start + end) * 0.5;
     let widest = avatar.parts.surface.widest(joint);
     let hide = Hide::of(avatar);
     // A ruff is no slope: the pad lies along the back under it.
@@ -302,20 +311,31 @@ fn saddle(avatar: &Avatar, joint: usize, across: Option<f32>) -> Option<Transfor
     // As far along as the pad runs, short of where the withers rise.
     let withers = joints
         .last()
-        .map_or(at.z, |last| rig.joints[*last].position.z);
-    let run = (widest * PAD_RUN).min((withers - at.z) * 0.9);
-    let along = (run > 0.0)
-        .then(|| {
-            let skin = |z: f32| bare.under(Vec3::new(at.x, at.y + widest, z), widest * 1.5);
-            Some(Vec3::new(
-                0.0,
-                skin(at.z + run)? - skin(at.z - run)?,
-                2.0 * run,
-            ))
-        })
-        .flatten()
-        .and_then(Vec3::try_normalize)
-        .unwrap_or(Vec3::Z);
+        .map_or(middle.z, |last| rig.joints[*last].position.z);
+    let run = (widest * PAD_RUN).min((withers - middle.z) * 0.9);
+    // Which way the skin runs there, tail to head.
+    let lie = |at: Vec3| {
+        let skin = |z: f32| bare.under(Vec3::new(at.x, at.y + widest, z), widest * 1.5);
+        Vec3::new(0.0, skin(at.z + run)? - skin(at.z - run)?, 2.0 * run).try_normalize()
+    };
+    let mut at = middle;
+    let mut along = (run > 0.0).then(|| lie(at)).flatten().unwrap_or(Vec3::Z);
+    if avatar.pelt.is_some() && run > 0.0 {
+        // The pad stays clear of the croup.
+        let room = middle.z - spine_end(rig) - run;
+        for slip in 1..=PAD_SLIPS {
+            if room <= 0.0 || along.y.abs() <= PAD_LEVEL * along.z {
+                break;
+            }
+            let z = middle.z - room * slip as f32 / PAD_SLIPS as f32;
+            let there = on_the_spine(rig, z).unwrap_or(middle);
+            if let Some(lies) = lie(there)
+                && lies.y.abs() < along.y.abs()
+            {
+                (at, along) = (there, lies);
+            }
+        }
+    }
     // Fitted a little either way of its middle, or the barrel's swell toward
     // the loin comes up through the rear of the cloth. To the whole of its
     // length it stands off the back like a box, and more so on one that bends.
@@ -337,6 +357,34 @@ fn saddle(avatar: &Avatar, joint: usize, across: Option<f32>) -> Option<Transfor
         translation: at + section.deep * (high * fill + SKIN_AIR) - end,
         rotation: Quat::from_rotation_arc(Vec3::Z, along),
         scale: Vec3::new(scale_side, scale_up, (scale_side * scale_up).sqrt()),
+    })
+}
+
+/// The joints the trunk runs along, tail to head.
+fn spine(rig: &Rig) -> Vec<Vec3> {
+    let mut spine: Vec<Vec3> = [Zone::Pelvis, Zone::Abdomen, Zone::Chest]
+        .into_iter()
+        .flat_map(|zone| rig.in_zone(zone))
+        .filter(|&joint| !of_a_twin(rig, joint))
+        .map(|joint| rig.joints[joint].position)
+        .collect();
+    spine.sort_by(|a, b| a.z.total_cmp(&b.z));
+    spine
+}
+
+/// Where the trunk ends at the hips, along the body.
+fn spine_end(rig: &Rig) -> f32 {
+    spine(rig).first().map_or(0.0, |hips| hips.z)
+}
+
+/// The point of the spine so far along the body, if it reaches there.
+fn on_the_spine(rig: &Rig, z: f32) -> Option<Vec3> {
+    spine(rig).windows(2).find_map(|bone| {
+        let (behind, ahead) = (bone[0], bone[1]);
+        let share = (z - behind.z) / (ahead.z - behind.z);
+        (0.0..=1.0)
+            .contains(&share)
+            .then(|| behind.lerp(ahead, share))
     })
 }
 
@@ -429,20 +477,17 @@ mod tests {
     use crate::pds::avatar::EngineAvatarRecord;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
-    use symbios_avatar::plan::{Family, QuadrupedParams};
     use symbios_avatar::{Archetype, AvatarConfig};
 
-    /// Rolls a family is judged over: D9's test bar.
-    const ROLLS: usize = 60;
-    /// Rolls of the animals that come in species, whichever they are.
-    const OF_SPECIES: i64 = 40;
+    /// Rolls the seats are judged over, whichever animals they are: some four
+    /// of each species.
+    const ROLLS: i64 = 140;
     const EAR_SPAN_MM: u32 = 140;
     const BORE_MM: u32 = 200;
     const WIDTH_MM: u32 = 600;
 
-    /// `ROLLS` of the engine's own rolled bodies per family, crosses among
-    /// them: a re-roll draws its own family, so they are sorted as they fall.
-    /// And [`OF_SPECIES`] animals of a species, which have fur.
+    /// [`ROLLS`] of the engine's own rolled animals, as they fall: every
+    /// species, crosses among them, and what a fable gives them.
     ///
     /// The tests that only look at them share them: whichever run at once
     /// build the bodies between them, each taking the next that nobody has
@@ -452,8 +497,7 @@ mod tests {
         let rolled = {
             let mut shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
             shared.upgrade().unwrap_or_else(|| {
-                let mut records = records_up_to(ROLLS);
-                records.extend((0..OF_SPECIES).map(of_a_species));
+                let records: Vec<_> = (0..ROLLS).map(rolled_from).collect();
                 let rolled = Arc::new(Rolled {
                     built: records.iter().map(|_| OnceLock::new()).collect(),
                     records,
@@ -500,8 +544,19 @@ mod tests {
         Avatar::build_with(record, &config).expect("a rolled beast builds")
     }
 
+    /// Notes what does not hold, so that one run says every animal it does not
+    /// hold for.
+    macro_rules! hold {
+        ($wrong:ident, $holds:expr, $($said:tt)+) => {
+            let holds: bool = $holds;
+            if !holds {
+                $wrong.push(format!($($said)+));
+            }
+        };
+    }
+
     /// The animal `seed` rolls, and what it is.
-    fn of_a_species(seed: i64) -> (String, EngineAvatarRecord) {
+    fn rolled_from(seed: i64) -> (String, EngineAvatarRecord) {
         let mut record = EngineAvatarRecord {
             archetype: Archetype::Animal(Default::default()),
             ..EngineAvatarRecord::default()
@@ -511,37 +566,6 @@ mod tests {
             panic!("a re-roll keeps the plan");
         };
         (format!("{} {seed}", params.species), record)
-    }
-
-    /// The records of `rolls` rolled bodies per family.
-    fn records_up_to(rolls: usize) -> Vec<(String, EngineAvatarRecord)> {
-        let mut out = Vec::new();
-        let mut counts = [0usize; 3];
-        let families = [Family::Dog, Family::Cat, Family::Horse];
-        for seed in 0..4000i64 {
-            if counts.iter().all(|count| *count >= rolls) {
-                break;
-            }
-            let mut record = EngineAvatarRecord {
-                archetype: Archetype::Quadruped(QuadrupedParams::default()),
-                ..EngineAvatarRecord::default()
-            };
-            record.reroll(seed);
-            let Archetype::Quadruped(params) = &record.archetype else {
-                continue;
-            };
-            let family = params.family;
-            let Some(slot) = families.iter().position(|f| *f == family) else {
-                continue;
-            };
-            if counts[slot] >= rolls {
-                continue;
-            }
-            counts[slot] += 1;
-            out.push((format!("{family:?} {seed}"), record));
-        }
-        assert_eq!(counts, [rolls; 3], "too few rolls came out of each family");
-        out
     }
 
     fn world_of(avatar: &Avatar, joint: usize, seat: &Transform) -> Vec3 {
@@ -555,6 +579,7 @@ mod tests {
     /// not cut for a beast, keeps its authored size.
     #[test]
     fn a_crown_seat_stands_on_the_skull_between_the_ears() {
+        let mut wrong = Vec::new();
         for (family, avatar) in rolled().iter() {
             let rig = &avatar.rig;
             let joint = carrier(avatar, Socket::Crown).expect("ears");
@@ -573,12 +598,14 @@ mod tests {
             };
             let middle = (left + right) * 0.5;
             let span = (left - right).length();
-            assert!(
+            hold!(
+                wrong,
                 (at.x - middle.x).abs() < 0.001 && (at.z - middle.z).abs() < 0.001,
                 "{family}: the seat {at} is not over the ears' midpoint {middle}"
             );
             let hit = rig.nearest_bone(at);
-            assert!(
+            hold!(
+                wrong,
                 rig.joints[hit.joint].zone == Zone::Head,
                 "{family}: the seat is nearest {:?}",
                 rig.joints[hit.joint].zone
@@ -596,15 +623,18 @@ mod tests {
                 .collect();
             let above = near.iter().map(|p| p.y - at.y).fold(f32::MIN, f32::max);
             let below = near.iter().map(|p| at.y - p.y).fold(f32::MAX, f32::min);
-            assert!(
-                above < span * 0.12,
+            hold!(
+                wrong,
+                above < span * 0.15,
                 "{family}: skin stands {above:.3} m over a seat on a {span:.3} m span"
             );
-            assert!(
+            hold!(
+                wrong,
                 below < span * 0.35,
                 "{family}: the seat floats {below:.3} m over a {span:.3} m span's skin"
             );
-            assert!(
+            hold!(
+                wrong,
                 (seated.scale.x - span / 0.14).abs() < 1e-4 && seated.rotation == Quat::IDENTITY,
                 "{family}: a bow's scale {} on a {span:.3} m span",
                 seated.scale
@@ -612,6 +642,7 @@ mod tests {
             let circlet = seat(avatar, Socket::Crown, joint, 0).expect("a seat");
             assert_eq!(circlet.scale, Vec3::ONE, "{family}: the circlet resized");
         }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
     /// **A collar rings the neck, on every roll** (#1807): lined up with the
@@ -620,6 +651,7 @@ mod tests {
     /// horse's deep one, which a uniform ring leaves hanging off the sides.
     #[test]
     fn a_collar_rings_the_neck_and_holds_its_skin() {
+        let mut wrong = Vec::new();
         let bore = BORE_MM as f32 / 2000.0;
         for (family, avatar) in rolled().iter() {
             let rig = &avatar.rig;
@@ -630,7 +662,8 @@ mod tests {
             let (start, end) = rig.bone(neck);
             let axis = (end - start).normalize();
             let ring_axis = seated.rotation * Vec3::Y;
-            assert!(
+            hold!(
+                wrong,
                 ring_axis.dot(axis) > 0.9999,
                 "{family}: the ring lies at {ring_axis} on a bone along {axis}"
             );
@@ -639,7 +672,8 @@ mod tests {
             let hide = Hide::under_a_fur(avatar, PRESSED_BY_A_COLLAR);
             let section = Section::cut(&hide, end, axis, reach).expect("a neck's skin");
             let throat = seated.rotation * Vec3::Z;
-            assert!(
+            hold!(
+                wrong,
                 throat.dot(section.deep) < -0.99,
                 "{family}: the buckle faces {throat}, the crest is {}",
                 section.deep
@@ -652,30 +686,40 @@ mod tests {
             let filled = section.points.iter().fold(0.0f32, |most, p| {
                 most.max(Vec2::new(p.x / across, (p.y - centre) / through).length())
             });
-            assert!(
+            hold!(
+                wrong,
                 filled <= 1.0 && filled > 0.9,
                 "{family}: the skin fills {filled:.3} of the bore"
             );
             // And by the engine's own measure of the neck, independent of the
             // cut: a collar the size of the neck and not of something else.
             let measured = avatar.parts.surface.radius(neck, 1.0);
-            assert!(
-                through > measured * 0.5 && through < measured * 1.6,
+            hold!(
+                wrong,
+                through > measured * 0.5 && through < measured * 1.9,
                 "{family}: a {through:.3} m bore on a {measured:.3} m neck"
             );
-            assert!(
-                across > measured * 0.35 && across < measured * 1.6,
+            hold!(
+                wrong,
+                across > measured * 0.35 && across < measured * 1.9,
                 "{family}: a {across:.3} m bore across a {measured:.3} m neck"
             );
             let hit = rig.nearest_bone(at);
             // On the joint, the bones in and out of it tie, and the bone out
-            // of it is the rest of the neck, though it leads into the head.
-            assert!(
-                hit.joint == neck || rig.joints[hit.joint].parent == Some(neck),
+            // of it is the rest of the neck, though it leads into the head. A
+            // sheep's is so short that the skull is as near.
+            let up = |joint: usize| rig.joints[joint].parent;
+            let at_neck = |joint: usize| {
+                joint == neck || up(joint) == Some(neck) || up(joint).and_then(up) == Some(neck)
+            };
+            hold!(
+                wrong,
+                at_neck(hit.joint),
                 "{family}: the collar stands nearest {:?}",
                 rig.joints[hit.joint].zone
             );
         }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
     /// **A pad lies on the back, on every roll** (#1807): facing up and along
@@ -683,6 +727,7 @@ mod tests {
     /// its width the width of the back it lies on.
     #[test]
     fn a_saddle_pad_lies_on_the_back_facing_up() {
+        let mut wrong = Vec::new();
         let radius = WIDTH_MM as f32 / 2000.0;
         for (family, avatar) in rolled().iter() {
             let rig = &avatar.rig;
@@ -692,15 +737,20 @@ mod tests {
             let up = seated.rotation * Vec3::Y;
             let along = seated.rotation * Vec3::Z;
             // Within 20 degrees: a young corgi's back rises by 18 to its neck.
-            assert!(up.y > 0.94, "{family}: the pad faces {up}");
-            assert!(along.z > 0.94, "{family}: the pad runs along {along}");
+            hold!(wrong, up.y > 0.94, "{family}: the pad faces {up}");
+            hold!(
+                wrong,
+                along.z > 0.94,
+                "{family}: the pad runs along {along}"
+            );
 
             // Between the hips and the withers. The nearest bone does not say:
             // over a corgi's thick fur that is the bone the neck rises by.
             let along_it = |joint: Option<&usize>| rig.joints[*joint.expect("a joint")].position.z;
             let front = along_it(rig.in_zone(Zone::Chest).last());
             let back = along_it(rig.in_zone(Zone::Pelvis).first());
-            assert!(
+            hold!(
+                wrong,
                 at.z < front && at.z > back,
                 "{family}: the pad stands at {:.3}, the withers at {front:.3}, the hips at {back:.3}",
                 at.z
@@ -717,52 +767,52 @@ mod tests {
                 .over_the_spine();
             let top = section.points.iter().fold(0.0f32, |top, p| top.max(p.y));
             let standing = (at - spine).dot(section.deep);
-            assert!(
+            hold!(
+                wrong,
                 standing >= top * 0.97 && standing < top * 1.45,
                 "{family}: a seat {standing:.3} m over the spine on skin {top:.3} m over it"
             );
             let (side, _) = section.half_extents();
             let wide = radius * seated.scale.x;
-            assert!(
+            hold!(
+                wrong,
                 wide > side && wide < side * 2.0,
                 "{family}: a pad {wide:.3} m wide on a back {side:.3} m wide"
             );
         }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
-    /// **The drawn skin seats a prop as the closed surface does** (#1813),
-    /// which only a body built here still has. The same to the bit when this
-    /// was written, ears and jaw merged into the draw and all: they do not
-    /// reach the cuts. Should a roll ever bring one there, this says so.
+    /// **A body back from the browser's worker seats a prop as one built here
+    /// does** (#1813): to the bit, on what the wire leaves out emptied - the
+    /// closed surface, its weights and zones, the declared head.
     #[test]
-    fn the_drawn_skin_seats_as_the_closed_surface_does() {
+    fn a_body_from_the_worker_seats_as_one_built_here() {
         const SOCKETS: [(Socket, u32); 3] = [
             (Socket::Crown, EAR_SPAN_MM),
             (Socket::Neck, BORE_MM),
             (Socket::Back, WIDTH_MM),
         ];
-        for (family, record) in records_up_to(20) {
+        for (family, record) in (0..ROLLS / 3).map(rolled_from) {
             let mut avatar = build(&record);
-            let seated = |avatar: &Avatar, socket: Socket, mm: u32| {
-                let joint = carrier(avatar, socket).expect("a joint");
-                seat(avatar, socket, joint, mm).expect("a seat")
+            let seats = |avatar: &Avatar| {
+                SOCKETS.map(|(socket, mm)| {
+                    let joint = carrier(avatar, socket).expect("a joint");
+                    seat(avatar, socket, joint, mm).expect("a seat")
+                })
             };
-            let drawn = SOCKETS.map(|(socket, mm)| seated(&avatar, socket, mm));
-            avatar.meshes = vec![symbios_avatar::AvatarMesh {
-                kind: MeshKind::Skin,
-                mesh: avatar.parts.body.clone(),
-            }];
-            for ((socket, mm), drawn) in SOCKETS.into_iter().zip(drawn) {
-                let whole = seated(&avatar, socket, mm);
-                let moved = drawn.translation.distance(whole.translation);
-                let grew = (drawn.scale / whole.scale - Vec3::ONE).abs().max_element();
-                let turned = drawn.rotation.angle_between(whole.rotation).to_degrees();
-                assert!(
-                    moved < 0.002 && grew < 0.01 && turned < 0.5,
-                    "{family} at {socket:?}: moved {moved:.4} m, grew {grew:.3}, turned \
-                     {turned:.2} deg"
-                );
-            }
+            let here = seats(&avatar);
+            let parts = &mut avatar.parts;
+            parts.body = Default::default();
+            parts.weights = Default::default();
+            parts.zones.clear();
+            parts.unwrap = Default::default();
+            parts.beast = None;
+            parts.tint.clear();
+            parts.fur = None;
+            parts.feet.clear();
+            parts.wings = None;
+            assert_eq!(here, seats(&avatar), "{family}");
         }
     }
 

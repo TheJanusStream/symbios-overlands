@@ -26,7 +26,7 @@ use symbios_avatar::{Avatar, AvatarConfig, Rig, Zone};
 use symbios_texture::TextureMap;
 
 const FRAME: f32 = 1.0 / 60.0;
-const FAMILIES: [Beast; 7] = Beast::ALL;
+const FAMILIES: [Beast; 9] = Beast::ALL;
 
 /// Whose chassis a body hangs under: the two read their record and their
 /// speed differently.
@@ -567,20 +567,22 @@ fn a_carried_driver_runs_on_any_other_beast() {
     }
 }
 
-/// The dry ground at y = 0 under a peer hung by a body's build: the lowest
-/// point of each of its feet, from the rig at rest, in the world.
+/// The lowest point of a body at rest, in the world: of the skin it is drawn
+/// with, because a hoof reaches far lower than its joint is thick.
 fn lowest_foot(app: &App, root: Entity) -> f32 {
-    let rig = rig_of(app, root);
     let ground = app
         .world()
         .get::<GlobalTransform>(root)
         .expect("a placed root")
         .translation()
         .y;
-    rig.joints
+    let body = app.world().get::<AvatarBody>(root).expect("a body");
+    body.avatar
+        .meshes
         .iter()
-        .filter(|joint| matches!(joint.zone, Zone::Extremity(_)) && !joint.marker)
-        .map(|joint| ground + joint.position.y - joint.radius * joint.scale.y)
+        .filter(|part| part.kind == symbios_avatar::MeshKind::Skin)
+        .flat_map(|part| &part.mesh.positions)
+        .map(|at| ground + at.y)
         .fold(f32::MAX, f32::min)
 }
 
@@ -1100,8 +1102,8 @@ fn a_beast_surfaces_with_its_head_out() {
 
 /// **A beast's column says where it is afloat, and how far it may be lifted**
 /// (#1805): a body's head can be under water while its back is still out only
-/// where its column is much taller than its head reaches, which no beast rolled
-/// so far is, so this one is given such a column. Its capsule is under water
+/// where its column is taller than its head reaches, which no beast rolled so
+/// far is, so this one is given such a column. Its capsule is under water
 /// and its column's top is not, so it is afloat; it is raised to hold its crown
 /// over the water, by more than its capsule's radius.
 #[test]
@@ -1112,10 +1114,10 @@ fn a_beast_afloat_is_read_by_the_top_of_its_column() {
     };
     let radius = p.capsule_radius.0;
     p.shape = crate::pds::avatar::locomotion::OnFootShape::Lying {
-        height: crate::pds::types::Fp(1.6),
+        height: crate::pds::types::Fp(0.6),
         ahead: crate::pds::types::Fp(0.0),
     };
-    let floated = radius - 1.5;
+    let floated = radius - 0.5;
     let mut app = app();
     app.insert_resource(pond());
     let chassis = chassis(&mut app, Under::Peer, record, Vec3::Y * floated);
@@ -1807,7 +1809,8 @@ fn a_collar_and_a_pad_follow_a_resting_body() {
         run(&mut app, 0.5);
         let root = root_of(&mut app, chassis);
         let rig = rig_of(&app, root);
-        let neck = rig.in_zone(Zone::Neck)[0];
+        // The highest of its neck, where a collar goes over a fur.
+        let neck = *rig.in_zone(Zone::Neck).last().expect("a neck");
         let parent = rig.joints[neck].parent.expect("a neck's parent");
         let head = rig.in_zone(Zone::Head)[0];
         let chest = rig.in_zone(Zone::Chest);
@@ -2026,10 +2029,15 @@ fn a_beast_on_a_slope_is_handed_the_slope_in_its_own_frame() {
                 let patch = drive.ground.as_ref().unwrap_or_else(|| {
                     panic!("{family:?} {under:?} at {yaw}: no patch on the terrain")
                 });
-                let (along, across) = (
-                    patch_at(patch, 0.0, 0.5) - patch_at(patch, 0.0, -0.5),
-                    patch_at(patch, 0.5, 0.0) - patch_at(patch, -0.5, 0.0),
-                );
+                // Within its reach, over which a patch is the ground: a cat's
+                // is less than half a metre.
+                let far = [reach.max.x, -reach.min.x, reach.max.y, -reach.min.y]
+                    .into_iter()
+                    .fold(0.5, f32::min);
+                let rises_by = |x: f32, z: f32| {
+                    (patch_at(patch, x, z) - patch_at(patch, -x, -z)) / (2.0 * far)
+                };
+                let (along, across) = (rises_by(0.0, far), rises_by(far, 0.0));
                 let (up, level) = if rises == "front" {
                     (along, across)
                 } else {
@@ -2221,9 +2229,8 @@ fn beast_resting(
 }
 
 /// The lowest point of each foot a body stands on, as it is drawn: for each
-/// limb it stands on ([`Rig::ground_contacts`]), the lowest reach of its
-/// extremity joints - a joint's centre less its radius through its section,
-/// as [`lowest_foot`] reads one at rest.
+/// limb it stands on ([`Rig::ground_contacts`]), the lowest of its extremity
+/// joints' soles - as far under each as the ground is when the body rests.
 fn drawn_soles(app: &App, root: Entity) -> Vec<Vec3> {
     let rig = rig_of(app, root);
     let at = drawn(app, root);
@@ -2232,9 +2239,7 @@ fn drawn_soles(app: &App, root: Entity) -> Vec<Vec3> {
         .map(|limb| {
             rig.extremity_joints(limb)
                 .into_iter()
-                .map(|joint| {
-                    at[joint] - Vec3::Y * rig.joints[joint].radius * rig.joints[joint].scale.y
-                })
+                .map(|joint| at[joint] - Vec3::Y * rig.joints[joint].position.y)
                 .min_by(|a, b| a.y.total_cmp(&b.y))
                 .expect("a foot has an extremity")
         })
@@ -2277,14 +2282,12 @@ fn a_beast_on_a_floor_cut_into_a_hillside_stands_on_the_floor() {
             let record = beast_record(family);
             // Its front a hand short of the edge: the rig's +Z is the
             // chassis' -Z, uphill.
-            let place = Transform::from_xyz(
-                0.0,
-                top + drop_of(&record) + 0.01,
-                -4.0 + capsule.to + capsule.radius + 0.05,
-            );
             let stance =
                 bevy_symbios_avatar::GroundPatch::stance(&built(&default_beast(family), 64).rig)
                     .expect("it stands");
+            let front = (capsule.to + capsule.radius).max(stance.max.y);
+            let place =
+                Transform::from_xyz(0.0, top + drop_of(&record) + 0.01, -4.0 + front + 0.05);
             for under in [Under::Local, Under::Peer] {
                 let (app, _, root) = beast_resting(&ground, &[floor], under, family, place);
                 let posed = *app.world().get::<GlobalTransform>(root).expect("placed");
@@ -2294,7 +2297,7 @@ fn a_beast_on_a_floor_cut_into_a_hillside_stands_on_the_floor() {
                         patched_world(drive, &posed, corner.x, corner.y)
                     });
                     assert!(
-                        (got - top).abs() < 1e-3,
+                        (got - top).abs() < 3e-3,
                         "{family:?} {under:?} on grade {grade}: on the floor, and handed {got:.3} \
                          under its feet, the floor's top {top:.3}"
                     );

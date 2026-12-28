@@ -93,11 +93,10 @@ impl RiggedKind {
 /// and a winged roll made each family, which so few rolls may not reach.
 #[cfg(any(test, feature = "test-kit"))]
 pub fn rolled_bodies(seeds: std::ops::Range<i64>) -> Vec<EngineAvatarRecord> {
-    use symbios_avatar::{QuadrupedParams, WingedParams};
+    use symbios_avatar::WingedParams;
     let plans = [
         Archetype::Humanoid(Default::default()),
         Archetype::Animal(Default::default()),
-        Archetype::Quadruped(QuadrupedParams::default()),
         Archetype::Winged(WingedParams::default()),
     ];
     let mut bodies = Vec::new();
@@ -138,7 +137,7 @@ mod tests {
                     assert_eq!(RiggedKind::of_rig(&rig), RiggedKind::Person);
                     assert_ne!(rig.ground_contacts().len(), 4);
                 }
-                Archetype::Animal(_) | Archetype::Quadruped(_) => {
+                Archetype::Animal(_) => {
                     assert_eq!(RiggedKind::of_rig(&rig), RiggedKind::Beast);
                     assert_eq!(rig.ground_contacts().len(), 4);
                 }

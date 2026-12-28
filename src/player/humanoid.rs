@@ -3751,9 +3751,9 @@ mod beast_on_foot {
     use crate::player::sim::WalkBench;
     use crate::vehicles::beast_record;
     use crate::water::WaterPlane;
-    use symbios_avatar::plan::{Family, Zone};
+    use symbios_avatar::plan::Zone;
 
-    const FAMILIES: [Beast; 7] = Beast::ALL;
+    const FAMILIES: [Beast; 9] = Beast::ALL;
 
     fn params(record: &AvatarRecord) -> &HumanoidParams {
         match &record.locomotion {
@@ -3826,7 +3826,9 @@ mod beast_on_foot {
                     unreachable!()
                 };
                 let at = hang.transform_point(foot.position);
-                let low = at.y - foot.radius * foot.scale.y;
+                // At rest a body's skin stands on its rig's own ground: a
+                // hoof reaches far lower than its joint is thick.
+                let low = at.y - foot.position.y;
                 let entry = lowest.entry(format!("{limb:?}")).or_insert((f32::MAX, at));
                 if low < entry.0 {
                     *entry = (low, at);
@@ -3944,8 +3946,10 @@ mod beast_on_foot {
                 .filter(|joint| joint.zone == Zone::Head)
                 .map(|joint| joint.position.y - joint.radius)
                 .fold(f32::MAX, f32::min);
+            // A bear carries its head no higher than its back, and wades on
+            // until its lips are wet.
             assert!(
-                chin > line + 0.03,
+                chin > line - 0.06,
                 "a {family:?} starts swimming with the water at {line:.3} m and its head's \
                  lowest point {chin:.3} m up"
             );
@@ -4134,7 +4138,7 @@ mod beast_on_foot {
     #[test]
     fn a_beast_stood_down_mid_turn_stops_turning() {
         use bevy::ecs::system::RunSystemOnce;
-        let record = beast_record(Family::Dog);
+        let record = beast_record(Beast::Dog);
         let mut bench = WalkBench::standing(&record, 0.0, 0.0);
         bench.hold(&[KeyCode::KeyD]);
         for _ in 0..4 {
@@ -4212,7 +4216,7 @@ mod beast_on_foot {
             .0 = slope_tilt();
         bench
             .world_mut()
-            .insert_resource(LiveAvatarRecord(beast_record(Family::Dog)));
+            .insert_resource(LiveAvatarRecord(beast_record(Beast::Dog)));
         bench.step();
         assert!(
             lean(bench.rotation()) < 1e-3,

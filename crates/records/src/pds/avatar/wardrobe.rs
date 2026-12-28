@@ -31,6 +31,7 @@
 //! retires an orphaned attachment.
 
 use crate::pds::signed_post::SignedPost;
+use crate::seeded::avatar::breed::Breed;
 use std::collections::BTreeMap;
 
 use bevy::prelude::*;
@@ -1471,10 +1472,10 @@ pub fn stop_test_body() -> EngineAvatarRecord {
 }
 
 /// The engine body the seeded four-legged family builds through (#1808): an
-/// animal of the kind the seed draws ([`crate::seeded::AvatarKind::beast`]), as that seed rolls
-/// one of its kind.
+/// animal of the species the seed draws, as that seed rolls one of it.
 pub fn engine_beast_for_seed(seed: u64) -> EngineAvatarRecord {
-    let kind = crate::seeded::AvatarKind::beast(seed);
+    let breed = Breed::drawn(None, &symbios_avatar::plan::Rolls::new(seed as i64));
+    let kind = crate::seeded::AvatarKind::Animal(breed);
     super::rolled::donor(kind, seed).unwrap_or_default()
 }
 

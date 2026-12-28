@@ -3136,13 +3136,15 @@ fn a_beast_waits_under_a_stand_in_lying_along_its_collider() {
     let mut app = test_app();
     let wearing = |locomotion: LocomotionConfig| {
         let mut record = rigged_record(ResolvedRig {
-            body: crate::pds::avatar::locomotion::default_beast(symbios_avatar::plan::Family::Dog),
+            body: crate::pds::avatar::locomotion::default_beast(
+                crate::pds::avatar::locomotion::Beast::Dog,
+            ),
             attachments: Vec::new(),
         });
         record.locomotion = locomotion;
         LiveAvatarRecord(record)
     };
-    let beast = crate::vehicles::beast_record(symbios_avatar::plan::Family::Dog);
+    let beast = crate::vehicles::beast_record(crate::pds::avatar::locomotion::Beast::Dog);
     let LocomotionConfig::Humanoid(p) = beast.locomotion.clone() else {
         panic!("a beast on foot");
     };

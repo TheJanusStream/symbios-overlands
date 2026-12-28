@@ -1524,7 +1524,7 @@ mod tests {
 
     #[test]
     fn a_beast_walks_on_foot() {
-        let beast = crate::vehicles::beast_record(symbios_avatar::plan::Family::Dog);
+        let beast = crate::vehicles::beast_record(crate::pds::avatar::locomotion::Beast::Dog);
         assert!(matches!(
             &beast.locomotion,
             LocomotionConfig::Humanoid(p) if p.is_lying()
@@ -2324,11 +2324,11 @@ mod tests {
     /// `face` may carry it from where it stood (m), a fifth to a third over
     /// the most measured.
     fn on_foot_bodies() -> Vec<(&'static str, crate::pds::avatar::AvatarRecord, f32)> {
+        use crate::pds::avatar::locomotion::Beast;
         use crate::vehicles::beast_record;
-        use symbios_avatar::plan::Family;
         let mut person = crate::vehicles::avatar_for_did("did:plc:agentface");
         person.locomotion = LocomotionConfig::Humanoid(Box::default());
-        let mut tabby = beast_record(Family::Cat);
+        let mut tabby = beast_record(Beast::Cat);
         let mut locomotion: LocomotionConfig = serde_json::from_value(serde_json::json!({
             "$type": "network.symbios.locomotion.humanoid",
             "acceleration": 120000,
@@ -2358,9 +2358,9 @@ mod tests {
         tabby.locomotion = locomotion;
         vec![
             ("the default person", person, 0.15),
-            ("the default dog", beast_record(Family::Dog), 0.7),
-            ("the default cat", beast_record(Family::Cat), 0.6),
-            ("the default horse", beast_record(Family::Horse), 2.0),
+            ("the default dog", beast_record(Beast::Dog), 0.7),
+            ("the default cat", beast_record(Beast::Cat), 0.6),
+            ("the default horse", beast_record(Beast::Horse), 2.0),
             ("Catoid's tabby", tabby, 0.65),
         ]
     }

@@ -121,8 +121,7 @@ fn said_of(body: &EngineAvatarRecord, part: AvatarPart) -> String {
             format!("{extras:?}")
         }
         (_, AvatarPart::Colouring) => match &body.archetype {
-            Archetype::Animal(p) => format!("{}{:?}", p.coat, p.colours),
-            Archetype::Quadruped(p) => format!("{:?}{:?}", body.skin, p.coat),
+            Archetype::Animal(p) => format!("{}{:?}{}", p.coat, p.colours, p.marks),
             Archetype::Winged(p) => format!("{:?}{:?}{:?}", body.skin, p.coat, p.plumage),
             _ => format!("{:?}", body.skin),
         },
@@ -167,38 +166,6 @@ fn said_of(body: &EngineAvatarRecord, part: AvatarPart) -> String {
             format!("{} {} {} {}", t.head, t.muzzle, t.eyes, t.ears)
         }
         (Archetype::Animal(p), AvatarPart::Hair) => format!("{}", p.traits.fur),
-        (Archetype::Quadruped(p), AvatarPart::Build) => format!(
-            "{} {} {} {} {} {} {} {} {} {} {} {:?}",
-            c.mass,
-            c.body_fat,
-            p.height,
-            p.body_length,
-            p.leg_length,
-            p.neck_length,
-            p.tail_length,
-            p.stance,
-            p.neck_carriage,
-            p.tail_carriage,
-            p.appeal,
-            p.feet
-        ),
-        (Archetype::Quadruped(p), AvatarPart::Face) => format!(
-            "{:?} {} {} {} {} {} {} {} {} {:?} {:?} {} {:?}",
-            body.eyes,
-            p.head_size,
-            p.muzzle_length,
-            p.muzzle_breadth,
-            p.stop,
-            p.eye_set,
-            p.ear_size,
-            p.ear_point,
-            p.ear_carriage,
-            p.nose,
-            p.pupil,
-            p.whiskers,
-            p.ornaments
-        ),
-        (Archetype::Quadruped(p), AvatarPart::Hair) => format!("{:?} {}", p.fur, body.seed),
         (Archetype::Winged(p), AvatarPart::Build) => format!(
             "{} {} {} {} {} {} {}",
             c.mass, p.size, p.wing_length, p.neck_length, p.leg_length, p.tail_length, p.appeal

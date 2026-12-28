@@ -1175,9 +1175,9 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   floating and their mounts needing embed fudge factors. The humanoid family short-circuits both
   pipelines and rolls a seeded `symbios-avatar` engine record instead, whose
   stature the locomotion capsule is then cut to; the beast family rolls one on
-  four legs, with the capsule lying along its trunk, and what the engine's older
-  draw calls a dog is one of the dogs' species
-  ([`AvatarKind::beast`](../crates/records/src/seeded/avatar/recipe.rs), #2128); the winged family rolls a
+  four legs, with the capsule lying along its trunk, of any species the engine
+  has or a cross of two of one family
+  ([`Breed::drawn`](../crates/records/src/seeded/avatar/breed.rs), #2128); the winged family rolls a
   bird, a bat, a glider or a cross as the engine mixes them, its size clamped
   to the engine's range (#1882), fitted - as one made in the editor is - by its
   leading family's posture, with the flight section its body flies by
@@ -1197,7 +1197,7 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   `AvatarPins` and a start seed, built on demand by a hunt for the first seed
   that draws them and `vehicles::avatar_for_seed` and cached for the process. One entry
   per craft type and one per species of animal, which its recipe names, plus six
-  people, a cat, a horse and their cross and five winged bodies (an owl, a fruit
+  people and five winged bodies (an owl, a fruit
   bat, a sugar glider and two crosses, #1882) chosen by what the engine's own
   roll varies; a drift test holds every entry to its name. The
   Attachments category holds the wearables, a person's and

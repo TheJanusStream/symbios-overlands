@@ -112,6 +112,21 @@ impl Breed {
     }
 }
 
+impl Breed {
+    /// What a line written before there were species says: the plainest of its
+    /// kind, and of a cross the one it was more of is no longer asked.
+    pub(super) fn of_old(kind: &str) -> Option<Self> {
+        let first = kind.split('+').next().unwrap_or(kind);
+        let own = match plain(first).as_str() {
+            "dog" => &species::RETRIEVER,
+            "cat" => &species::HOUSE_CAT,
+            // A horse is one now.
+            _ => return Self::read(first, None),
+        };
+        Some(Self::pure(own))
+    }
+}
+
 /// A name as it begins a line.
 pub fn capital(name: &str) -> String {
     let mut letters = name.chars();
@@ -143,5 +158,20 @@ mod tests {
             }
         }
         assert_eq!(Breed::read("manticore", None), None);
+    }
+
+    /// What a line said of an animal before there were species is still some.
+    #[test]
+    fn a_line_from_before_there_were_species_is_read() {
+        for (old, new) in [
+            ("dog", &species::RETRIEVER),
+            ("cat", &species::HOUSE_CAT),
+            ("cat+horse", &species::HOUSE_CAT),
+            ("horse+dog", &species::HORSE),
+        ] {
+            let read = Breed::read(old, None).or_else(|| Breed::of_old(old));
+            assert_eq!(read, Some(Breed::pure(new)), "{old}");
+        }
+        assert_eq!(Breed::of_old("manticore"), None);
     }
 }

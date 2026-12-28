@@ -875,7 +875,9 @@ mod tests {
         // A person become a beast in place (#1802): the same preset, its
         // capsule turned to lie along the body and its locks with it.
         let beast = crate::pds::avatar::fit_on_foot(
-            &crate::pds::avatar::locomotion::default_beast(symbios_avatar::plan::Family::Dog),
+            &crate::pds::avatar::locomotion::default_beast(
+                crate::pds::avatar::locomotion::Beast::Dog,
+            ),
             &person,
         );
         [
@@ -1093,7 +1095,7 @@ mod tests {
     fn only_a_lying_body_is_set_down_level() {
         let tilt = Quat::from_rotation_arc(Vec3::Y, Vec3::new(0.15, 1.0, 0.2).normalize());
         let picked = tilt * Quat::from_rotation_y(1.1);
-        let beast = crate::vehicles::beast_record(symbios_avatar::plan::Family::Dog);
+        let beast = crate::vehicles::beast_record(crate::pds::avatar::locomotion::Beast::Dog);
         let set = set_down_rotation(&beast.locomotion, picked);
         assert!(
             (set * Vec3::Y).abs_diff_eq(Vec3::Y, 1e-6),

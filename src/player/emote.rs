@@ -657,15 +657,15 @@ mod tests {
 
     #[test]
     fn each_body_is_told_its_own_words() {
+        use crate::pds::avatar::locomotion::Beast;
         use crate::vehicles::beast_record;
-        use symbios_avatar::plan::Family;
         let beast = BeastEmote::hint_line();
         for emote in BeastEmote::ALL {
             let word = emote.keywords()[0];
             assert!(beast.contains(word), "hint dropped {word:?}: {beast}");
             assert_eq!(BeastEmote::from_text(word), Some(emote), "{word:?}");
         }
-        assert_eq!(hint_for(Some(&beast_record(Family::Dog))), beast);
+        assert_eq!(hint_for(Some(&beast_record(Beast::Dog))), beast);
         let person = crate::vehicles::avatar_for_did("did:plc:hint-test");
         assert_eq!(hint_for(Some(&person)), Emote::hint_line());
         assert_eq!(hint_for(None), Emote::hint_line());

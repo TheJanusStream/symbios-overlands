@@ -625,13 +625,12 @@ fn engine_stature(seed: u64) -> f32 {
     match &record.archetype {
         symbios_avatar::Archetype::Humanoid(params) => params.height,
         symbios_avatar::Archetype::Animal(params) => params.animal().tall,
-        symbios_avatar::Archetype::Quadruped(params) => params.height,
         // A body plan this build cannot read gets the canon figure, which
         // is what the preset's own default collider was cut for. So does a
         // winged body, which this seed's default never is: it rolls only
         // persons, and `fit_on_foot` sizes a winged body by its own posture
         // (#1875), which no stature axis says.
-        symbios_avatar::Archetype::Winged(_) | symbios_avatar::Archetype::Unknown { .. } => 1.7,
+        _ => 1.7,
     }
 }
 
@@ -2581,7 +2580,7 @@ mod tests {
             assert!(
                 matches!(
                     resolved.body.archetype,
-                    symbios_avatar::Archetype::Animal(_) | symbios_avatar::Archetype::Quadruped(_)
+                    symbios_avatar::Archetype::Animal(_)
                 ),
                 "seed {seed} rolled no beast"
             );
@@ -2603,74 +2602,46 @@ mod tests {
         }
     }
 
-    /// Owner decision D10: the seeded beasts mix as the engine's own roll
-    /// mixes them, a family at a time. What it calls a dog is a species of the
-    /// dogs (#2128), one in eight of them a cross of two, and a cat or a horse
-    /// is its own roll but for the clamp and for the dog in its blood.
+    /// The seeded beasts are of every family the engine has a species of
+    /// (#2128), about one in eight of them a cross of two, and one in some
+    /// twelve of those that are plain by birth has something out of a fable.
     #[test]
-    fn the_seeded_beasts_are_the_engines_own_mix_at_a_size_it_accepts() {
-        use symbios_avatar::plan::{Family, quadruped_height_range};
-        use symbios_avatar::{Archetype, QuadrupedParams};
-        let (low, high) = quadruped_height_range();
-        let (mut dogs, mut cats, mut horses, mut crosses, mut clamped) = (0, 0, 0, 0, 0);
+    fn the_seeded_beasts_are_of_every_family() {
+        use symbios_avatar::animal::species::Family;
+        use symbios_avatar::{Archetype, animal::HEIGHTS};
+        let mut families = std::collections::HashMap::new();
         let mut species = std::collections::HashSet::new();
-        for seed in beast_seeds(400) {
+        let (mut crosses, mut plain, mut fabled) = (0, 0, 0);
+        for seed in beast_seeds(600) {
             let record = crate::pds::avatar::wardrobe::engine_beast_for_seed(seed);
-            let params = match &record.archetype {
-                Archetype::Animal(params) => {
-                    dogs += 1;
-                    crosses += i32::from(params.cross.is_some());
-                    species.insert(params.species.clone());
-                    continue;
-                }
-                Archetype::Quadruped(params) => params,
-                _ => panic!("seed {seed} rolled no beast"),
-            };
-            assert!(
-                (low..=high).contains(&params.height),
-                "seed {seed}: {} m at the back",
-                params.height
-            );
-            match params.family {
-                Family::Dog => panic!("seed {seed} rolled a dog without a species"),
-                Family::Cat => cats += 1,
-                Family::Horse => horses += 1,
-            }
-            assert_ne!(params.hybrid, Some(Family::Dog), "seed {seed}");
-            // The engine's roll, the clamp aside.
-            let mut rolled = symbios_avatar::AvatarRecord::rolled(
-                "Wanderer",
-                Archetype::Quadruped(QuadrupedParams::default()),
-                seed as i64,
-            );
-            rolled.sanitize();
-            let Archetype::Quadruped(raw) = &mut rolled.archetype else {
+            let Archetype::Animal(params) = &record.archetype else {
                 panic!("seed {seed} rolled no beast");
             };
-            clamped += i32::from(!(low..=high).contains(&raw.height));
-            if raw.hybrid != params.hybrid {
-                // Drawn again as the pure one it is now.
-                continue;
+            let own = params.kind();
+            *families.entry(own.family).or_insert(0) += 1;
+            species.insert(own.name);
+            crosses += i32::from(params.cross.is_some());
+            if own.is_adorned() {
+                assert!(record.extras.is_empty(), "seed {seed}: {:?}", record.extras);
+            } else {
+                plain += 1;
+                fabled += i32::from(!record.extras.is_empty());
             }
-            raw.height = params.height;
-            assert_eq!(
-                rolled, record,
-                "seed {seed} moved more than the engine's roll"
+            let tall = params.animal().tall;
+            assert!(
+                (HEIGHTS.0..=HEIGHTS.1).contains(&tall),
+                "seed {seed}: {tall} m at the back"
             );
         }
+        for family in Family::all() {
+            let met = families.get(&family).copied().unwrap_or(0);
+            assert!(met > 20, "{met} {} of 600", family.name());
+        }
+        assert!(species.len() > 28, "{species:?}");
+        assert!((40..=120).contains(&crosses), "{crosses} crosses of 600");
         assert!(
-            dogs > 60 && cats > 60 && horses > 60,
-            "{dogs} dogs, {cats} cats and {horses} horses"
-        );
-        assert!(
-            crosses > 0 && crosses * 4 < dogs,
-            "{crosses} crosses of {dogs} dogs"
-        );
-        let all = symbios_avatar::animal::species::Family::Dogs.species();
-        assert_eq!(species.len(), all.count(), "{species:?}");
-        assert!(
-            clamped > 0,
-            "no roll in 400 reached the clamp: what is it for?"
+            fabled * 22 > plain && fabled * 7 < plain,
+            "{fabled} fables of {plain}"
         );
     }
 

@@ -17,14 +17,13 @@ use std::sync::OnceLock;
 
 use symbios_avatar::animal::coats;
 use symbios_avatar::hair::{ChinStyle, FlankStyle, MoustacheStyle, ScalpStyle};
-use symbios_avatar::plan::{Agouti, Blended, Category, Fur, Pattern, White, WingedFamily};
-use symbios_avatar::{
-    AnimalParams, Archetype, HumanoidParams, LockSet, QuadrupedParams, WingedParams,
-};
+use symbios_avatar::plan::{Blended, Category, WingedFamily};
+use symbios_avatar::{AnimalParams, Archetype, Extra, HumanoidParams, LockSet, WingedParams};
 
 use super::rolled::{self, Beside};
 use super::wardrobe::EngineAvatarRecord;
 use super::words;
+use crate::seeded::ChassisFamily;
 use crate::seeded::avatar::breed::capital;
 use crate::seeded::avatar::gait::AvatarGait;
 use crate::seeded::avatar::recipe::{AvatarKind, AvatarPart, AvatarRecipe, PLAIN};
@@ -61,6 +60,7 @@ const BEARD: &str = "Beard";
 const GARMENT: &str = "Clothes";
 const LEGS: &str = "Legs";
 const EXTRAS: &str = "Extras";
+const FABLE: &str = "Out of a fable";
 const PACE: &str = "Pace";
 const STEP: &str = "Step";
 const SIZE: &str = "Size";
@@ -68,10 +68,6 @@ const EARS: &str = "Ears";
 const MUZZLE: &str = "Muzzle";
 const COAT: &str = "Coat";
 const FUR: &str = "Fur";
-const CROWN: &str = "On the head";
-const MARKS: &str = "Markings";
-const MANE: &str = "Mane";
-const TAIL: &str = "Tail";
 const BIRD: &str = "Head";
 const CREST: &str = "Colour of the head";
 const BREAST: &str = "Colour of the breast";
@@ -149,35 +145,11 @@ const ORDER: &[(&str, &[&str])] = &[
     (PACE, &["Slow", "Easy", "Brisk", "Fast"]),
     (STEP, &["Smooth", "A little springy", "Springy"]),
     (SIZE, &["Small", "Of average size", "Large"]),
-    (
-        EARS,
-        &[
-            "Small ears",
-            "Usual ears",
-            "Large ears",
-            "Upright ears",
-            "Drooping ears",
-        ],
-    ),
+    (EARS, &["Small ears", "Usual ears", "Large ears"]),
     (MUZZLE, &["Short muzzle", "Usual muzzle", "Long muzzle"]),
     (COAT, &[]),
     (FUR, &["Short fur", "Usual fur", "Long fur"]),
-    (CROWN, &["Nothing on the head", "Antlers", "Horns"]),
-    (
-        MARKS,
-        &[
-            "No markings",
-            "Stripes",
-            "Spots",
-            "Dapples",
-            "Dark face and feet",
-            "White feet",
-            "White chest",
-            "White patches",
-        ],
-    ),
-    (MANE, &["No mane", "Short mane", "Long mane"]),
-    (TAIL, &["Smooth tail", "Bushy tail"]),
+    (FABLE, FABLES),
     (BIRD, &["Songbird", "Crow", "Parrot", "Owl"]),
     (CREST, &[]),
     (BREAST, &[]),
@@ -227,16 +199,24 @@ const KINS: &[&str] = &[
 ];
 const NO_EXTRAS: &str = "None";
 
+/// Nothing first, then what [`words::fabled`] calls animals.
+const FABLES: &[&str] = &[
+    NO_EXTRAS,
+    "Winged",
+    "Horned",
+    "One-horned",
+    "Antlered",
+    "Fairy",
+    "Dragon",
+    "Crystal",
+];
+
 /// What is so ordinary that a line does not tell it beside something else.
 const PLAIN_LOOKS: &[&str] = &[
     "Of average height",
     "Of average size",
     "No freckles",
     "No beard",
-    "Nothing on the head",
-    "No markings",
-    "No mane",
-    "Smooth tail",
     "Oval",
     "Grown",
     "Usual ears",
@@ -259,7 +239,7 @@ impl Look {
 
     /// Whether this takes everything odd off a person.
     pub fn is_no_extras(self) -> bool {
-        self.of == EXTRAS && self.name == NO_EXTRAS
+        matches!(self.of, EXTRAS | FABLE) && self.name == NO_EXTRAS
     }
 
     /// Its place in the list of `part`.
@@ -361,10 +341,10 @@ fn walk(root: u64, asks: Asks) -> Vec<Look> {
 fn on(body: &EngineAvatarRecord, part: AvatarPart) -> Vec<Look> {
     match &body.archetype {
         Archetype::Humanoid(shape) => on_person(body, shape, part),
-        Archetype::Animal(params) => on_animal(params, part),
-        Archetype::Quadruped(params) => on_beast(params, part),
+        Archetype::Animal(params) => on_animal(params, &body.extras, part),
         Archetype::Winged(params) => on_winged(params, part),
-        Archetype::Unknown { .. } => vec![],
+        // What was four-legged before there were species is one since it was read.
+        Archetype::Quadruped(_) | Archetype::Unknown { .. } => vec![],
     }
 }
 
@@ -635,7 +615,7 @@ fn coat_of(params: &AnimalParams) -> &'static str {
     its.map_or("Plain", String::as_str)
 }
 
-fn on_animal(params: &AnimalParams, part: AvatarPart) -> Vec<Look> {
+fn on_animal(params: &AnimalParams, extras: &[Extra], part: AvatarPart) -> Vec<Look> {
     let traits = &params.traits;
     match part {
         AvatarPart::Build => {
@@ -656,68 +636,9 @@ fn on_animal(params: &AnimalParams, part: AvatarPart) -> Vec<Look> {
             let long = ["Short fur", "Usual fur", "Long fur"];
             vec![Look::new(FUR, off_its_kind(traits.fur, long))]
         }
-        _ => vec![],
-    }
-}
-
-fn on_beast(params: &QuadrupedParams, part: AvatarPart) -> Vec<Look> {
-    match part {
-        AvatarPart::Build => {
-            let mut own = QuadrupedParams::default();
-            own.set_kind(params.family, params.hybrid, params.blend);
-            vec![size(params.height, own.height)]
-        }
-        AvatarPart::Face => {
-            let ears = if params.ear_carriage < 0.0 {
-                "Drooping ears"
-            } else {
-                "Upright ears"
-            };
-            let grown = &params.ornaments;
-            let crown = if grown.antlers.is_some() {
-                "Antlers"
-            } else if grown.horn.is_some() || grown.paired_horns.is_some() {
-                "Horns"
-            } else {
-                "Nothing on the head"
-            };
-            vec![Look::new(EARS, ears), Look::new(CROWN, crown)]
-        }
-        AvatarPart::Colouring => {
-            let coat = &params.coat;
-            let (seen, dark) = words::coat_colours(coat);
-            let lost = seen.iter().zip(dark).all(|(a, b)| (a - b).abs() < 0.1);
-            let colour = large(words::fur(seen));
-            let marks = match (coat.pattern, coat.white) {
-                (_, White::Extreme) => "No markings",
-                (Pattern::Mackerel | Pattern::Blotched | Pattern::Brindle, _) if !lost => "Stripes",
-                (Pattern::Spotted | Pattern::Rosettes, _) if !lost => "Spots",
-                (Pattern::Dapple, _) => "Dapples",
-                _ if coat.points && !lost => "Dark face and feet",
-                _ if colour == "White" => "No markings",
-                (_, White::Socks) => "White feet",
-                (_, White::Irish) => "White chest",
-                (_, White::Piebald) => "White patches",
-                _ if coat.agouti == Agouti::Bay && !lost => "Dark face and feet",
-                _ => "No markings",
-            };
-            vec![Look::new(COLOUR, colour), Look::new(MARKS, marks)]
-        }
-        AvatarPart::Hair => {
-            let Fur {
-                mane, ruff, tail, ..
-            } = params.fur;
-            let mane = match mane.max(ruff) {
-                l if l < 0.05 => "No mane",
-                l if l < 0.65 => "Short mane",
-                _ => "Long mane",
-            };
-            let tail = if tail < 0.05 {
-                "Smooth tail"
-            } else {
-                "Bushy tail"
-            };
-            vec![Look::new(MANE, mane), Look::new(TAIL, tail)]
+        AvatarPart::Extras => {
+            let fabled = words::fabled(extras).unwrap_or(NO_EXTRAS);
+            vec![Look::new(FABLE, fabled)]
         }
         _ => vec![],
     }
@@ -747,7 +668,7 @@ fn on_winged(params: &WingedParams, part: AvatarPart) -> Vec<Look> {
                 ];
             }
             let coat = params.coat.unwrap_or_else(|| kin.leading().default_coat());
-            let colour = large(words::fur(words::coat_colours(&coat).0));
+            let colour = large(words::fur(words::coat_seen(&coat)));
             vec![Look::new(COLOUR, colour)]
         }
         _ => vec![],
@@ -818,11 +739,11 @@ impl Offers {
         }
         // One in fourteen has extras, of nineteen kins: that many bodies are
         // not worth it, where the number itself says who has any.
-        if chassis == crate::seeded::ChassisFamily::Humanoid
+        if matches!(chassis, ChassisFamily::Humanoid | ChassisFamily::Beast)
             && let Some(body) = &body
         {
             for root in (0..14).map(|k| rolled::nth(!root, k)) {
-                if rolled::has_extras(root) {
+                if rolled::has_extras(self.of.kind, root) {
                     let mut body = body.clone();
                     body.extras = rolled::extras_of(&body, root);
                     for look in on(&body, AvatarPart::Extras) {
@@ -992,7 +913,8 @@ impl Search {
         }
         let root = rolled::nth(self.from, self.next);
         self.next += 1;
-        if self.part == AvatarPart::Extras && rolled::has_extras(root) == self.wanted.is_no_extras()
+        if self.part == AvatarPart::Extras
+            && rolled::has_extras(self.recipe.kind, root) == self.wanted.is_no_extras()
         {
             return None;
         }

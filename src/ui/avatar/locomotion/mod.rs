@@ -896,7 +896,7 @@ mod inert_panel_tests {
 
     /// A record wearing `kind`'s default body, resolved, on its fitted
     /// On foot preset.
-    fn beast(kind: impl Into<crate::pds::avatar::locomotion::Beast>) -> AvatarRecord {
+    fn beast(kind: crate::pds::avatar::locomotion::Beast) -> AvatarRecord {
         use crate::pds::avatar::LocomotionPreset;
         let body = crate::pds::avatar::locomotion::default_beast(kind);
         let mut record = AvatarRecord::wearing("3jzfcijpj2z2a");
@@ -1027,7 +1027,7 @@ mod inert_panel_tests {
     fn picking_on_foot_under_a_beast_fits_it() {
         use crate::pds::avatar::LocomotionPreset;
         use bevy_egui::egui::accesskit::{Action, ActionRequest, TreeId};
-        let mut record = beast(symbios_avatar::plan::Family::Horse);
+        let mut record = beast(crate::pds::avatar::locomotion::Beast::Horse);
         let want = record.locomotion.clone();
         record.locomotion = crate::pds::CarParams::default_config();
         let ctx = egui::Context::default();
@@ -1093,8 +1093,8 @@ mod inert_panel_tests {
     #[test]
     fn the_on_foot_panel_reads_the_bodys_kind() {
         use crate::pds::avatar::LocomotionPreset;
-        use symbios_avatar::plan::Family;
-        let horse = beast(Family::Horse);
+        use crate::pds::avatar::locomotion::Beast;
+        let horse = beast(Beast::Horse);
         let lying = horse.locomotion.clone();
         let sections = |record: &mut AvatarRecord| draw_tab_over(record, 0, 2).controls;
         let shows = |sections: &[String], header: &str| sections.iter().any(|c| c == header);

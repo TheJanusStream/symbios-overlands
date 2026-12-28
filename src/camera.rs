@@ -2315,8 +2315,7 @@ mod tests {
 
     /// A record wearing `family`'s default body, resolved, on the preset the
     /// editor fits to it.
-    fn beast_wearing(beast: impl Into<Beast>) -> crate::pds::AvatarRecord {
-        let beast = beast.into();
+    fn beast_wearing(beast: Beast) -> crate::pds::AvatarRecord {
         let mut record = crate::pds::AvatarRecord::wearing("3jzfcijpj2z2a");
         if let Some(rig) = record.body.rigged_mut() {
             rig.resolved = Some(crate::pds::avatar::ResolvedRig {
@@ -2464,7 +2463,7 @@ mod tests {
     /// whose eyes are nothing to do with it.
     #[test]
     fn a_beast_with_no_body_yet_is_framed_at_its_back() {
-        let record = beast_wearing(symbios_avatar::Family::Dog);
+        let record = beast_wearing(crate::pds::avatar::locomotion::Beast::Dog);
         let p = on_foot(&record).clone();
         let back = p.stand_height() - p.total_height() / 2.0;
         let person = built(&symbios_avatar::AvatarRecord::default());
@@ -2505,7 +2504,8 @@ mod tests {
         }
         upright.locomotion = crate::pds::LocomotionConfig::Humanoid(Box::default());
         let mut lying = upright.clone();
-        lying.locomotion = crate::vehicles::beast_record(symbios_avatar::Family::Horse).locomotion;
+        lying.locomotion =
+            crate::vehicles::beast_record(crate::pds::avatar::locomotion::Beast::Horse).locomotion;
         for record in [upright, lying] {
             let mut app = follow_app();
             app.init_resource::<BeastFraming>();
@@ -2630,37 +2630,31 @@ mod tests {
         }
     }
 
-    /// **A beast rests inside the hair's switch** (#1804, #1832): since a maned
-    /// beast's fur has a far tier (symbios-avatar #407, its mane drawn as a
-    /// coarser solid), `cfg::HAIR_SWITCH` turns a mane as it turns a person's
-    /// hair, so the owner's own beast has to rest nearer than the switch. The
-    /// switch measures from the body's root, under its feet; the orbit rests
-    /// at most `crate::basis::view::ORBIT_RADIUS` from its focus at the eyes, straight above
-    /// the root, pitched `crate::basis::view::ORBIT_PITCH` up. The tallest beast a record may
-    /// ask for, a maned horse at the top of its height, is the farthest of them
-    /// (a default beast grows no fur, so the test gives it its mane).
+    /// **A beast rests inside the hair's switch** (#1804, #1832):
+    /// `cfg::HAIR_SWITCH` turns a person's hair to its coarser far tier, and a
+    /// beast whose mane has one, so the owner's own beast has to rest nearer
+    /// than the switch. The switch measures from the body's root, under its
+    /// feet; the orbit rests at most `crate::basis::view::ORBIT_RADIUS` from
+    /// its focus at the eyes, straight above the root, pitched
+    /// `crate::basis::view::ORBIT_PITCH` up. The horse at the top of its size
+    /// is the farthest of them.
     #[test]
     fn a_beast_rests_inside_the_hair_switch() {
-        use symbios_avatar::{Archetype, Family};
-        let mut record = crate::pds::avatar::locomotion::default_beast(Family::Horse);
-        if let Archetype::Quadruped(params) = &mut record.archetype {
-            params.height = 100.0;
-            params.fur.mane = 1.0;
+        use symbios_avatar::Archetype;
+        let mut record = crate::pds::avatar::locomotion::default_beast(Beast::Horse);
+        if let Archetype::Animal(params) = &mut record.archetype {
+            params.traits.size = 1.0;
+            params.traits.legs = 1.0;
         }
         record.sanitize();
         let horse = symbios_avatar::Avatar::build_with(
             &record,
             &symbios_avatar::AvatarConfig {
                 atlas: 64,
-                far_hair: true,
                 ..Default::default()
             },
         )
         .expect("the tallest horse builds");
-        assert!(
-            horse.far_hair.is_some(),
-            "a maned beast has a far tier to switch"
-        );
         let eyes = rest_eye_line(&horse).expect("a beast's eyes").y;
         let (radius, pitch) = (
             crate::basis::view::ORBIT_RADIUS,

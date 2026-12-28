@@ -593,8 +593,8 @@ fn shows_all(holds: &AvatarHolds, chassis: ChassisFamily) -> bool {
 /// nobody reads.
 fn kinds_of(chassis: ChassisFamily, made: AvatarKind) -> Vec<(Option<String>, Vec<AvatarKind>)> {
     use symbios_avatar::plan::Lineage;
-    let all = AvatarKind::all_of(chassis);
     if chassis != ChassisFamily::Beast {
+        let all = AvatarKind::all_of(chassis);
         let mut kinds = all.clone();
         for (at, one) in all.iter().enumerate() {
             for other in &all[at + 1..] {
@@ -611,14 +611,6 @@ fn kinds_of(chassis: ChassisFamily, made: AvatarKind) -> Vec<(Option<String>, Ve
         let its = family.species().map(Breed::pure).map(AvatarKind::Animal);
         groups.push((Some(capital(family.name())), its.collect()));
     }
-    let mut others: Vec<AvatarKind> = all
-        .into_iter()
-        .filter(|kind| matches!(kind, AvatarKind::Beast(_)))
-        .collect();
-    if let [AvatarKind::Beast(a), AvatarKind::Beast(b)] = others[..] {
-        others.push(AvatarKind::Beast(Lineage::cross(a.family, b.family, 0.5)));
-    }
-    groups.push((Some("Cats and horses".to_owned()), others));
     if let AvatarKind::Animal(breed) = made {
         let own = breed.species;
         let crosses = own

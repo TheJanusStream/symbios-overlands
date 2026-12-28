@@ -325,7 +325,7 @@ mod tests {
             chassis.single(world).expect("one chassis").rotation
         };
         let beast = spawned(crate::vehicles::beast_record(
-            symbios_avatar::plan::Family::Horse,
+            crate::pds::avatar::locomotion::Beast::Horse,
         ));
         assert!(
             beast.abs_diff_eq(spawn_facing(90.0), 1e-5),

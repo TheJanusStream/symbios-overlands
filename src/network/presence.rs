@@ -1650,10 +1650,10 @@ mod tests {
     /// off, and a peer whose record stands up again goes back to sharing.
     #[test]
     fn a_beast_peers_stand_in_lies_along_its_collider() {
+        use crate::pds::avatar::locomotion::Beast;
         use crate::player::StandIn;
         use crate::vehicles::beast_record;
         use bevy::camera::primitives::MeshAabb;
-        use symbios_avatar::plan::Family;
         let lying_height = |app: &App, chassis: Entity| {
             let mesh = &app
                 .world()
@@ -1669,7 +1669,7 @@ mod tests {
                 .expect("bounds");
             (bounds.half_extents.y * 2.0, bounds.half_extents.z * 2.0)
         };
-        let dog = beast_record(Family::Dog);
+        let dog = beast_record(Beast::Dog);
         let StandIn::Lying { radius, length, .. } = StandIn::of(&dog) else {
             panic!("a beast's record lies")
         };

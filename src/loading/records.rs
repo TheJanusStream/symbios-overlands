@@ -357,9 +357,9 @@ mod tests {
     use super::*;
     use crate::pds::avatar::LocomotionPreset;
     use crate::pds::avatar::ResolvedRig;
+    use crate::pds::avatar::locomotion::Beast;
     use crate::pds::{HumanoidParams, LocomotionConfig};
     use bevy::ecs::system::RunSystemOnce;
-    use symbios_avatar::plan::Family;
 
     /// An App with the loading gate's per-player starts as `crate::run`
     /// registers them ([`local_record_starts`]) and its completion check, the
@@ -798,12 +798,12 @@ mod tests {
         let mut record = AvatarRecord::wearing("3jzfcijpj2z2a");
         if let Some(rig) = record.body.rigged_mut() {
             rig.resolved = Some(ResolvedRig {
-                body: crate::pds::avatar::locomotion::default_beast(Family::Horse),
+                body: crate::pds::avatar::locomotion::default_beast(Beast::Horse),
                 attachments: Vec::new(),
             });
         }
         let LocomotionConfig::Humanoid(fitted) =
-            crate::vehicles::beast_record(Family::Horse).locomotion
+            crate::vehicles::beast_record(Beast::Horse).locomotion
         else {
             unreachable!("a beast on foot");
         };
@@ -877,7 +877,7 @@ mod tests {
         use crate::pds::types::Fp;
         let body = crate::pds::avatar::wardrobe::engine_default_for_did("did:plc:install-person");
         let LocomotionConfig::Humanoid(horse) =
-            crate::vehicles::beast_record(Family::Horse).locomotion
+            crate::vehicles::beast_record(Beast::Horse).locomotion
         else {
             unreachable!("a beast on foot");
         };

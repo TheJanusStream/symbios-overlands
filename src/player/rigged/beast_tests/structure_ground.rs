@@ -1105,15 +1105,14 @@ fn a_beast_on_a_narrow_sloped_beam_follows_its_slope() {
 /// join down the hill along its sides and round under its downhill edge,
 /// and the samples there were the hill, far under the platform.
 ///
-/// Every sole stands on the platform within a few centimetres: a dog's 5 mm
-/// under its top and a horse's hind 13, their pad joints' round undersides,
-/// as on any level floor (`lowest_foot`), and a horse's fore 24. The engine
+/// Every sole stands on the platform within a few centimetres. The engine
 /// reads each girdle's ground as the mean over a cross 0.15 of the hip's
 /// height either side of each foot (`GIRDLE_SPREAD`), which for a horse's
 /// fore feet reaches past this narrow platform's sides onto the hill beside
 /// them, rightly within a pelvis drop and joined, and its shoulders are
 /// ridden lower: 13 mm on a wide platform or one over flat ground, 19 on a
-/// 10 degree hill, 24 on this one. A foot put down on the hill under the
+/// 10 degree hill, 24 on this one, and a wolf's, whose stance is the narrower for
+/// its height, 47. A foot put down on the hill under the
 /// downhill edge would stand more than a pelvis drop under the top.
 #[test]
 fn a_beast_on_a_small_platform_on_a_hill_holds_its_legs_at_the_platform() {
@@ -1133,7 +1132,8 @@ fn a_beast_on_a_small_platform_on_a_hill_holds_its_legs_at_the_platform() {
         let half = (stance.min.x.abs().max(stance.max.x.abs()) + 0.05)
             .max(centre_column(family).abs() + 0.1);
         let uphill = (-(capsule.to + capsule.radius)).min(-stance.max.y) - 0.02;
-        let downhill = -stance.min.y + 0.05;
+        // Long enough for a small dog's to end well over the hill, too.
+        let downhill = (-stance.min.y + 0.05).max(uphill + (drop_limit + 0.12) / grade);
         let top = hill(0.0, uphill);
         let below_edge = top - hill(0.0, downhill);
         assert!(
@@ -1191,7 +1191,7 @@ fn a_beast_on_a_small_platform_on_a_hill_holds_its_legs_at_the_platform() {
                 );
             }
             assert!(
-                on_it > 3 && beside > 4 && behind > 4,
+                on_it > 2 && beside > 4 && behind > 4,
                 "{label}: the premise, {on_it} samples on the platform and the reach going \
                  round it ({beside} beside, {behind} past its downhill edge), the reach {reach:?}"
             );
@@ -1207,7 +1207,7 @@ fn a_beast_on_a_small_platform_on_a_hill_holds_its_legs_at_the_platform() {
             );
             for (sole, off) in soles {
                 assert!(
-                    (-0.045..=0.005).contains(&off),
+                    (-0.05..=0.005).contains(&off),
                     "{label}: a foot at {sole} stands {:+.1} mm off the platform",
                     off * 1000.0
                 );

@@ -14,11 +14,11 @@ use super::journey::{Passage, Stage};
 use super::{CameOut, CrossedOver, Opening, Unsaved, UnsavedWork, pass};
 use crate::next_region::NextRegion;
 use crate::pds::avatar::AvatarRecord;
+use crate::pds::avatar::locomotion::Beast;
 use crate::pds::{Half, LocomotionConfig, PlacedHalf};
 use crate::player::sim::{BENCH_HZ, DriveBench, FlightBench, WalkBench, frame_rate_app};
 use crate::state::{CurrentRoomDid, TravelPhase, TravelingTo};
 use crate::vehicles::beast_record;
-use symbios_avatar::plan::Family;
 
 const HERE: &str = "did:plc:here";
 
@@ -542,8 +542,8 @@ fn one_stands_on_the_far_floor_and_never_in_a_wall() {
     ] {
         for record in [
             person(),
-            beast_record(Family::Horse),
-            beast_record(Family::Cat),
+            beast_record(Beast::Horse),
+            beast_record(Beast::Cat),
         ] {
             let mut bench = WalkBench::standing(&record, 0.0, 0.0);
             let stands = bench.position().y;
@@ -553,7 +553,8 @@ fn one_stands_on_the_far_floor_and_never_in_a_wall() {
             let far = stood(Vec3::new(60.0, floor, 30.0), 0.0);
             pair(bench.world_mut(), -7.0, DOOR, far, DOOR);
             bench.hold(&[KeyCode::KeyW]);
-            let seen = until_through(&mut bench, 10.0);
+            // A cat takes its time over seven metres.
+            let seen = until_through(&mut bench, 20.0);
             let ground = if what.starts_with("a floor") {
                 blocks[0].1.y * 2.0
             } else {

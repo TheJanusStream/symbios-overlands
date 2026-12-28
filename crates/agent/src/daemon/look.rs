@@ -855,7 +855,8 @@ mod tests {
     #[test]
     fn a_beast_looks_out_of_its_eyes() {
         use symbios_overlands::config::camera::EYE_HEIGHT_FRACTION;
-        let dog = crate::vehicles::beast_record(symbios_avatar::plan::Family::Dog).locomotion;
+        let dog =
+            crate::vehicles::beast_record(crate::pds::avatar::locomotion::Beast::Dog).locomotion;
         let crate::pds::LocomotionConfig::Humanoid(p) = &dog else {
             panic!("on foot")
         };

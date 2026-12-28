@@ -1053,7 +1053,9 @@ mod tests {
             ..symbios_avatar::AvatarConfig::default()
         };
         let beast = symbios_avatar::Avatar::build_with(
-            &crate::pds::avatar::locomotion::default_beast(symbios_avatar::Family::Dog),
+            &crate::pds::avatar::locomotion::default_beast(
+                crate::pds::avatar::locomotion::Beast::Dog,
+            ),
             &config,
         )
         .expect("the dog builds");

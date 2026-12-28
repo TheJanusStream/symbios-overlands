@@ -1421,10 +1421,7 @@ mod tests {
 
     /// A `beast` rolled from `seed`, every lock lifted, as the editor's kind
     /// switch rolls one; `None` keeps its default.
-    fn beast_body(
-        beast: impl Into<Beast>,
-        seed: Option<i64>,
-    ) -> crate::pds::avatar::EngineAvatarRecord {
+    fn beast_body(beast: Beast, seed: Option<i64>) -> crate::pds::avatar::EngineAvatarRecord {
         let mut body = crate::pds::avatar::locomotion::default_beast(beast);
         if let Some(seed) = seed {
             body.locks = symbios_avatar::LockSet::NONE;
@@ -1436,32 +1433,14 @@ mod tests {
     /// `beast`'s default grown or shrunk to the end of every size axis.
     fn extreme_beast(beast: Beast, largest: bool) -> crate::pds::avatar::EngineAvatarRecord {
         let mut body = beast_body(beast, None);
-        let params = match &mut body.archetype {
-            symbios_avatar::Archetype::Quadruped(params) => params,
-            symbios_avatar::Archetype::Animal(params) => {
-                let way = if largest { 1.0 } else { -1.0 };
-                params.traits.size = way;
-                params.traits.long = way;
-                params.traits.legs = -way;
-                params.traits.heft = way;
-                body.sanitize();
-                return body;
-            }
-            _ => unreachable!("a beast"),
+        let symbios_avatar::Archetype::Animal(params) = &mut body.archetype else {
+            unreachable!("a beast");
         };
-        // A cat with the deepest chest on the shortest legs does not build
-        // (the engine's build answers None), so its largest stops short of
-        // both ends.
-        let axis = if largest && beast == Beast::Cat {
-            2.0
-        } else {
-            3.0
-        };
-        let way = if largest { axis } else { -axis };
-        params.height = if largest { 4.24 } else { 0.05 };
-        params.body_length = way;
-        params.leg_length = -way;
-        params.chest_depth = way;
+        let way = if largest { 1.0 } else { -1.0 };
+        params.traits.size = way;
+        params.traits.long = way;
+        params.traits.legs = -way;
+        params.traits.heft = way;
         body.sanitize();
         body
     }
@@ -1478,14 +1457,14 @@ mod tests {
     }
 
     /// **A beast looks out of its seated eyes** (#1804, owner decision D5),
-    /// which the engine's landmark is not: on the default dog, cat and horse,
+    /// which the engine's landmark is not: on every kind of beast,
     /// the largest and smallest of each and a few rolls, the eye line stands
     /// on the body's midline, ahead of the occiput it hangs from and of the
     /// landmark, inside the box of the head's own skin - the midpoint of the
     /// two globes, carried by their joint as the pose turns the head.
     #[test]
     fn a_beasts_eye_line_is_its_seated_eyes() {
-        use symbios_avatar::{Family, Pose, Zone};
+        use symbios_avatar::{Pose, Zone};
 
         let mut bodies = Vec::new();
         for family in Beast::ALL {
@@ -1494,7 +1473,7 @@ mod tests {
             bodies.push((format!("small {family:?}"), extreme_beast(family, false)));
         }
         for seed in [3, 41, 977] {
-            bodies.push((format!("roll {seed}"), beast_body(Family::Dog, Some(seed))));
+            bodies.push((format!("roll {seed}"), beast_body(Beast::Dog, Some(seed))));
         }
         for (name, body) in &bodies {
             let avatar = built(body);
@@ -1590,14 +1569,17 @@ mod tests {
     /// carries them round with it.
     #[test]
     fn a_beast_in_its_eyes_sees_from_them() {
-        let record = crate::vehicles::beast_record(symbios_avatar::Family::Horse);
+        let record = crate::vehicles::beast_record(crate::pds::avatar::locomotion::Beast::Horse);
         let (mut app, camera, chassis, _) = eyes_app(false);
         app.insert_resource(FirstPerson::looking());
         app.insert_resource(LiveAvatarRecord(record.clone()));
         let turned = Transform::from_xyz(3.0, 10.0, -2.0)
             .with_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2));
         app.world_mut().entity_mut(chassis).insert(turned);
-        let avatar = built(&beast_body(symbios_avatar::Family::Horse, None));
+        let avatar = built(&beast_body(
+            crate::pds::avatar::locomotion::Beast::Horse,
+            None,
+        ));
         let rest = rest_eye_line(&avatar).expect("a head");
         let landmark = avatar
             .rig

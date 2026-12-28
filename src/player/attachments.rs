@@ -1839,7 +1839,9 @@ pub(super) mod tests {
     fn a_beast_wears_only_at_its_own_sockets() {
         use symbios_avatar::Socket;
         let beast = symbios_avatar::Avatar::build_with(
-            &crate::pds::avatar::locomotion::default_beast(symbios_avatar::plan::Family::Dog),
+            &crate::pds::avatar::locomotion::default_beast(
+                crate::pds::avatar::locomotion::Beast::Dog,
+            ),
             &symbios_avatar::AvatarConfig {
                 atlas: 64,
                 ..Default::default()

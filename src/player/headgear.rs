@@ -253,7 +253,7 @@ mod tests {
     fn a_beast_wears_no_persons_hat() {
         let beast = EngineAvatarRecord::new(
             "Beast",
-            symbios_avatar::Archetype::Quadruped(Default::default()),
+            symbios_avatar::Archetype::Animal(Default::default()),
         );
         assert_eq!(hat_worn(&beast, &[worn("headlamp_helmet")]), None);
     }

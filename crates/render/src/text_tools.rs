@@ -159,32 +159,27 @@ fn craft_for(subject: &str) -> Option<CraftType> {
     }
 }
 
-/// What a seeded beast is, in words (#1808): its species or its family, a
-/// cross's other parent and share, and its size - what a survey picks a beast
-/// by.
+/// What a seeded beast is, in words (#1808): its species, a cross's other
+/// parent and share, its size, and what it has out of a fable - what a survey
+/// picks a beast by.
 fn beast_line(seed: u64) -> String {
     let record = crate::pds::avatar::wardrobe::engine_beast_for_seed(seed);
-    if let symbios_avatar::Archetype::Animal(params) = &record.archetype {
-        let cross = params.crossed().map_or(String::new(), |(other, share)| {
-            format!(" x {} at {share:.2}", other.name)
-        });
-        let animal = params.animal();
-        return format!(
-            "{}{cross}, {} coat, {:.2} m at the back",
-            params.kind().name,
-            params.dressed().name,
-            animal.tall
-        );
-    }
-    let symbios_avatar::Archetype::Quadruped(params) = &record.archetype else {
+    let symbios_avatar::Archetype::Animal(params) = &record.archetype else {
         return "not four-legged".to_string();
     };
-    let cross = params.hybrid.map_or(String::new(), |other| {
-        format!(" x {other:?} at {:.2}", params.blend)
+    let cross = params.crossed().map_or(String::new(), |(other, share)| {
+        format!(" x {} at {share:.2}", other.name)
+    });
+    let worn = record.extras.iter().map(|piece| {
+        let (kind, style) = (&piece.kind, &piece.style);
+        format!(", {style} {kind}")
     });
     format!(
-        "{:?}{cross}, {:.2} m at the back",
-        params.family, params.height
+        "{}{cross}, {} coat, {:.2} m at the back{}",
+        params.kind().name,
+        params.dressed().name,
+        params.animal().tall,
+        worn.collect::<String>()
     )
 }
 

@@ -69,11 +69,6 @@ pub enum Look {
     },
     /// An animal of this species.
     Animal(&'static str),
-    /// A beast of this family, crossed with `cross` when it is one.
-    Beast {
-        family: symbios_avatar::plan::Family,
-        cross: Option<symbios_avatar::plan::Family>,
-    },
     /// A winged body of this family, crossed with `cross` when it is one,
     /// and led by `family`, as its name puts it first (#1882): a cross past
     /// an even blend is led by its second family and stands as that one does.
@@ -160,12 +155,6 @@ impl Look {
             Self::Animal(species) => match body.map(|body| &body.archetype) {
                 Some(symbios_avatar::Archetype::Animal(params)) => {
                     params.species == species && params.cross.is_none()
-                }
-                _ => false,
-            },
-            Self::Beast { family, cross } => match body.map(|body| &body.archetype) {
-                Some(symbios_avatar::Archetype::Quadruped(params)) => {
-                    params.family == family && params.hybrid == cross
                 }
                 _ => false,
             },
@@ -298,25 +287,6 @@ impl AvatarEntry {
             pins: pins(ChassisFamily::Beast, None),
             start: seed,
             look: Look::Animal(species),
-            built: OnceLock::new(),
-        }
-    }
-
-    const fn beast(
-        slug: &'static str,
-        name: &'static str,
-        description: &'static str,
-        family: symbios_avatar::plan::Family,
-        cross: Option<symbios_avatar::plan::Family>,
-        start: u64,
-    ) -> Self {
-        Self {
-            slug,
-            name,
-            description,
-            pins: pins(ChassisFamily::Beast, None),
-            start,
-            look: Look::Beast { family, cross },
             built: OnceLock::new(),
         }
     }
@@ -488,10 +458,9 @@ pub const FAMILY_ORDER: [ChassisFamily; 8] = [
 ];
 
 use symbios_avatar::WingedFamily as Wings;
-use symbios_avatar::plan::Family as Beast;
 
 /// Every avatar the Catalogue offers, in browse order.
-pub static AVATARS: [AvatarEntry; 48] = [
+pub static AVATARS: [AvatarEntry; 72] = [
     // ---- People: the engine's frame, age and build ----
     AvatarEntry::person(
         "avatar_person_young_woman",
@@ -550,60 +519,224 @@ pub static AVATARS: [AvatarEntry; 48] = [
         "Fox",
         "A fox with a narrow muzzle, tall ears and a brush of a tail.",
         "fox",
-        11,
+        1_003,
     ),
     AvatarEntry::animal(
         "avatar_animal_retriever",
         "Retriever",
         "A retriever, a friendly big house dog with hanging ears.",
         "retriever",
-        36,
+        2_001,
     ),
     AvatarEntry::animal(
         "avatar_animal_corgi",
         "Corgi",
         "A corgi, a small dog on very short legs with very large ears.",
         "corgi",
-        26,
+        3_012,
     ),
     AvatarEntry::animal(
         "avatar_animal_nine_tailed_fox",
         "Nine-tailed fox",
         "A fox out of the old tales, a fan of nine tails behind it.",
         "nine-tailed fox",
-        19,
+        4_005,
     ),
     AvatarEntry::animal(
         "avatar_animal_three_headed_hound",
         "Three-headed hound",
         "The hound that guards the gate below, with three heads that watch.",
         "three-headed hound",
-        20,
+        5_003,
     ),
-    // ---- Beasts: the engine's family, and its crosses ----
-    AvatarEntry::beast(
-        "avatar_beast_cat",
-        "Cat",
-        "A cat on four legs.",
-        Beast::Cat,
-        None,
-        1_840_029,
+    AvatarEntry::animal(
+        "avatar_animal_house_cat",
+        "House cat",
+        "A house cat with long whiskers and a tail that says what it thinks.",
+        "house cat",
+        11_027,
     ),
-    AvatarEntry::beast(
-        "avatar_beast_horse",
+    AvatarEntry::animal(
+        "avatar_animal_lioness",
+        "Lioness",
+        "A lioness, low and strong, with a tuft at the end of her tail.",
+        "lioness",
+        6_001,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_lion",
+        "Lion",
+        "A lion with a great dark mane.",
+        "lion",
+        7_002,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_tiger",
+        "Tiger",
+        "A tiger, heavy in the shoulder and striped from nose to tail.",
+        "tiger",
+        8_002,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_leopard",
+        "Leopard",
+        "A leopard in rosettes, long in the back and light on its feet.",
+        "leopard",
+        9_002,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_snow_leopard",
+        "Snow leopard",
+        "A snow leopard, thick in the fur, with the longest tail of all cats.",
+        "snow leopard",
+        10_005,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_brown_bear",
+        "Brown bear",
+        "A brown bear with a hump over the shoulders and a broad face.",
+        "brown bear",
+        12_007,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_polar_bear",
+        "Polar bear",
+        "A polar bear, white, long in the neck and large in the paw.",
+        "polar bear",
+        13_001,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_black_bear",
+        "Black bear",
+        "A black bear with a pale muzzle and round ears.",
+        "black bear",
+        14_002,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_panda",
+        "Panda",
+        "A panda, round and slow, with a dark patch around each eye.",
+        "panda",
+        15_001,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_horse",
         "Horse",
-        "A horse on four legs.",
-        Beast::Horse,
-        None,
-        1_840_059,
+        "A riding horse with a long mane and a flowing tail.",
+        "horse",
+        16_001,
     ),
-    AvatarEntry::beast(
-        "avatar_beast_cat_horse",
-        "Cat and horse cross",
-        "A cat with a horse in its blood, on four legs.",
-        Beast::Cat,
-        Some(Beast::Horse),
-        1_840_238,
+    AvatarEntry::animal(
+        "avatar_animal_pony",
+        "Pony",
+        "A pony, short in the leg and thick in the mane.",
+        "pony",
+        17_031,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_donkey",
+        "Donkey",
+        "A donkey with very long ears and a pale nose.",
+        "donkey",
+        18_001,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_zebra",
+        "Zebra",
+        "A zebra with a standing mane, striped all over.",
+        "zebra",
+        19_006,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_red_deer",
+        "Red deer",
+        "A stag of the red deer under wide antlers.",
+        "red deer",
+        20_001,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_fallow_deer",
+        "Fallow deer",
+        "A fallow deer, small and spotted, with antlers like open hands.",
+        "fallow deer",
+        21_001,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_reindeer",
+        "Reindeer",
+        "A reindeer in winter fur with tall antlers.",
+        "reindeer",
+        22_002,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_cow",
+        "Cow",
+        "A cow in black and white with short horns.",
+        "cow",
+        23_001,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_highland_cow",
+        "Highland cow",
+        "A shaggy cow of the hills with wide horns and hair over its eyes.",
+        "highland cow",
+        24_002,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_goat",
+        "Goat",
+        "A goat with swept horns, at home on any slope.",
+        "goat",
+        25_001,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_sheep",
+        "Sheep",
+        "A sheep in thick wool on thin legs.",
+        "sheep",
+        26_002,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_wild_boar",
+        "Wild boar",
+        "A wild boar with a high back and a coat of bristles.",
+        "wild boar",
+        27_001,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_pig",
+        "Pig",
+        "A round pink pig with ears that fall forward.",
+        "pig",
+        28_003,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_unicorn",
+        "Unicorn",
+        "A unicorn, white, with one long horn.",
+        "unicorn",
+        29_001,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_pegasus",
+        "Pegasus",
+        "A horse out of the old tales, with the wings of a bird.",
+        "pegasus",
+        30_001,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_griffin",
+        "Griffin",
+        "A griffin, before an eagle, behind a lion.",
+        "griffin",
+        31_005,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_hippogriff",
+        "Hippogriff",
+        "A hippogriff, before an eagle, behind a horse.",
+        "hippogriff",
+        32_005,
     ),
     // ---- Winged: the engine's family, and its crosses (#1882) ----
     AvatarEntry::winged(
@@ -951,10 +1084,9 @@ mod tests {
         }
         for (family, entries) in [
             (ChassisFamily::Humanoid, 6),
-            // A cat, a horse and a cross, and every species.
             (
                 ChassisFamily::Beast,
-                3 + symbios_avatar::animal::species::ALL.len(),
+                symbios_avatar::animal::species::ALL.len(),
             ),
             (ChassisFamily::Winged, 5),
         ] {
@@ -1014,9 +1146,33 @@ mod tests {
                 "avatar_animal_corgi",
                 "avatar_animal_nine_tailed_fox",
                 "avatar_animal_three_headed_hound",
-                "avatar_beast_cat",
-                "avatar_beast_horse",
-                "avatar_beast_cat_horse",
+                "avatar_animal_house_cat",
+                "avatar_animal_lioness",
+                "avatar_animal_lion",
+                "avatar_animal_tiger",
+                "avatar_animal_leopard",
+                "avatar_animal_snow_leopard",
+                "avatar_animal_brown_bear",
+                "avatar_animal_polar_bear",
+                "avatar_animal_black_bear",
+                "avatar_animal_panda",
+                "avatar_animal_horse",
+                "avatar_animal_pony",
+                "avatar_animal_donkey",
+                "avatar_animal_zebra",
+                "avatar_animal_red_deer",
+                "avatar_animal_fallow_deer",
+                "avatar_animal_reindeer",
+                "avatar_animal_cow",
+                "avatar_animal_highland_cow",
+                "avatar_animal_goat",
+                "avatar_animal_sheep",
+                "avatar_animal_wild_boar",
+                "avatar_animal_pig",
+                "avatar_animal_unicorn",
+                "avatar_animal_pegasus",
+                "avatar_animal_griffin",
+                "avatar_animal_hippogriff",
                 "avatar_winged_owl",
                 "avatar_winged_bat",
                 "avatar_winged_glider",
@@ -1072,7 +1228,10 @@ mod tests {
     fn a_look_refuses_a_body_that_is_not_it() {
         let dog = Look::Animal("retriever");
         let cat = crate::pds::avatar::wardrobe::engine_beast_for_seed(
-            avatar_by_slug("avatar_beast_cat").unwrap().seed().unwrap(),
+            avatar_by_slug("avatar_animal_house_cat")
+                .unwrap()
+                .seed()
+                .unwrap(),
         );
         assert!(!dog.holds(Some(&cat)));
         assert!(!dog.holds(None), "a vehicle is no dog");

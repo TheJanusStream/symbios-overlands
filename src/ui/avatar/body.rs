@@ -308,18 +308,12 @@ fn roll_switched(body: &mut EngineAvatarRecord) {
 /// viewer's family picker. A body this build cannot read counts as the
 /// person it is drawn as, so picking a person on one rolls nothing, as
 /// before.
-///
-/// And whether it is one of the animals that come in species: they are as
-/// four-legged as the older beasts, and going from one to the other is a
-/// switch all the same.
-fn body_kind(body: &EngineAvatarRecord) -> (RiggedKind, bool) {
-    let kind = match RiggedKind::of_record(body) {
+fn body_kind(body: &EngineAvatarRecord) -> RiggedKind {
+    match RiggedKind::of_record(body) {
         RiggedKind::Unknown => RiggedKind::Person,
         RiggedKind::Winged(_) => RiggedKind::Winged(symbios_avatar::WingedFamily::Bird),
         kind => kind,
-    };
-    let of_a_species = matches!(body.archetype, symbios_avatar::Archetype::Animal(_));
-    (kind, of_a_species)
+    }
 }
 
 /// The name field's typed text while it differs from what the record keeps
@@ -524,9 +518,8 @@ fn draw_body_sections(
             if now != was {
                 roll_switched(engine);
                 outcome.label = Some(String::from(match now {
-                    (RiggedKind::Beast, true) => "switch to an animal",
-                    (RiggedKind::Beast, false) => "switch to a four-legged body",
-                    (RiggedKind::Winged(_), _) => "switch to a winged body",
+                    RiggedKind::Beast => "switch to an animal",
+                    RiggedKind::Winged(_) => "switch to a winged body",
                     _ => "switch to a person",
                 }));
             }
@@ -867,27 +860,26 @@ mod tests {
         record
     }
 
-    /// **A beast's coat and fur are on the Body tab** (#1801), hosted from
+    /// **An animal's coat is on the Body tab** (#1801), hosted from
     /// `bevy_symbios_avatar::editor` in the viewer's own order, and a
-    /// person's tab draws neither. The editor-current rule: a section the
-    /// viewer gained is a schema change the host's editor must carry, and
-    /// without `coat_axes` and `fur_axes` a quadruped's coat loci and fur
-    /// lengths were stored on its record with no control anywhere in the
-    /// app to change them. Drawing either tab touches nothing.
+    /// person's tab draws none. The editor-current rule: a section the viewer
+    /// gained is a schema change the host's editor must carry. How long its
+    /// fur is stands among the sliders of its body. Drawing either tab
+    /// touches nothing.
     #[test]
-    fn a_beast_wears_its_coat_and_fur_on_the_body_tab_and_a_person_does_not() {
+    fn an_animal_has_its_coat_on_the_body_tab_and_a_person_has_none() {
         let beast = EngineAvatarRecord::rolled(
             "Beast",
-            symbios_avatar::Archetype::Quadruped(symbios_avatar::QuadrupedParams::default()),
+            symbios_avatar::Archetype::Animal(symbios_avatar::AnimalParams::default()),
             7,
         );
         let mut record = wearing(beast);
         let before = record.clone();
         let (labels, changed) = hosted_sections(&mut record);
-        for section in ["coat", "fur"] {
+        for section in ["coat", "extras"] {
             assert!(
                 labels.iter().any(|l| l == section),
-                "a quadruped's Body tab hosts the {section:?} section; drawn: {labels:?}"
+                "an animal's Body tab hosts the {section:?} section; drawn: {labels:?}"
             );
         }
         assert!(!changed, "drawing a beast's Body tab reported a change");
@@ -900,12 +892,10 @@ mod tests {
             "did:plc:plan-test",
         ));
         let (labels, changed) = hosted_sections(&mut person);
-        for section in ["coat", "fur"] {
-            assert!(
-                !labels.iter().any(|l| l == section),
-                "a person's Body tab draws no {section:?} section; drawn: {labels:?}"
-            );
-        }
+        assert!(
+            !labels.iter().any(|l| l == "coat"),
+            "a person's Body tab draws no coat; drawn: {labels:?}"
+        );
         assert!(!changed, "drawing a person's Body tab reported a change");
     }
 
@@ -1022,13 +1012,13 @@ mod tests {
         (steps, entry.record.clone())
     }
 
-    /// **Switching to a quadruped rolls a beast from the body's seed and
+    /// **Switching to an animal rolls one from the body's seed and
     /// stands it on a collider fitted to it, and one undo restores the
     /// person and their capsule** (#1803, owner decisions D3 and D6).
     ///
-    /// The viewer's toggle alone sets `QuadrupedParams::default()` - the
-    /// same dog for every seed - and leaves the person's upright capsule
-    /// under it. Here the switch is the viewer's own `quadruped` toggle,
+    /// The viewer's toggle alone sets `AnimalParams::default()` - the
+    /// same wolf for every seed - and leaves the person's upright capsule
+    /// under it. Here the switch is the viewer's own `animal` toggle,
     /// clicked: the body is the beast the engine's re-roll draws from the
     /// person's seed, the preset lies along it as `fit_on_foot` sizes it,
     /// and both landed in the one draw that made the switch, so the
@@ -1040,23 +1030,20 @@ mod tests {
         for did in ["did:plc:kind-switch", "did:plc:kind-switch-2"] {
             let person = tuned_person(did);
             let mut record = person.clone();
-            let driven = drive(&mut record, "quadruped");
+            let driven = drive(&mut record, "animal");
             assert!(driven.changed, "the switch reported no change");
-            assert_eq!(
-                driven.label.as_deref(),
-                Some("switch to a four-legged body")
-            );
+            assert_eq!(driven.label.as_deref(), Some("switch to an animal"));
             let body = worn_body(&record).expect("still resolved").clone();
             let mut want = worn_body(&person).expect("resolved").clone();
             want.archetype =
-                symbios_avatar::Archetype::Quadruped(symbios_avatar::QuadrupedParams::default());
+                symbios_avatar::Archetype::Animal(symbios_avatar::AnimalParams::default());
             roll_switched(&mut want);
             want.sanitize();
             assert_eq!(body, want, "{did}: not the beast the person's seed rolls");
             assert_ne!(
                 body.archetype,
-                symbios_avatar::Archetype::Quadruped(symbios_avatar::QuadrupedParams::default()),
-                "{did}: the default dog, not a rolled beast"
+                symbios_avatar::Archetype::Animal(symbios_avatar::AnimalParams::default()),
+                "{did}: the default wolf, not a rolled beast"
             );
             let fitted = crate::pds::avatar::fit_on_foot(&body, on_foot(&person));
             assert!(fitted.is_lying(), "{did}: the premise, a beast that rigs");
@@ -1077,33 +1064,6 @@ mod tests {
         assert_ne!(beasts[0], beasts[1], "two seeds rolled one beast");
     }
 
-    /// The same for the animals that come in species, from a person and from
-    /// an older beast, which is as four-legged as they are: the seed rolls
-    /// one, not the viewer's default wolf, and it lies on its own collider.
-    #[test]
-    fn switching_to_an_animal_rolls_one_from_whatever_was_worn() {
-        use symbios_avatar::Archetype;
-        let mut rolled = Vec::new();
-        for did in ["did:plc:kind-switch", "did:plc:kind-switch-2"] {
-            let mut record = tuned_person(did);
-            for first in ["animal", "quadruped", "animal"] {
-                let driven = drive(&mut record, first);
-                assert!(driven.changed, "{did}: no switch to {first}");
-                let body = worn_body(&record).expect("still resolved").clone();
-                if first == "animal" {
-                    assert_eq!(driven.label.as_deref(), Some("switch to an animal"));
-                    let fitted = crate::pds::avatar::fit_on_foot(&body, on_foot(&record));
-                    assert!(fitted.is_lying());
-                    assert_eq!(on_foot(&record), &fitted, "{did}: another's collider");
-                    rolled.push(body.archetype);
-                }
-            }
-        }
-        assert_eq!(rolled[0], rolled[1], "one seed, one animal");
-        assert_ne!(rolled[0], rolled[2], "two seeds rolled one animal");
-        assert!(!rolled.contains(&Archetype::Animal(Default::default())));
-    }
-
     /// **Every edit of a beast's body refits its collider in the same
     /// step** (#1803, D3): the seed arrow redraws the beast, and the
     /// collider, the mass, the jump and the run are the new body's - in
@@ -1112,7 +1072,7 @@ mod tests {
     fn editing_a_beasts_body_refits_it_in_one_step() {
         let mut beast = wearing(EngineAvatarRecord::rolled(
             "Beast",
-            symbios_avatar::Archetype::Quadruped(symbios_avatar::QuadrupedParams::default()),
+            symbios_avatar::Archetype::Animal(symbios_avatar::AnimalParams::default()),
             11,
         ));
         let fitted = crate::pds::avatar::fit_on_foot(
@@ -1192,7 +1152,7 @@ mod tests {
         use crate::pds::types::Fp;
         let mut beast = wearing(EngineAvatarRecord::rolled(
             "Beast",
-            symbios_avatar::Archetype::Quadruped(symbios_avatar::QuadrupedParams::default()),
+            symbios_avatar::Archetype::Animal(symbios_avatar::AnimalParams::default()),
             11,
         ));
         let mut fitted = crate::pds::avatar::fit_on_foot(
@@ -1326,7 +1286,7 @@ mod tests {
         use crate::pds::types::Fp;
         let mut beast = wearing(EngineAvatarRecord::rolled(
             "Beast",
-            symbios_avatar::Archetype::Quadruped(symbios_avatar::QuadrupedParams::default()),
+            symbios_avatar::Archetype::Animal(symbios_avatar::AnimalParams::default()),
             11,
         ));
         let mut fitted = crate::pds::avatar::fit_on_foot(
@@ -1352,7 +1312,7 @@ mod tests {
     /// back whole, so the seed arrow after it keeps a locked stature.
     #[test]
     fn a_switch_of_kind_rolls_the_new_body_whole_and_keeps_the_locks() {
-        use symbios_avatar::{Archetype, Category, LockSet, QuadrupedParams};
+        use symbios_avatar::{AnimalParams, Archetype, Category, LockSet};
         let mut every = LockSet::NONE;
         for category in Category::ALL {
             every = every.with(category);
@@ -1374,28 +1334,29 @@ mod tests {
             want.locks = from.locks;
             want
         };
-        let dog = QuadrupedParams::default();
+        let wolf = AnimalParams::default();
         for did in ["did:plc:lock-a", "did:plc:lock-b", "did:plc:lock-c"] {
             for locks in lock_sets {
                 // A person becoming a beast.
                 let mut person = crate::pds::avatar::wardrobe::engine_default_for_did(did);
                 person.locks = locks;
                 let mut record = wearing(person.clone());
-                let driven = drive(&mut record, "quadruped");
+                let driven = drive(&mut record, "animal");
                 assert!(driven.changed, "{did} {locks:?}: no change");
                 let body = worn_body(&record).expect("resolved").clone();
                 assert_eq!(body.locks, locks, "{did}: the lock set did not survive");
                 assert_eq!(
                     body,
-                    rolled(&person, Archetype::Quadruped(dog)),
+                    rolled(&person, Archetype::Animal(wolf.clone())),
                     "{did} {locks:?}: not the beast the seed rolls"
                 );
-                let Archetype::Quadruped(q) = &body.archetype else {
+                let Archetype::Animal(animal) = &body.archetype else {
                     panic!("{did}: not a beast");
                 };
+                let (own, plain) = (animal.traits, wolf.traits);
                 assert!(
-                    q.height != dog.height && q.head_size != dog.head_size && q.coat != dog.coat,
-                    "{did} {locks:?}: a locked category kept the default dog's"
+                    own.size != plain.size && own.head != plain.head,
+                    "{did} {locks:?}: a locked category kept the default wolf's"
                 );
 
                 // A beast becoming a person.
@@ -1424,12 +1385,12 @@ mod tests {
         let mut person = crate::pds::avatar::wardrobe::engine_default_for_did("did:plc:lock-a");
         person.locks = LockSet::NONE.with(Category::Stature);
         let mut record = wearing(person);
-        drive(&mut record, "quadruped");
+        drive(&mut record, "animal");
         let switched = worn_body(&record).expect("resolved").clone();
         drive(&mut record, "▶");
         let after = worn_body(&record).expect("resolved");
         let height = |body: &EngineAvatarRecord| match &body.archetype {
-            Archetype::Quadruped(q) => q.height,
+            Archetype::Animal(animal) => animal.traits.size,
             _ => panic!("not a beast"),
         };
         assert_ne!(after.seed, switched.seed, "the premise: the arrow rolled");
@@ -1437,7 +1398,7 @@ mod tests {
     }
 
     /// **A tuned run comes back exactly from a drag that goes out and
-    /// back** (#1803): thirty steps of the "height" slider up and thirty
+    /// back** (#1803): thirty steps of the "size" slider up and thirty
     /// down on the tuned seed-11 beast, one frame each as a drag lands,
     /// return the record to the bit - the body, the collider, and the run
     /// half as fast again as the body's. Refitted from the frame before, the
@@ -1451,9 +1412,9 @@ mod tests {
         let mut record = base.clone();
         let mut tab = Tab::new();
         let (_, controls) = tab.frame(&mut record, Vec::new());
-        let height = control(&controls, "height");
+        let size = control(&controls, "size");
         for _ in 0..30 {
-            tab.frame(&mut record, vec![act(height, Action::Increment)]);
+            tab.frame(&mut record, vec![act(size, Action::Increment)]);
         }
         assert_ne!(
             on_foot(&record).walk_speed,
@@ -1461,7 +1422,7 @@ mod tests {
             "the premise: the drag moved the run"
         );
         for _ in 0..30 {
-            tab.frame(&mut record, vec![act(height, Action::Decrement)]);
+            tab.frame(&mut record, vec![act(size, Action::Decrement)]);
         }
         tab.frame(&mut record, Vec::new());
         assert_eq!(
@@ -1631,11 +1592,8 @@ mod tests {
         assert_eq!(undone, owl, "one undo is not the owl back");
 
         let mut record = owl.clone();
-        let driven = drive(&mut record, "quadruped");
-        assert_eq!(
-            driven.label.as_deref(),
-            Some("switch to a four-legged body")
-        );
+        let driven = drive(&mut record, "animal");
+        assert_eq!(driven.label.as_deref(), Some("switch to an animal"));
         let p = on_foot(&record);
         assert!(
             p.is_lying() && !p.flies(),
@@ -1742,10 +1700,10 @@ mod tests {
 
     /// The persons, beasts and winged bodies the engine rolls from `seeds`.
     fn rolled_bodies(seeds: std::ops::Range<i64>) -> Vec<(String, EngineAvatarRecord)> {
-        use symbios_avatar::{Archetype, QuadrupedParams};
+        use symbios_avatar::Archetype;
         let kinds = [
             ("person", Archetype::Humanoid(Default::default())),
-            ("beast", Archetype::Quadruped(QuadrupedParams::default())),
+            ("beast", Archetype::Animal(Default::default())),
             ("winged", Archetype::Winged(Default::default())),
         ];
         kinds

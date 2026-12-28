@@ -6,10 +6,10 @@
 
 use symbios_avatar::hair::ScalpStyle;
 use symbios_avatar::plan::{
-    Agouti, Coat, CoatChannel, Family, Pattern, Pigment, Plumage, White, WingedFamily,
+    Agouti, Coat, CoatChannel, Pattern, Pigment, Plumage, White, WingedFamily,
 };
 use symbios_avatar::texture::coat_colour;
-use symbios_avatar::{AnimalParams, Archetype, Extra, QuadrupedParams, WingedParams};
+use symbios_avatar::{AnimalParams, Archetype, Extra, WingedParams};
 
 use super::gait::GaitParams;
 use super::locomotion::LocomotionConfig;
@@ -34,8 +34,7 @@ impl AvatarWords {
     /// Of an engine body, a person's or an animal's.
     pub fn of_body(body: &EngineAvatarRecord, gait: &GaitParams, drive: &LocomotionConfig) -> Self {
         let (name, says) = match &body.archetype {
-            Archetype::Animal(params) => of_animal(params),
-            Archetype::Quadruped(params) => (of_beast(params), of_coat(params)),
+            Archetype::Animal(params) => of_animal(params, &body.extras),
             Archetype::Winged(params) => of_winged(params),
             _ => (of_person(body), seen_on(body)),
         };
@@ -393,13 +392,49 @@ fn hair(body: &EngineAvatarRecord) -> String {
     }
 }
 
-fn of_animal(params: &AnimalParams) -> (String, String) {
-    let name = Breed::of(params).label();
-    let name = if is_a_cub(params) {
-        format!("Young {}", name.to_lowercase())
-    } else {
-        name
+/// What a piece out of a fable makes an animal, by the one that says most:
+/// `Winged`, as in a winged fox.
+pub(super) fn fabled(extras: &[Extra]) -> Option<&'static str> {
+    let has = |kind: &str| {
+        let mut worn = extras.iter().filter(|piece| piece.kind == kind);
+        worn.next().map(|piece| piece.style.as_str())
     };
+    let named = match has("wings") {
+        Some(symbios_avatar::extras::NONE) | None => match (has("spines"), has("horns")) {
+            (Some("crystals"), _) => "Crystal",
+            _ if has("unicorn").is_some() => "One-horned",
+            _ if has("antlers").is_some() => "Antlered",
+            (_, Some(style)) if style != symbios_avatar::extras::NONE => "Horned",
+            _ => return None,
+        },
+        Some("butterfly" | "morpho" | "moth" | "fairy" | "dragonfly") => "Fairy",
+        Some("dragon" | "bat" | "demon") => "Dragon",
+        Some(_) => "Winged",
+    };
+    Some(named)
+}
+
+/// How many letters a name may have on a card.
+const LONGEST_NAME: usize = 24;
+
+fn of_animal(params: &AnimalParams, extras: &[Extra]) -> (String, String) {
+    let plain = Breed::of(params).label();
+    let with = |word: &str, name: &str| format!("{word} {}", name.to_lowercase());
+    let fabled = fabled(extras).map(|word| with(word, &plain));
+    let young = is_a_cub(params);
+    // The most of it that a card has room for: the fable says more than the age.
+    let name = [
+        fabled
+            .as_ref()
+            .filter(|_| young)
+            .map(|own| with("Young", own)),
+        fabled.clone(),
+        young.then(|| with("Young", &plain)),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|name| name.chars().count() <= LONGEST_NAME)
+    .unwrap_or(plain);
     let mut says = off_its_kind(params.traits.size, ["small, ", "", "large, "]).to_string();
     says += params.dressed().name;
     says += " coat";
@@ -417,21 +452,9 @@ fn of_animal(params: &AnimalParams) -> (String, String) {
     (name, says)
 }
 
-fn of_beast(params: &QuadrupedParams) -> String {
-    let grown = &params.ornaments;
-    if grown.horn.is_some() && params.family == Family::Horse {
-        return "Unicorn".to_string();
-    }
-    let name = AvatarKind::Beast(symbios_avatar::plan::Blended::lineage(params)).label();
-    if grown.antlers.is_some() {
-        return format!("Antlered {}", name.to_lowercase());
-    }
-    name
-}
-
-/// The colour a coat is seen as from the side, and its darker one: what the
-/// engine paints a flank with, its patches and grizzles in one.
-pub(super) fn coat_colours(coat: &Coat) -> ([f32; 3], [f32; 3]) {
+/// The colour a coat is seen as from the side: what the engine paints a flank
+/// with, its patches and grizzles in one.
+pub(super) fn coat_seen(coat: &Coat) -> [f32; 3] {
     let of = |channel| coat_colour(coat, channel);
     let mixed = |from: [f32; 3], to: [f32; 3], share: f32| {
         std::array::from_fn(|i| from[i] + (to[i] - from[i]) * share)
@@ -461,7 +484,7 @@ pub(super) fn coat_colours(coat: &Coat) -> ([f32; 3], [f32; 3]) {
     let picked = coat.colours.dark.is_some() || coat.colours.light.is_some();
     let greyed = coat.merle || (coat.pattern == Pattern::Dapple && !picked);
     let grey = [0.5, 0.5, 0.52];
-    (if greyed { mixed(seen, grey, 0.6) } else { seen }, dark)
+    if greyed { mixed(seen, grey, 0.6) } else { seen }
 }
 
 /// The name of a fur's colour: what is orange on a jumper is ginger on a cat.
@@ -475,47 +498,6 @@ pub(super) fn fur(rgb: [f32; 3]) -> &'static str {
         "yellow" | "mustard" => "golden",
         "sand" => "fawn",
         named => named,
-    }
-}
-
-fn of_coat(params: &QuadrupedParams) -> String {
-    let coat = &params.coat;
-    let (seen, dark) = coat_colours(coat);
-    // Dark on a coat that is dark all over: nothing to see.
-    let lost = seen.iter().zip(dark).all(|(a, b)| (a - b).abs() < 0.1);
-    let (seen, dark) = (fur(seen), fur(dark));
-    let marked = |marks: &str| {
-        // A mark in the colour it lies on is a shade of it.
-        let shade = if dark == seen { "darker" } else { dark };
-        format!("{shade} {marks}")
-    };
-    let mut marks = Vec::new();
-    match coat.pattern {
-        Pattern::Dapple => marks.push("pale dapples".to_string()),
-        _ if lost || coat.white == White::Extreme => {}
-        Pattern::Mackerel | Pattern::Blotched | Pattern::Brindle => marks.push(marked("stripes")),
-        Pattern::Spotted | Pattern::Rosettes => marks.push(marked("spots")),
-        Pattern::None | Pattern::Ticked => {}
-    }
-    if coat.points && !lost {
-        marks.push(marked("face and feet"));
-    }
-    match coat.white {
-        _ if seen == "white" => {}
-        White::Socks => marks.push("white feet".to_string()),
-        White::Irish => marks.push("a white chest".to_string()),
-        White::Piebald => marks.push("white patches".to_string()),
-        White::None | White::Extreme => {}
-    }
-    let size = match params.height {
-        h if h < 0.4 => "small, ",
-        h if h > 1.1 => "tall, ",
-        _ => "",
-    };
-    if marks.is_empty() {
-        format!("{size}{seen}")
-    } else {
-        format!("{size}{seen} with {}", listed(&marks))
     }
 }
 
@@ -549,7 +531,7 @@ fn of_winged(params: &WingedParams) -> (String, String) {
         }
     } else {
         let coat = params.coat.unwrap_or_else(|| kin.leading().default_coat());
-        format!("{} fur, wings of skin", fur(coat_colours(&coat).0))
+        format!("{} fur, wings of skin", fur(coat_seen(&coat)))
     };
     (name, says)
 }
@@ -634,12 +616,7 @@ mod tests {
                 ..Coat::default()
             };
             change(&mut coat);
-            let params = QuadrupedParams {
-                coat,
-                height: 0.8,
-                ..QuadrupedParams::default()
-            };
-            of_coat(&params)
+            fur(coat_seen(&coat))
         };
         assert_eq!(says(&|_| {}), "black");
         assert_eq!(says(&|coat| coat.pigment = Pigment::Red), "ginger");
@@ -648,15 +625,13 @@ mod tests {
             coat.agouti = Agouti::Bay;
             coat.white = White::Socks;
         });
-        assert_eq!(bay, "ginger with white feet");
+        assert_eq!(bay, "ginger");
         let picked = says(&|coat| {
             coat.colours.dark = Some([0.10, 0.36, 0.42]);
             coat.colours.light = Some([0.40, 0.72, 0.74]);
             coat.agouti = Agouti::Bay;
             coat.pattern = Pattern::Mackerel;
         });
-        assert_eq!(picked, "teal with darker stripes");
-        // Stripes nobody can see are not told of.
-        assert_eq!(says(&|coat| coat.pattern = Pattern::Mackerel), "black");
+        assert_eq!(picked, "teal");
     }
 }

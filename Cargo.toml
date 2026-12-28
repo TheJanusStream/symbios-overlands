@@ -107,7 +107,7 @@ bevy_symbios_multiuser = "0.8"
 bevy_symbios_texture = { version = "0.14.1", features = ["egui"] }
 symbios-texture = "0.8.2"
 bevy_symbios_audio = { version = "0.7", features = ["egui"] }
-symbios-avatar = "0.28"
+symbios-avatar = "0.29"
 symbios = "1.5"
 symbios-turtle-3d = "0.7"
 symbios-shape = "0.5.1"
@@ -151,7 +151,7 @@ egui_ltreeview = "0.9"
 # the equivalent gate with a right-button override instead (#702).
 bevy_panorbit_camera = "0.36"
 bevy_symbios_ground = { version = "0.8", features = ["physics"] }
-bevy_symbios_avatar = "0.31"
+bevy_symbios_avatar = "0.32"
 # Only the decoders the app actually needs (#1153). Default features
 # compile all sixteen - including exr, tiff, gif and the rav1e AV1
 # encoder - and `decode_image_capped` sniffs format from magic bytes, so

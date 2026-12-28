@@ -1151,7 +1151,7 @@ mod tests {
             ran.expect("the recovery runs");
             app.world().get::<Rotation>(body).expect("a body").0
         };
-        let beast = crate::vehicles::beast_record(symbios_avatar::plan::Family::Dog);
+        let beast = crate::vehicles::beast_record(crate::pds::avatar::locomotion::Beast::Dog);
         let mut person = crate::vehicles::avatar_for_did("did:plc:slope-recovery");
         person.locomotion = crate::pds::LocomotionConfig::Humanoid(Box::default());
         for fall in [false, true] {

@@ -3145,11 +3145,13 @@ mod tests {
 
         world
             .resource_mut::<CatalogueBrowser>()
-            .select_for_test(Some("avatar_beast_horse"), 2.0);
+            .select_for_test(Some("avatar_animal_horse"), 2.0);
         frame(world);
         assert_eq!(
             world.resource::<PreviewRequest>().0,
-            Some(PreviewSubject::CatalogueAvatar("avatar_beast_horse".into())),
+            Some(PreviewSubject::CatalogueAvatar(
+                "avatar_animal_horse".into()
+            )),
             "a beast is asked for (#1842)"
         );
         assert_eq!(take_restage_count(), 1, "and restaged once");

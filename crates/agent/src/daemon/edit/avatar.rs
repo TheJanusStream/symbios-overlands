@@ -372,8 +372,9 @@ mod tests {
             "an edit of a person refitted them"
         );
 
-        let beast =
-            crate::pds::avatar::locomotion::default_beast(symbios_avatar::plan::Family::Dog);
+        let beast = crate::pds::avatar::locomotion::default_beast(
+            crate::pds::avatar::locomotion::Beast::Dog,
+        );
         let beast = serde_json::to_value(&beast).expect("a body's JSON");
         set(app.world_mut(), "/body", beast).expect("to four legs");
         assert_eq!(lying(&app), Some(true), "a beast in a person's capsule");

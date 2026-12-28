@@ -446,20 +446,24 @@ wrong and the offsets need tuning".
 ## A four-legged body
 
 A rigged body can be an animal instead of a person: one of a **species**, or a
-cross of two of one family (#2128). There are a wolf, a fox, a retriever, a
-corgi, a nine-tailed fox and a three-headed hound; cats and horses are still
-drawn the older way, as families that cross (#1799).
+cross of two of one family (#2128). There are 33 species in seven families,
+real and fabled side by side: dogs (a nine-tailed fox and a three-headed hound
+among them), cats (from the house cat to the lion, and the griffin), bears,
+horses (with donkey, zebra, unicorn, pegasus and hippogriff), deer, cattle and
+goats, and pigs.
 
 - **By name**: `A avatar use "7:kind=beast/wolf"`, or
   `kind=beast/wolf+fox/0.4` for a cross that is four tenths a fox; a name of
   several words takes hyphens, `beast/nine-tailed-fox`. The Catalogue has one of
   each species.
-- **In the Avatar window's Body tab**, `animal` rolls one from the body's seed,
-  `quadruped` a cat, a horse or an old dog, and `humanoid` a person (`A ui click
-  "Avatar > body > animal"`). Under it are the family and the species, what it
-  is crossed with and how far, a dozen sliders from young to long-furred, how
-  many heads and tails it has, and its coat: any coat goes on any species, and
-  six colours of its own go over it.
+- **In the Avatar window's Body tab**, `animal` rolls one from the body's seed
+  and `humanoid` a person (`A ui click "Avatar > body > animal"`). Under it are
+  the family and the species, what it is crossed with and how far, a dozen
+  sliders from young to long-furred, how many heads and tails it has, and its
+  coat: any coat goes on any species, and six colours of its own go over it.
+  Further down are its extras: horns, antlers, wings, a mane, whiskers and more
+  can be added to any animal, and what a species is born with can be changed,
+  taken away and given back.
 - **As a record**, with `A avatar set /body ...`: an `archetype` of
   `network.symbios.avatar.defs#animal`, its `species` by name, `traits` in
   thousandths, `coat` by name.
@@ -468,8 +472,12 @@ Either way its collider, walk, run, weight and jump follow the body in the same
 undo step, and `status.locomotion` reads `four_legged`. Others see the new body
 once it is saved (`A save avatar --wait`), like any rigged sculpt.
 
+**A body saved as a dog, a cat or a horse of the older kind** is read as the
+species nearest to it, in its own colours; the record itself changes the next
+time it is saved.
+
 An account can also start as one: one seed in eight of those on foot is a
-beast, about one avatar in 48 (#1808). Offline,
+beast of any species, about one avatar in 48 (#1808). Offline,
 `A start --offline --stand-in did:plc:agentofflinebeast22222ia` is a wolf
 crossed with a nine-tailed fox, and the render tool's `--family-seeds beast`
 lists more seeds.
@@ -477,8 +485,8 @@ lists more seeds.
 - **It walks as a person does**: `walk-to`, `follow`, Shift to run, swimming.
   `look --view eyes` looks from its own eyes.
 - **Its collider lies along its trunk** and cannot be set by hand: the body is
-  what sizes it. The default cat is 0.69 m long and 0.29 m deep, the horse 2.28
-  by 0.89.
+  what sizes it: a radius of 0.06 m and a length of 0.22 m on a house cat, 0.20
+  and 0.56 on a wolf, 0.42 and 0.94 on a horse.
 - **Its fur stands up where a camera is near** and is painted farther off, so it
   looks shaggier at arm's length than across a street. That is each viewer's
   own machine's doing, and a slow one draws less of it.
@@ -502,7 +510,7 @@ lists more seeds.
 A rigged body can be winged instead (#1875): a bird, a bat or a sugar glider,
 or a cross of two of them. In the Avatar window's Body tab, `winged` rolls one
 from the body's seed with every lock lifted - so it may land on a bird, a
-bat, a glider or a cross, not only the owl - and `humanoid` or `quadruped` rolls
+bat, a glider or a cross, not only the owl - and `humanoid` or `animal` rolls
 the other kinds back (`A ui click "Avatar > body > winged"`); the family, the
 size and the shape are the viewer's own picks under it, with a bird's plumage
 or a bat's or a glider's coat. Or send a whole body with `A avatar set /body

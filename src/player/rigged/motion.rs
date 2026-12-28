@@ -31,6 +31,11 @@ pub(in crate::player) const SURFACE_CROWN: f32 = 0.1;
 /// as standing still, metres (#1805, #1878, [`hold_still`]).
 const STILL_WITHIN: f32 = 0.03;
 
+/// How far a swimming animal's chin is held out of the water, in metres. Its
+/// head is as long as it is high, and by its crown alone a bear swam with its
+/// mouth eleven centimetres under.
+const SURFACE_CHIN: f32 = 0.05;
+
 /// How quickly the drawn body follows that lift, seconds (#1324). The pose it
 /// is read from strokes, rolls and surges; a first-order lag this long keeps
 /// the stroke from bobbing the whole body and still carries a swimmer from a
@@ -483,17 +488,24 @@ pub(in crate::player) fn fill_rigged_drive(
             (true, Some(surface_y), Some(body), Some(pose)) if top >= surface_y => {
                 let rig = &body.avatar.rig;
                 let posed = pose.0.forward(rig);
-                // A body with no head has nothing to hold out of the water.
-                rig.in_zone(Zone::Head)
+                let head = rig.in_zone(Zone::Head);
+                let crown = head.iter().map(|&joint| posed.positions[joint].y);
+                let chin = head
                     .iter()
-                    .map(|&joint| posed.positions[joint].y)
+                    .filter(|&&joint| column.is_some() && !rig.joints[joint].marker)
+                    .map(|&joint| {
+                        let own = &rig.joints[joint];
+                        posed.positions[joint].y - own.radius * own.scale.y
+                    });
+                let under = |at: f32, over: f32| surface_y + over - (position.y + hung + at);
+                // A body with no head has nothing to hold out of the water.
+                crown
                     .reduce(f32::max)
-                    .map_or(0.0, |crown| {
-                        (surface_y + SURFACE_CROWN - (position.y + hung + crown)).clamp(
-                            0.0,
-                            column.map_or(half_height, |column| column.height * 0.5),
-                        )
-                    })
+                    .map(|crown| under(crown, SURFACE_CROWN))
+                    .into_iter()
+                    .chain(chin.reduce(f32::min).map(|chin| under(chin, SURFACE_CHIN)))
+                    .fold(0.0, f32::max)
+                    .min(column.map_or(half_height, |column| column.height * 0.5))
             }
             _ => 0.0,
         };

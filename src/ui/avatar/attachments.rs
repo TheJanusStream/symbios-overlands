@@ -1838,7 +1838,7 @@ mod beast_socket_tests {
     fn a_beast_is_offered_its_own_sockets_and_keeps_a_persons_prop_unworn() {
         let unworn = beast_unworn_line(symbios_avatar::Socket::LeftHand);
         let mut beast = dressed_as(crate::pds::avatar::locomotion::default_beast(
-            symbios_avatar::plan::Family::Cat,
+            crate::pds::avatar::locomotion::Beast::Cat,
         ));
         let before = beast.clone();
         let (chips, text, changed) = wearables(&mut beast);
@@ -1879,7 +1879,7 @@ mod beast_socket_tests {
     fn a_wear_is_refused_by_the_cut_as_the_dresser_refuses_it() {
         use symbios_avatar::Socket;
         let beast = dressed_as(crate::pds::avatar::locomotion::default_beast(
-            symbios_avatar::plan::Family::Horse,
+            crate::pds::avatar::locomotion::Beast::Horse,
         ));
         let person = dressed_as(crate::pds::avatar::wardrobe::engine_default_for_did(
             "did:plc:socket-test",
@@ -2030,7 +2030,7 @@ mod beast_socket_tests {
     #[test]
     fn a_beasts_row_says_why_a_person_prop_at_its_own_socket_is_off() {
         let mut beast = dressed_as(crate::pds::avatar::locomotion::default_beast(
-            symbios_avatar::plan::Family::Dog,
+            crate::pds::avatar::locomotion::Beast::Dog,
         ));
         let before = beast.clone();
         let (_, text, changed) = wearables(&mut beast);

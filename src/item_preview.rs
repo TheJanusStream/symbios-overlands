@@ -1803,7 +1803,7 @@ mod body_tests {
     use crate::pds::inventory::{AvatarItem, AvatarItemBody};
 
     const PERSON: &str = "avatar_person_young_woman";
-    const BEAST: &str = "avatar_beast_horse";
+    const BEAST: &str = "avatar_animal_horse";
     const VEHICLE: &str = "avatar_skiff_rover";
 
     /// The real spawn path's app, with transforms, the sibling crate's frame
@@ -2391,7 +2391,7 @@ mod body_tests {
     /// and beasts as they were.
     #[test]
     fn a_winged_body_is_turned_as_its_posture_goes() {
-        use symbios_avatar::{Archetype, QuadrupedParams, WingedFamily, WingedParams};
+        use symbios_avatar::{AnimalParams, Archetype, WingedFamily, WingedParams};
         let body = |archetype| EngineAvatarRecord {
             archetype,
             ..EngineAvatarRecord::default()
@@ -2404,8 +2404,8 @@ mod body_tests {
         assert!(!shows_its_flank(&body(Archetype::Humanoid(
             Default::default()
         ))));
-        assert!(shows_its_flank(&body(Archetype::Quadruped(
-            QuadrupedParams::default()
+        assert!(shows_its_flank(&body(Archetype::Animal(
+            AnimalParams::default()
         ))));
         assert!(!shows_its_flank(&winged(WingedFamily::Bird)));
         assert!(shows_its_flank(&winged(WingedFamily::Bat)));

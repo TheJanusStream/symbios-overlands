@@ -992,7 +992,8 @@ fn walked_onto_the_pad(family: Beast, onto: bool, hz: f32) -> (f32, usize, Vec<F
 /// once, the pad's ground easing in for the hill's or out (#1834) - and
 /// from a little before its chassis touches the pad or the hill to a little
 /// after the ease has run, no frame turns the trunk more than the ease does
-/// in a frame at most, and half a degree for the stride: 1.5 times a frame's
+/// in a frame at most, and 1.2 degrees for the stride, whose legs reach less
+/// far down on the level and let the trunk come up: 1.5 times a frame's
 /// share of the agreed fifth of a second, of the hill's whole 20 degrees -
 /// more than any trunk pitches with it - 2.5 degrees at 60 Hz and 1.04 at
 /// 144. Read raw, the trunk turned 4.4 to 5.4 degrees in the frame the
@@ -1016,7 +1017,7 @@ fn a_beast_walking_onto_a_pad_on_a_hill_turns_its_trunk_smoothly() {
                      left it {toggles} times"
                 );
                 assert!(
-                    worst <= ease + 0.5,
+                    worst <= ease + 1.2,
                     "{family:?} walking {way} the pad at {hz} Hz: the trunk turned {worst:.2} \
                      deg in a frame as it came {way}, against {ease:.2} for the ease"
                 );
@@ -1033,8 +1034,8 @@ fn a_beast_walking_onto_a_pad_on_a_hill_turns_its_trunk_smoothly() {
 /// the pad's, eased from one to the other - and from a little before the
 /// chassis touches what it walks onto to a little after the ease has run, no
 /// frame turns the trunk more than the ease's own most in a frame of a trunk
-/// turned 19 degrees by the hill, 2.4 degrees at 60 Hz, and a wolf's stride,
-/// 0.8 more, in proportion to the frame at the others ([`super::super::underfoot::BLEND_SECS`]). Until
+/// turned 19 degrees by the hill, 2.4 degrees at 60 Hz, and a horse's stride,
+/// 1.3 more, in proportion to the frame at the others ([`super::super::underfoot::BLEND_SECS`]). Until
 /// #1834 the patch went on the pad, the level floor in its place.
 #[test]
 fn a_beast_walking_between_a_hill_and_a_pad_keeps_a_patch() {
@@ -1043,7 +1044,7 @@ fn a_beast_walking_between_a_hill_and_a_pad_keeps_a_patch() {
             for hz in [30.0f32, 60.0, 144.0] {
                 let (worst, _, log) = walked_onto_the_pad(family, onto, hz);
                 let way = if onto { "onto" } else { "off" };
-                let most = 3.2 * 60.0 / hz;
+                let most = 3.7 * 60.0 / hz;
                 let unpatched = log.iter().filter(|frame| !frame.patched).count();
                 println!(
                     "{family:?} walking {way} the pad at {hz} Hz: {unpatched} frames unpatched, \
