@@ -469,9 +469,8 @@ impl Walls {
                 });
             }
         };
-        for n in 1..rings {
-            let (before, here) = (n - 1, n);
-            let ring = &way.rings[n];
+        for (here, ring) in way.rings.iter().enumerate().skip(1) {
+            let before = here - 1;
             for k in 0..self.across {
                 let square = [(before, k), (here, k), (here, k + 1), (before, k + 1)];
                 for [a, b, c] in [[0, 1, 2], [0, 2, 3]].map(|t| t.map(|i: usize| square[i])) {
