@@ -432,6 +432,48 @@ fn a_glide_lands_on_a_roof_top() {
     }
 }
 
+/// **A flare tips a bird's chassis up and leaves a griffin's level** (#2132):
+/// the engine rears a flier on four legs itself, about its hips. With the
+/// bird's 55 degrees about the capsule's middle on top of that, a landing
+/// dragon went into the ground behind. Every flier glides in at its own trim
+/// and ends on its feet.
+#[test]
+fn a_flare_leaves_a_flier_on_four_legs_level() {
+    use crate::pds::avatar::locomotion::worn_flier;
+    let (mut level, mut tipped) = (0, 0);
+    for (name, record) in winged_bodies() {
+        let by = worn_flier(&record).expect("it flies");
+        let (flight, wings) = params(&record);
+        let mut bench = launched(
+            &record,
+            Vec3::Y * (wings.feet + 3.0),
+            FlightMode::Glide,
+            wings.trim_pitch(flight.trim_speed.0),
+            Vec3::new(0.0, -flight.trim_sink(), -flight.trim_speed.0),
+        );
+        let (mut before, mut most, mut flares) = (0.0_f32, f32::MIN, 0);
+        fly(&mut bench, 12.0, |bench| {
+            let pitch = bench.flight().attitude().1;
+            if bench.flight().mode() == FlightMode::Flare {
+                flares += 1;
+                most = most.max(pitch - before.max(0.0));
+            } else {
+                before = pitch;
+            }
+        });
+        assert!(flares > 5, "{name}: flared {flares} steps");
+        assert_eq!(bench.flight().mode(), FlightMode::Ground, "{name}");
+        if by.is_beast() {
+            level += 1;
+            assert!(most < 1e-3, "{name}: its chassis tipped {most} rad up");
+        } else {
+            tipped += 1;
+            assert!(most > 0.35, "{name}: its flare tipped it only {most} rad");
+        }
+    }
+    assert!(level >= 5 && tipped >= 20, "{level} level, {tipped} tipped");
+}
+
 /// **The flare begins by time to contact, not by distance** (#1861): a slow
 /// glide and a steep dive onto the same ground both flare with contact about
 /// [`FLARE_TAU_S`] away - the dive from three times the height.
@@ -893,36 +935,12 @@ fn flies(record: &AvatarRecord) -> (f32, f32, f32, f32, FlightMode) {
     )
 }
 
-/// Every winged body the fit is asked of (#1877): each family's own, and
-/// each cross of two at 0.49, 0.5 and 0.51 - either side of an even blend
-/// and on it, where its second family leads - fitted as the editor fits it.
+/// Every winged body the fit is asked of (#1877): one of each species that
+/// flies, fitted as the editor fits it.
 fn winged_bodies() -> Vec<(String, AvatarRecord)> {
-    use crate::pds::avatar::locomotion::{default_winged, fitted_record};
-    use symbios_avatar::{Archetype, WingedFamily};
-    const FAMILIES: [WingedFamily; 3] =
-        [WingedFamily::Bird, WingedFamily::Bat, WingedFamily::Glider];
-    let mut bodies: Vec<(String, AvatarRecord)> = FAMILIES
-        .iter()
-        .map(|family| {
-            (
-                format!("{family:?}"),
-                fitted_record(default_winged(*family)),
-            )
-        })
-        .collect();
-    for family in FAMILIES {
-        for other in FAMILIES.into_iter().filter(|other| *other != family) {
-            for blend in [0.49, 0.5, 0.51] {
-                let mut body = default_winged(family);
-                if let Archetype::Winged(params) = &mut body.archetype {
-                    params.set_kind(family, Some(other), blend);
-                    params.blend = blend;
-                }
-                bodies.push((format!("{family:?}x{other:?}@{blend}"), fitted_record(body)));
-            }
-        }
-    }
-    bodies
+    use crate::pds::avatar::locomotion::{every_flier, fitted_record};
+    let fitted = |(name, body): (&str, _)| (name.to_string(), fitted_record(body));
+    every_flier().into_iter().map(fitted).collect()
 }
 
 /// `record` set down on the bench floor and taken off with one press of its
@@ -980,23 +998,18 @@ fn a_body_that_cannot_flap_leaps_strongly_into_a_glide() {
             "{name}: leapt {apex:.2} m and came down {went:.2} m off, gliding {glided}"
         );
     }
-    assert!(
-        gliders >= 7,
-        "the premise: {gliders} bodies that cannot flap"
-    );
+    assert!(gliders > 0, "the premise: a body that cannot flap");
 }
 
 /// **Every winged body that may flap clears its stall and climbs** (#1877):
-/// each family and every cross that flaps at all - at or over
-/// [`FlightParams::MIN_FLAP_POWER`] - climbs at least 0.3 m/s over three
+/// one of each species that flaps at all - at or over
+/// [`FlightParams::MIN_FLAP_POWER`] - climbs at least 0.8 m/s over three
 /// seconds of its key from a take-off on level ground, flying faster than its
 /// stall. A weak flapper's beat pushes as hard as a bat's power does and
-/// tires it sooner. Pushed only by its own power, a cross a glider shares
-/// half of flapped along at its stall: a bird-led one climbing -0.02 m/s at
-/// 1.3 against a 3.2 stall, a bat-led one 0.2 at 1.8 against 2.0.
+/// tires it sooner.
 #[test]
 fn every_winged_body_that_flaps_clears_its_stall_and_climbs() {
-    let mut flappers = 0;
+    let (mut flappers, mut wrong) = (0, Vec::new());
     for (name, record) in winged_bodies() {
         let (flight, _) = params(&record);
         if !flight.can_flap() {
@@ -1004,18 +1017,21 @@ fn every_winged_body_that_flaps_clears_its_stall_and_climbs() {
         }
         flappers += 1;
         let (climb, speed, ..) = flies(&record);
-        assert!(
-            climb >= 0.3 && speed > flight.stall_speed.0,
+        let says = format!(
             "{name} (power {:.2}): climbed {climb:.2} m/s at {speed:.2} m/s against a {:.2} stall",
-            flight.flight_power.0,
-            flight.stall_speed.0
+            flight.flight_power.0, flight.stall_speed.0
         );
+        println!("{says}");
+        if climb < 0.8 || speed <= flight.stall_speed.0 {
+            wrong.push(says);
+        }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert!(flappers >= 12, "the premise: {flappers} bodies that flap");
 }
 
-/// **Probe, not a gate** (#1877): how every winged body flies - each family
-/// and each cross at 0.49, 0.5 and 0.51 - as its fit sizes it: its flight
+/// **Probe, not a gate** (#1877): how every winged body flies, one of each
+/// species, as its fit sizes it: its flight
 /// section, its climb and speed over three seconds of the flap key, its
 /// glide hands off, and the leap of a take-off with nothing held. Prints a
 /// table.
@@ -1044,48 +1060,22 @@ fn probe_how_the_winged_fits_fly() {
     }
 }
 
-/// The flappers the game seeds (#1888): the default owl, a bat, a bird and a
-/// bat crossed evenly, and the owl and the bat at the record's size floor
-/// and at its largest - fitted as the editor fits them.
+/// The flappers the game seeds (#1888): the default owl and bat, the smallest
+/// bird and the largest, each as small, as usual and as large as they come,
+/// fitted as the editor fits them.
 fn seeded_flappers() -> Vec<(String, AvatarRecord)> {
-    use crate::pds::avatar::locomotion::{default_winged, fitted_record};
-    use symbios_avatar::{Archetype, WingedFamily, WingedParams};
-    let (floor, largest) = WingedParams::size_envelope();
-    let body = |family: WingedFamily, other: Option<WingedFamily>, size: Option<f32>| {
-        let mut body = default_winged(family);
-        if let Archetype::Winged(params) = &mut body.archetype {
-            if let Some(other) = other {
-                params.set_kind(family, Some(other), 0.5);
-                params.blend = 0.5;
-            }
-            if let Some(size) = size {
-                params.size = size;
-            }
-        }
-        fitted_record(body)
-    };
-    use WingedFamily::{Bat, Bird};
-    vec![
-        ("owl".into(), body(Bird, None, None)),
-        ("bat".into(), body(Bat, None, None)),
-        ("bird x bat at 0.5".into(), body(Bird, Some(Bat), None)),
-        (
-            format!("owl at the floor ({floor:.3})"),
-            body(Bird, None, Some(floor)),
-        ),
-        (
-            format!("bat at the floor ({floor:.3})"),
-            body(Bat, None, Some(floor)),
-        ),
-        (
-            format!("owl at its largest ({largest:.3})"),
-            body(Bird, None, Some(largest)),
-        ),
-        (
-            format!("bat at its largest ({largest:.3})"),
-            body(Bat, None, Some(largest)),
-        ),
-    ]
+    use crate::pds::avatar::locomotion::{at_size, every_flier, fitted_record};
+    let flappers = every_flier().into_iter();
+    let of_all = ["eagle owl", "fruit bat", "songbird", "swan", "griffin"];
+    let these = flappers.filter(|(name, _)| of_all.contains(name));
+    these
+        .flat_map(|(name, body)| {
+            [("a small", -1.0), ("a", 0.0), ("a large", 1.0)].map(|(which, size)| {
+                let body = at_size(body.clone(), size);
+                (format!("{which} {name}"), fitted_record(body))
+            })
+        })
+        .collect()
 }
 
 /// `wings` beating with the flap key held, high over nothing at its trim
@@ -1200,9 +1190,8 @@ fn with_stamina(record: &AvatarRecord, beats: f32) -> AvatarRecord {
     record
 }
 
-/// **A held key beats at its record's rate** (#1888): the default owl and
-/// bat at the record's size floor, half again and twice over it, their own
-/// size and their largest, a bird and a bat crossed, and the stand-in bird at
+/// **A held key beats at its record's rate** (#1888): birds and bats of
+/// several sizes, small, their own and large, and the stand-in bird at
 /// 12 and at the fastest a record may beat ([`FlightParams::FASTEST_WINGBEAT`]),
 /// each given a stamina it does not spend in eight seconds, beat within 1 %
 /// of their record's wingbeat over those eight seconds. Beating at most once
@@ -1212,30 +1201,7 @@ fn with_stamina(record: &AvatarRecord, beats: f32) -> AvatarRecord {
 /// 12 beat 10.67.
 #[test]
 fn a_held_key_beats_at_the_records_rate() {
-    use crate::pds::avatar::locomotion::{default_winged, fitted_record};
-    use symbios_avatar::{Archetype, WingedFamily, WingedParams};
-    let (floor, largest) = WingedParams::size_envelope();
-    let mut bodies: Vec<(String, AvatarRecord)> = Vec::new();
-    for family in [WingedFamily::Bird, WingedFamily::Bat] {
-        for size in [
-            Some(floor),
-            Some(1.5 * floor),
-            Some(2.0 * floor),
-            None,
-            Some(largest),
-        ] {
-            let mut body = default_winged(family);
-            if let (Archetype::Winged(params), Some(size)) = (&mut body.archetype, size) {
-                params.size = size;
-            }
-            bodies.push((format!("{family:?} at size {size:?}"), fitted_record(body)));
-        }
-    }
-    bodies.extend(
-        seeded_flappers()
-            .into_iter()
-            .filter(|(name, _)| name.contains(" x ")),
-    );
+    let mut bodies = seeded_flappers();
     for rate in [12.0, FlightParams::FASTEST_WINGBEAT] {
         bodies.push((
             format!("the stand-in bird at {rate}"),
@@ -1256,10 +1222,7 @@ fn a_held_key_beats_at_the_records_rate() {
             "{name}: beat {got:.3} a second, its record {rate:.3}"
         );
     }
-    assert!(
-        fast >= 2,
-        "the premise: {fast} bodies beating over 21.4 a second"
-    );
+    assert!(fast >= 1, "the premise: a body beating over 21.4 a second");
 }
 
 /// **A full stamina holds its record's beats, at full power** (#1888): a
@@ -1299,6 +1262,190 @@ fn a_full_stamina_holds_its_records_beats() {
             (periods..=periods + 2.0 / BENCH_HZ as f32).contains(&spent),
             "{name}: spent in {spent:.3} s, {held} beats at {:.2} a second {periods:.3} s",
             flight.wingbeat_rate.0
+        );
+    }
+}
+
+/// One approach to a slope's foot, rolled: how the ground lies, where the
+/// flier is aimed, how it comes in, and what its keeper holds, then and once
+/// it is down.
+#[derive(Clone, Debug)]
+struct Approaching {
+    steep: f32,
+    rough: f32,
+    aim: f32,
+    heading: f32,
+    pitch: f32,
+    speed: f32,
+    mode: FlightMode,
+    keys: [&'static [KeyCode]; 3],
+    held: [f32; 2],
+}
+
+/// A number in the unit interval out of `n`, well mixed.
+fn unit(n: u32) -> f32 {
+    let n = (n ^ (n >> 16)).wrapping_mul(0x85eb_ca6b);
+    let n = (n ^ (n >> 13)).wrapping_mul(0xc2b2_ae35);
+    ((n ^ (n >> 16)) >> 8) as f32 / (1u32 << 24) as f32
+}
+
+impl Approaching {
+    fn rolled(n: u32) -> Self {
+        const HELD: [&[KeyCode]; 8] = [
+            &[],
+            &[KeyCode::ShiftLeft],
+            &[KeyCode::KeyW],
+            &[KeyCode::ShiftLeft, KeyCode::KeyW],
+            &[KeyCode::ShiftLeft, KeyCode::KeyW],
+            &[KeyCode::KeyS],
+            &[KeyCode::Space],
+            &[KeyCode::ShiftLeft, KeyCode::KeyA],
+        ];
+        let at = |axis: u32| unit(n.wrapping_mul(0x9e37_79b9) ^ axis.wrapping_mul(0x85eb_ca6b));
+        let held = |axis| HELD[(at(axis) * HELD.len() as f32) as usize];
+        let dive = at(5) < 0.5;
+        Self {
+            steep: 25.0 + 63.0 * at(0),
+            rough: (at(10) - 0.4).max(0.0) * 1.5,
+            aim: -8.0 - 6.0 * at(1),
+            heading: (at(2) - 0.5) * std::f32::consts::TAU * at(11),
+            pitch: if dive { DIVE_PITCH } else { -0.6 * at(3) },
+            speed: 6.0 + 12.0 * at(4),
+            mode: if dive {
+                FlightMode::Dive
+            } else {
+                FlightMode::Glide
+            },
+            keys: [held(6), held(7), held(8)],
+            held: [0.3 + 1.7 * at(9), 0.3 + 1.7 * at(12)],
+        }
+    }
+
+    /// The ground: flat, then a wall up to a table, rough all over, read as its
+    /// cells lie, a metre across.
+    fn height(&self) -> impl Fn(Vec2) -> f32 + Copy + use<> {
+        let rise = self.steep.to_radians().tan();
+        let rough = self.rough;
+        let sample = move |x: f32, z: f32| {
+            let cell = (x as i32 as u32).wrapping_mul(0x9e37_79b9)
+                ^ (z as i32 as u32).wrapping_mul(0xc2b2_ae35);
+            (rise * (-10.0 - z)).clamp(0.0, 40.0) + rough * unit(cell)
+        };
+        move |at: Vec2| {
+            let (near, over) = (at.floor(), at - at.floor());
+            let along = |z: f32| sample(near.x, z).lerp(sample(near.x + 1.0, z), over.x);
+            along(near.y).lerp(along(near.y + 1.0), over.y)
+        }
+    }
+
+    /// Flown for five seconds by `record`: how far its capsule's core went under
+    /// the ground (m), nothing where it never did.
+    fn sank(&self, record: &AvatarRecord) -> f32 {
+        let LocomotionConfig::Humanoid(p) = &record.locomotion else {
+            panic!("a flier walks on foot");
+        };
+        let axis = if p.is_lying() { Vec3::Z } else { Vec3::Y };
+        let half = p.capsule_length.0 * 0.5;
+        let height = self.height();
+        let flight = Flight {
+            mode: self.mode,
+            pitch: self.pitch,
+            heading: self.heading,
+            ..Flight::default()
+        };
+        let ahead = flight.nose();
+        let foot = Vec3::new(0.0, height(Vec2::new(0.0, self.aim)), self.aim);
+        // Far enough over it to be clear of the hill it may come over.
+        let mut start = foot - ahead * 9.0;
+        for beside in [-2.0, -1.0, 0.0, 1.0, 2.0] {
+            start.y = start
+                .y
+                .max(height(Vec2::new(start.x, start.z + beside)) + 3.0);
+        }
+        let mut bench = FlightBench::new(record, start);
+        bench.set_flight(flight);
+        bench.set_rotation(flight.rotation());
+        bench.set_velocity(ahead * self.speed);
+        bench.terrain(height);
+        let mut under = 0.0_f32;
+        let left = 5.0 - self.held[0] - self.held[1];
+        for (keys, seconds) in self.keys.iter().zip([self.held[0], self.held[1], left]) {
+            bench.hold(keys);
+            fly(&mut bench, seconds, |bench| {
+                let along = bench.rotation() * axis * half;
+                for share in [-1.0, -0.5, 0.0, 0.5, 1.0] {
+                    let at = bench.position() + along * share;
+                    under = under.max(height(Vec2::new(at.x, at.z)) - at.y);
+                }
+            });
+        }
+        under
+    }
+}
+
+/// How far a core may read as under rough ground (m): its cells are two flat
+/// triangles to the physics and one bent sheet to [`Approaching::height`].
+const READ_UNDER: f32 = 0.15;
+
+/// **A body turned beside a hill stays out of it** (#2132): sent at the foot of a
+/// wall, diving or gliding, its keys pressed as they come, no flier's capsule gets
+/// its core under the ground. Turned about their middles the long birds did, a
+/// flamingo in one of a hundred such landings and a crane in more, and one in two
+/// hundred fell out of the world. The rolls are those that found it.
+#[test]
+fn a_body_turned_beside_a_hill_stays_out_of_it() {
+    let bodies = winged_bodies();
+    let mut flown = 0;
+    for name in ["flamingo", "heron", "crane", "dragon"] {
+        let (_, record) = bodies.iter().find(|(of, _)| of == name).expect(name);
+        for n in [116, 130, 327, 543] {
+            let sank = Approaching::rolled(n).sank(record);
+            assert!(
+                sank < READ_UNDER,
+                "{name} on roll {n}: its core went {sank:.2} m under the ground"
+            );
+            flown += 1;
+        }
+    }
+    assert_eq!(flown, 16);
+}
+
+/// Every flier on many more approaches; `WHO` names some, `N` how many each.
+#[test]
+#[ignore = "a probe, not a claim"]
+fn probe_approaches_to_a_hill() {
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    let who = std::env::var("WHO").unwrap_or_default();
+    let most: u32 = std::env::var("N").map_or(400, |n| n.parse().expect("a number"));
+    let bodies: Vec<_> = winged_bodies()
+        .into_iter()
+        .filter(|(name, _)| who.is_empty() || who.split(',').any(|who| who == name))
+        .collect();
+    let next = AtomicUsize::new(0);
+    let sank = std::sync::Mutex::new(vec![vec![]; bodies.len()]);
+    std::thread::scope(|scope| {
+        for _ in 0..std::thread::available_parallelism().map_or(8, |n| n.get()) {
+            scope.spawn(|| {
+                loop {
+                    let job = next.fetch_add(1, Relaxed);
+                    let (body, n) = (job / most as usize, (job % most as usize) as u32);
+                    let Some((_, record)) = bodies.get(body) else {
+                        break;
+                    };
+                    let deep = Approaching::rolled(n).sank(record);
+                    if deep >= READ_UNDER {
+                        sank.lock().expect("no poison")[body].push((deep, n));
+                    }
+                }
+            });
+        }
+    });
+    for ((name, _), mut sank) in bodies.iter().zip(sank.into_inner().expect("no poison")) {
+        sank.sort_by(|a, b| b.0.total_cmp(&a.0));
+        println!(
+            "{name:18} {:3} of {most} under: {:.2?}",
+            sank.len(),
+            &sank[..sank.len().min(4)]
         );
     }
 }

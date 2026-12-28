@@ -8,7 +8,7 @@ use super::wear::Mine;
 use super::{Candidate, NewAvatar};
 use crate::pds::AvatarRecord;
 use crate::pds::avatar::words::AvatarWords;
-use crate::seeded::{AvatarLine, AvatarRecipe, ChassisFamily};
+use crate::seeded::{AvatarKind, AvatarLine, AvatarRecipe};
 use crate::ui::rolling::Dice;
 use crate::ui::rolling::lines::Lock;
 
@@ -25,20 +25,20 @@ const WORDS: [(&str, AvatarLine); 7] = [
 ];
 
 /// The word of a line of the window: `kind`, `hair`, `fur`.
-fn word(line: AvatarLine, chassis: ChassisFamily) -> String {
+fn word(line: AvatarLine, kind: AvatarKind) -> String {
     let own = WORDS.iter().find(|(_, of)| *of == line);
     own.map_or_else(
-        || picks::name(line, chassis).to_lowercase(),
+        || picks::name(line, kind).to_lowercase(),
         |(word, _)| (*word).to_owned(),
     )
 }
 
-/// What a roll from `chassis` can keep.
-fn words(chassis: ChassisFamily) -> Vec<(String, AvatarLine, Lock)> {
-    let lines = picks::lines(chassis).into_iter();
-    let lines = lines.chain(picks::sliders(chassis));
+/// What a roll from a `kind` can keep.
+fn words(kind: AvatarKind) -> Vec<(String, AvatarLine, Lock)> {
+    let lines = picks::lines(kind).into_iter();
+    let lines = lines.chain(picks::sliders(kind));
     let mut words: Vec<_> = lines
-        .map(|line| (word(line, chassis), line, Lock::Exact))
+        .map(|line| (word(line, kind), line, Lock::Exact))
         .collect();
     words.insert(1, ("family".to_owned(), AvatarLine::Kind, Lock::Kind));
     words
@@ -63,7 +63,7 @@ impl NewAvatar {
             self.worn.candidate.as_ref()?.recipe().copied()
         });
         let from = from.unwrap_or_else(|| AvatarRecipe::for_seed(salt));
-        let can = words(from.kind.chassis());
+        let can = words(from.kind);
         let mut picks = Picks::default();
         for asked in keep {
             let asked = asked.trim().to_lowercase();

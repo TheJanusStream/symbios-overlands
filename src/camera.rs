@@ -3183,26 +3183,9 @@ mod tests {
         crate::pds::avatar::locomotion::fitted_record(body)
     }
 
-    /// `family`'s default winged body, its size set that share of the way
-    /// along the envelope when `size` gives one.
-    fn winged_body(
-        family: symbios_avatar::WingedFamily,
-        size: Option<f32>,
-    ) -> crate::pds::avatar::EngineAvatarRecord {
-        let mut body = crate::pds::avatar::locomotion::default_winged(family);
-        if let (Some(share), symbios_avatar::Archetype::Winged(params)) =
-            (size, &mut body.archetype)
-        {
-            let (low, high) = symbios_avatar::WingedParams::size_envelope();
-            params.size = low + (high - low) * share;
-        }
-        body.sanitize();
-        body
-    }
-
     /// **A winged body's orbit stands at its eyes, its radius following its
     /// height** (#1880, as #1804 framed a beast): on the owl, the bat and the
-    /// glider, and the smallest, a middling and the largest owl, a landing cuts the focus to
+    /// glider, and the smallest and the largest owl, a landing cuts the focus to
     /// the eyes' height over the chassis - its seated eyes, ahead of the
     /// engine's landmark - and the radius to the person's 12 m in proportion
     /// to how tall it stands, from 5 m to 12 m; the follow keeps the
@@ -3212,19 +3195,16 @@ mod tests {
     /// owl of 0.67 m.
     #[test]
     fn a_winged_bodys_orbit_stands_at_its_eyes_and_follows_its_height() {
+        use crate::pds::avatar::locomotion::{at_size, default_winged};
         use symbios_avatar::WingedFamily;
         let mut bodies = Vec::new();
         for family in [WingedFamily::Bird, WingedFamily::Bat, WingedFamily::Glider] {
-            bodies.push((format!("{family:?}"), winged_body(family, None)));
+            bodies.push((format!("{family:?}"), default_winged(family)));
         }
-        for (name, share) in [
-            ("small owl", 0.0),
-            ("middling owl", 0.5),
-            ("large owl", 1.0),
-        ] {
+        for (name, size) in [("small owl", -1.0), ("large owl", 1.0)] {
             bodies.push((
                 String::from(name),
-                winged_body(WingedFamily::Bird, Some(share)),
+                at_size(default_winged(WingedFamily::Bird), size),
             ));
         }
         let mut radii = Vec::new();
@@ -3303,13 +3283,10 @@ mod tests {
         }
         let radius = |name: &str| radii.iter().find(|(n, _)| n == name).expect("framed").1;
         assert!(
-            radius("large owl") > radius("middling owl")
-                && radius("middling owl") > radius("Bird")
-                && radius("Bird") >= radius("small owl"),
+            radius("large owl") > radius("Bird") && radius("Bird") >= radius("small owl"),
             "a larger bird stands the camera farther off: {radii:?}"
         );
-        // The largest owl the record allows stands 2.7 m, and is framed at the
-        // 12 m ceiling; the three defaults, cat to dog sized, at the 5 m floor.
+        // The three defaults, cat to dog sized, are framed at the 5 m floor.
         for name in ["Bird", "Bat", "Glider"] {
             assert_eq!(
                 radius(name),
@@ -3326,7 +3303,9 @@ mod tests {
     /// the height the record knows, as a beast's does before its body lands.
     #[test]
     fn a_winged_body_drawn_as_a_person_is_framed_at_its_back() {
-        let record = winged_wearing(winged_body(symbios_avatar::WingedFamily::Bat, None));
+        let record = winged_wearing(crate::pds::avatar::locomotion::default_winged(
+            symbios_avatar::WingedFamily::Bat,
+        ));
         let p = on_foot(&record).clone();
         let back = p.stand_height() - p.total_height() / 2.0;
         let mut app = follow_app();

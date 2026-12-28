@@ -17,9 +17,11 @@ use crate::{CatalogueEntry, Footprint, StructureRole};
 
 use super::brass;
 
-/// The band's authored bore, in worn metres - the declared measure, an
-/// owl's feathered tarsus.
-const BORE: f32 = 0.035;
+/// The band's authored bore, in worn metres - the declared measure, a large
+/// bird's bare leg. No narrower: a cut under 50 mm was read back from a saved
+/// record as one of 50, and the band drawn that much too small sank into the leg
+/// for everybody but the one who had just put it on (#2131).
+const BORE: f32 = 0.05;
 
 /// The size the band is drawn at, relative to the size it is worn at.
 const DRAFT: f32 = 10.0;
@@ -78,8 +80,8 @@ impl CatalogueEntry for LegBand {
 fn build_tree() -> Generator {
     let scale = 1.0 / DRAFT;
     let bore = BORE * DRAFT / 2.0;
-    let wall = 0.03;
-    let height = 0.12;
+    let wall = 0.043;
+    let height = 0.17;
     let outer = bore + wall;
     let band = prim_scaled(
         solid(tube(outer, bore, height, 28, uv_for_scale(enamel(), scale))),
@@ -91,14 +93,14 @@ fn build_tree() -> Generator {
     let mut parts = Vec::new();
     for edge in [-1.0f32, 1.0] {
         parts.push(prim(
-            solid(torus(0.022, bore + wall * 0.5, metal())),
+            solid(torus(0.031, bore + wall * 0.5, metal())),
             [0.0, edge * height * 0.46, 0.0],
             id_quat(),
         ));
     }
     parts.push(prim(
-        solid(cuboid_tapered([0.09, 0.06, 0.03], 0.0, metal())),
-        [0.0, 0.0, outer + 0.005],
+        solid(cuboid_tapered([0.13, 0.086, 0.043], 0.0, metal())),
+        [0.0, 0.0, outer + 0.007],
         id_quat(),
     ));
     nest(band, parts)
@@ -124,7 +126,7 @@ mod tests {
             Some(symbios_avatar::Socket::LeftFoot)
         );
         let fit = LegBand.wear_fit().expect("an animal's cut");
-        assert_eq!(fit.beast_mm(), 35, "whole millimetres on the wire");
+        assert_eq!(fit.beast_mm(), 50, "whole millimetres on the wire");
         assert_eq!(fit.band_mm(), 0, "no head band for a person's dresser");
     }
 }

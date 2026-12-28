@@ -235,6 +235,23 @@ impl FlightBench {
         self.app.world_mut().insert_resource(heightmap(height));
     }
 
+    /// Lay the ground at `height`, as the game's terrain lies: its heightmap,
+    /// as [`Self::ground`] has it, and the physics floor cut to the same
+    /// heights by the builder the game's terrain uses. A body can stand on it,
+    /// run into it - and, as in the game, get under it.
+    #[cfg(any(test, feature = "test-kit"))]
+    pub fn terrain(&mut self, height: impl Fn(Vec2) -> f32) {
+        let heights = heightmap(height);
+        let cut = bevy_symbios_ground::build_heightfield_collider(&heights.0);
+        let world = self.app.world_mut();
+        for mut collider in world.query::<&mut Collider>().iter_mut(world) {
+            if collider.shape().as_heightfield().is_some() {
+                *collider = cut.clone();
+            }
+        }
+        world.insert_resource(heights);
+    }
+
     /// A fixed block, `half` its half-extents, placed by `at`: a wall, a
     /// roof over the body, or - turned - a slope.
     pub fn block(&mut self, at: Transform, half: Vec3) {

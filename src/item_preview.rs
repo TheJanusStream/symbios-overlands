@@ -2391,15 +2391,11 @@ mod body_tests {
     /// and beasts as they were.
     #[test]
     fn a_winged_body_is_turned_as_its_posture_goes() {
-        use symbios_avatar::{AnimalParams, Archetype, WingedFamily, WingedParams};
+        use crate::pds::avatar::locomotion::default_winged;
+        use symbios_avatar::{AnimalParams, Archetype, WingedFamily};
         let body = |archetype| EngineAvatarRecord {
             archetype,
             ..EngineAvatarRecord::default()
-        };
-        let winged = |family| {
-            let mut params = WingedParams::default();
-            params.set_kind(family, None, 0.0);
-            body(Archetype::Winged(params))
         };
         assert!(!shows_its_flank(&body(Archetype::Humanoid(
             Default::default()
@@ -2407,9 +2403,9 @@ mod body_tests {
         assert!(shows_its_flank(&body(Archetype::Animal(
             AnimalParams::default()
         ))));
-        assert!(!shows_its_flank(&winged(WingedFamily::Bird)));
-        assert!(shows_its_flank(&winged(WingedFamily::Bat)));
-        assert!(shows_its_flank(&winged(WingedFamily::Glider)));
+        assert!(!shows_its_flank(&default_winged(WingedFamily::Bird)));
+        assert!(shows_its_flank(&default_winged(WingedFamily::Bat)));
+        assert!(shows_its_flank(&default_winged(WingedFamily::Glider)));
     }
 
     /// A person is turned to show the face in three quarters and a beast

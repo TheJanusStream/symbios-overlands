@@ -17,21 +17,20 @@
 //! (`ground_contacts().len() == 4`) reads a bat or a glider as a beast and a
 //! bird as a person.
 
-use symbios_avatar::{Archetype, Kinship, Rig, WingedFamily};
+use symbios_avatar::{Archetype, Rig, WingedFamily};
 
 use super::EngineAvatarRecord;
 
-/// The kind of body a rigged avatar is (#1875). A winged body carries the
-/// family that leads it, which decides its posture: a bird stands on two
-/// legs, a bat and a glider go on four (the owner's decision on #1859, a
-/// cross's posture is its leading family's).
+/// The kind of body a rigged avatar is (#1875). A winged body carries the sort
+/// of wings it is born with, which decides its posture: a bird stands on two
+/// legs, a bat and a glider go on four (the owner's decision on #1859).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RiggedKind {
     /// A person: the humanoid plan, a person's trunk.
     Person,
-    /// A four-legged beast: an animal of a species, or the quadruped plan.
+    /// A four-legged beast.
     Beast,
-    /// A winged body (bird, bat, glider or a cross), led by this family.
+    /// A winged body: a bird, a bat or a glider.
     Winged(WingedFamily),
     /// A body plan this build cannot read. Only a record says so: whatever
     /// draws one draws the canon person, which its rig reads as.
@@ -39,15 +38,16 @@ pub enum RiggedKind {
 }
 
 impl RiggedKind {
-    /// What `body` is stored as: its archetype, and a winged body's leading
-    /// family as the engine reads it off the record ([`Kinship::of`]), a
-    /// cross at an even blend led by its second family.
+    /// What `body` is stored as: its archetype, and of an animal whether its
+    /// family is one that flies.
     pub fn of_record(body: &EngineAvatarRecord) -> Self {
         match &body.archetype {
             Archetype::Humanoid(_) => Self::Person,
-            Archetype::Animal(_) | Archetype::Quadruped(_) => Self::Beast,
-            Archetype::Winged(params) => Self::Winged(Kinship::of(params).leading),
-            Archetype::Unknown { .. } => Self::Unknown,
+            Archetype::Animal(params) => match params.kind().family.wings() {
+                Some(wings) => Self::Winged(wings),
+                None => Self::Beast,
+            },
+            _ => Self::Unknown,
         }
     }
 
@@ -88,16 +88,16 @@ impl RiggedKind {
     }
 }
 
-/// A rolled body of each plan: `seeds` rolls of each, as the engine's own
-/// re-roll draws them (a winged roll may land on any family or a cross),
-/// and a winged roll made each family, which so few rolls may not reach.
+/// A rolled body of each kind: `seeds` rolls of each, as the engine's own
+/// re-roll draws them (what flies may be a bird, a bat or a glider), and one of
+/// each sort that flies, which so few rolls may not reach.
 #[cfg(any(test, feature = "test-kit"))]
 pub fn rolled_bodies(seeds: std::ops::Range<i64>) -> Vec<EngineAvatarRecord> {
-    use symbios_avatar::WingedParams;
+    let sorts = [WingedFamily::Bird, WingedFamily::Bat, WingedFamily::Glider];
     let plans = [
         Archetype::Humanoid(Default::default()),
         Archetype::Animal(Default::default()),
-        Archetype::Winged(WingedParams::default()),
+        super::locomotion::default_winged(WingedFamily::Bird).archetype,
     ];
     let mut bodies = Vec::new();
     for plan in plans {
@@ -107,29 +107,18 @@ pub fn rolled_bodies(seeds: std::ops::Range<i64>) -> Vec<EngineAvatarRecord> {
             bodies.push(body);
         }
     }
-    for family in [WingedFamily::Bird, WingedFamily::Bat, WingedFamily::Glider] {
-        let mut body =
-            EngineAvatarRecord::rolled("Kind", Archetype::Winged(WingedParams::default()), 40);
-        if let Archetype::Winged(params) = &mut body.archetype {
-            params.set_kind(family, None, 0.0);
-        }
-        body.sanitize();
-        bodies.push(body);
-    }
+    bodies.extend(sorts.map(super::locomotion::default_winged));
     bodies
 }
 
 #[cfg(test)]
 mod tests {
-    use symbios_avatar::WingedParams;
-
     use super::*;
 
-    /// **Persons and beasts read as they always did** (#1875): what a beast
-    /// was asked by its leg count and a person by their trunk, each still
-    /// answers, and only a winged body moved.
+    /// **What a record says is what its skeleton shows** (#1875): a beast goes on
+    /// four legs and a person has a person's trunk, and so it is with what flies.
     #[test]
-    fn a_person_and_a_beast_read_as_before() {
+    fn a_person_and_a_beast_are_told_by_their_rigs() {
         for body in rolled_bodies(0..4) {
             let rig = Rig::from_skeleton(&body.skeleton()).expect("rigs");
             match &body.archetype {
@@ -138,8 +127,11 @@ mod tests {
                     assert_ne!(rig.ground_contacts().len(), 4);
                 }
                 Archetype::Animal(_) => {
-                    assert_eq!(RiggedKind::of_rig(&rig), RiggedKind::Beast);
-                    assert_eq!(rig.ground_contacts().len(), 4);
+                    let kind = RiggedKind::of_record(&body);
+                    assert_eq!(rig.ground_contacts().len() == 4, kind.on_four());
+                    if !kind.is_winged() {
+                        assert_eq!(RiggedKind::of_rig(&rig), kind);
+                    }
                 }
                 _ => {}
             }
@@ -154,27 +146,19 @@ mod tests {
         assert_eq!(RiggedKind::of_record(&unknown), RiggedKind::Unknown);
     }
 
-    /// **The leading family decides the posture, a cross at an even blend
-    /// its second family's** (#1875): a bird stands on two legs and a bat or
-    /// a glider goes on four, as the engine draws them; and one kind is the
-    /// same body as another only within its own plan.
+    /// **What flies goes on the legs of its sort** (#1875): a bird stands on two
+    /// and a bat or a glider goes on four, a griffin with its wings is a beast;
+    /// and one kind is the same body as another only within its own plan.
     #[test]
-    fn a_winged_body_goes_on_its_leading_familys_legs() {
-        let cross = |family, other, blend| {
-            let mut params = WingedParams::default();
-            params.set_kind(family, Some(other), blend);
-            params.blend = blend;
-            RiggedKind::of_record(&EngineAvatarRecord {
-                archetype: Archetype::Winged(params),
-                ..EngineAvatarRecord::default()
-            })
-        };
+    fn what_flies_goes_on_the_legs_of_its_sort() {
         use WingedFamily::{Bat, Bird, Glider};
-        assert_eq!(cross(Bird, Bat, 0.49), RiggedKind::Winged(Bird));
-        assert_eq!(cross(Bird, Bat, 0.5), RiggedKind::Winged(Bat));
-        assert_eq!(cross(Bird, Bat, 0.51), RiggedKind::Winged(Bat));
-        assert_eq!(cross(Bat, Bird, 0.51), RiggedKind::Winged(Bird));
-        assert_eq!(cross(Bird, Glider, 0.5), RiggedKind::Winged(Glider));
+        for sort in [Bird, Bat, Glider] {
+            let body = crate::pds::avatar::locomotion::default_winged(sort);
+            assert_eq!(RiggedKind::of_record(&body), RiggedKind::Winged(sort));
+        }
+        let griffin = crate::pds::avatar::locomotion::Beast::Griffin;
+        let griffin = crate::pds::avatar::locomotion::default_beast(griffin);
+        assert_eq!(RiggedKind::of_record(&griffin), RiggedKind::Beast);
         assert!(!RiggedKind::Winged(Bird).on_four());
         assert!(RiggedKind::Winged(Bat).on_four() && RiggedKind::Winged(Glider).on_four());
         assert!(RiggedKind::Beast.on_four() && !RiggedKind::Person.on_four());

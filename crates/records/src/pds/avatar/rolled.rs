@@ -14,17 +14,17 @@
 
 use symbios_avatar::dress::{NONE, OutfitParams};
 use symbios_avatar::extras::Slider;
-use symbios_avatar::plan::{Blended, Category, CompositePriors, Kin, Lineage, Rolls};
-use symbios_avatar::{Archetype, Composites, Extra, LockSet, WingedParams};
+use symbios_avatar::plan::{Category, CompositePriors, Rolls};
+use symbios_avatar::{Archetype, Composites, Extra, LockSet};
 
-use super::wardrobe::{EngineAvatarRecord, engine_default_for_seed, engine_winged_for_seed};
+use super::wardrobe::{EngineAvatarRecord, engine_default_for_seed};
 use crate::seeded::ThemeArchetype;
 use crate::seeded::avatar::breed::Breed;
 use crate::seeded::avatar::recipe::{AvatarKind, AvatarLine, AvatarPart, AvatarRecipe, PLAIN};
 
 /// The engine body `recipe` says, `None` for a craft.
 pub fn body(recipe: &AvatarRecipe) -> Option<EngineAvatarRecord> {
-    let roots = AvatarPart::of(recipe.kind.chassis()).iter();
+    let roots = AvatarPart::of(recipe.kind).iter();
     let own = roots.clone().all(|&part| {
         part == AvatarPart::Walk || recipe.root(part) == recipe.root(AvatarPart::Build)
     });
@@ -34,7 +34,7 @@ pub fn body(recipe: &AvatarRecipe) -> Option<EngineAvatarRecord> {
         put_together(recipe)?
     };
     let (strange, cartoon) = (above(recipe.strange), above(recipe.cartoon));
-    if strange > 0.0 && AvatarLine::Strange.shows_on(recipe.kind.chassis()) {
+    if strange > 0.0 && AvatarLine::Strange.shows_on(recipe.kind) {
         make_strange(&mut body, recipe.root(AvatarPart::Extras), strange);
     }
     if cartoon > 0.0 {
@@ -57,17 +57,6 @@ pub(super) fn donor(kind: AvatarKind, root: u64) -> Option<EngineAvatarRecord> {
     match kind {
         AvatarKind::Person => Some(engine_default_for_seed(root)),
         AvatarKind::Animal(breed) => Some(of_breed(breed, root)),
-        AvatarKind::Winged(kin) => Some(of_kin(engine_winged_for_seed(root), root, |body| {
-            let Archetype::Winged(params) = body else {
-                return false;
-            };
-            if same_kin(params.lineage(), kin) {
-                return false;
-            }
-            *params = WingedParams::default();
-            params.set_kind(kin.family, kin.hybrid, kin.blend);
-            true
-        })),
         AvatarKind::Craft(_) => None,
     }
 }
@@ -78,46 +67,6 @@ fn of_breed(breed: Breed, root: u64) -> EngineAvatarRecord {
     body.locks = LockSet::NONE.with(Category::Frame);
     body.reroll(root as i64);
     body.locks = LockSet::NONE;
-    body.sanitize();
-    body
-}
-
-/// Whether two lineages are one: a record keeps a blend in thousandths.
-fn same_kin<K: Kin>(a: Lineage<K>, b: Lineage<K>) -> bool {
-    a.family == b.family
-        && a.crossed() == b.crossed()
-        && (a.crossed().is_none() || (a.blend - b.blend).abs() < 6e-4)
-}
-
-/// `body`, or where `change` makes another kind of it, `root`'s roll of that
-/// kind: every axis is centred on the kind, so it is drawn again around it.
-fn of_kin(
-    mut body: EngineAvatarRecord,
-    root: u64,
-    change: impl FnOnce(&mut Archetype) -> bool,
-) -> EngineAvatarRecord {
-    if !change(&mut body.archetype) {
-        return body;
-    }
-    let rolls = Rolls::new(root as i64);
-    // The kind is under the frame's lock; what else the frame holds is drawn
-    // here, the length of the body.
-    let priors = body.archetype.composite_priors();
-    body.composites.reroll(Category::Frame, &rolls, &priors);
-    body.archetype
-        .reroll(Category::Frame, &rolls, &body.composites);
-    body.locks = LockSet::NONE.with(Category::Frame);
-    body.reroll(root as i64);
-    body.locks = LockSet::NONE;
-    let height = match &mut body.archetype {
-        Archetype::Winged(params) => {
-            Some((&mut params.size, symbios_avatar::plan::winged_size_range()))
-        }
-        _ => None,
-    };
-    if let Some((height, (low, high))) = height {
-        *height = height.clamp(low, high);
-    }
     body.sanitize();
     body
 }
@@ -171,19 +120,16 @@ fn put_together(recipe: &AvatarRecipe) -> Option<EngineAvatarRecord> {
             mine.coat = paint.coat;
             mine.colours = paint.colours;
             mine.marks = paint.marks;
-            if let Archetype::Animal(fur) = from(AvatarPart::Hair)?.archetype {
+            // A bird has neither: how full its feathers are is of its shape.
+            let has = |part| AvatarPart::of(recipe.kind).contains(&part);
+            if has(AvatarPart::Hair)
+                && let Archetype::Animal(fur) = from(AvatarPart::Hair)?.archetype
+            {
                 mine.traits.fur = fur.traits.fur;
             }
-            body.extras = extras_of(&body, recipe.root(AvatarPart::Extras));
-        }
-        (Archetype::Winged(mine), Archetype::Winged(head), Archetype::Winged(coat)) => {
-            mine.head_size = head.head_size;
-            mine.beak_length = head.beak_length;
-            mine.beak_hook = head.beak_hook;
-            mine.facial_disc = head.facial_disc;
-            mine.plumage = coat.plumage;
-            mine.coat = coat.coat;
-            body.seed = paint.seed;
+            if has(AvatarPart::Extras) {
+                body.extras = extras_of(&body, recipe.root(AvatarPart::Extras));
+            }
         }
         _ => return None,
     }
@@ -255,9 +201,9 @@ fn place_of(kind: &str) -> Place {
         "eyes" => Place::Eyes,
         "feet" => Place::Feet,
         "claws" | "limbs" | "shoulders" | "fins" => Place::Limbs,
-        "wings" | "cape" | "spines" | "machines" => Place::Back,
-        "mane" | "beak" | "whiskers" => Place::Face,
-        "brush" => Place::Tail,
+        "wings" | "cape" | "spines" | "machines" | "quills" => Place::Back,
+        "mane" | "beak" | "whiskers" | "trunk" | "tusks" | "nose horn" => Place::Face,
+        "brush" | "tail end" => Place::Tail,
         "aura" | "flames" | "spell" | "familiar" => Place::Around,
         _ => Place::Skin,
     }
@@ -342,15 +288,8 @@ fn adorned(body: &EngineAvatarRecord) -> Vec<Extra> {
     let Archetype::Animal(params) = &body.archetype else {
         return Vec::new();
     };
-    let own = params.kind();
-    if !own.is_adorned() {
-        return Vec::new();
-    }
-    own.born
-        .iter()
-        .filter(|own| !matches!(own.kind, "mane" | "brush" | "whiskers"))
-        .map(|own| own.extra())
-        .collect()
+    let born = Breed::pure(params.kind()).born().into_iter();
+    born.map(|own| own.extra()).collect()
 }
 
 /// Draws a body `t` of the way to a cartoon: a large head with large eyes, large
@@ -375,12 +314,8 @@ fn draw_as_cartoon(body: &mut EngineAvatarRecord, t: f32) {
             traits.eyes += 0.5 * t;
             traits.head += 0.3 * t;
         }
-        Archetype::Winged(params) => {
-            params.appeal += 1.6 * t;
-            params.head_size += 0.8 * t;
-        }
-        // What was one is a species since it was read.
-        Archetype::Quadruped(_) | Archetype::Unknown { .. } => {}
+        // Whatever an older build saved is a species since it was read.
+        _ => {}
     }
 }
 

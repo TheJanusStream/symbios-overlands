@@ -2211,7 +2211,7 @@ pub mod avatar_item_tests {
     /// cannot read keep the labels they had.
     #[test]
     fn an_avatar_item_is_labelled_by_its_body_kind() {
-        use symbios_avatar::{AnimalParams, Archetype, WingedParams};
+        use symbios_avatar::{AnimalParams, Archetype};
         let wearing = |archetype: Archetype| {
             let mut item = rigged_item();
             if let AvatarItemBody::Rigged(rigged) = &mut item.body {
@@ -2227,7 +2227,10 @@ pub mod avatar_item_tests {
             wearing(Archetype::Animal(AnimalParams::default())),
             AvatarKind::Beast
         );
-        let winged = wearing(Archetype::Winged(WingedParams::default()));
+        let winged = wearing(
+            crate::pds::avatar::locomotion::default_winged(symbios_avatar::WingedFamily::Bird)
+                .archetype,
+        );
         assert_eq!(winged, AvatarKind::Winged);
         assert_eq!(winged.label(), "winged");
         assert_eq!(winged.default_name(), "winged");

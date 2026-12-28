@@ -24,13 +24,12 @@
 //! `engine_winged_for_seed`): the style, ornateness and wear axes feed only
 //! the vehicle builders, so pinning them would choose nothing a person can
 //! see. What the engine roll varies is a person's frame (masculine to
-//! feminine), age and build, a beast's family - cat or horse - and a
-//! winged body's - bird, bat or sugar glider (#1882) - and whether it is a
-//! cross of two. So each rigged entry carries a [`Look`], the part of the
-//! roll its name promises, and its start seed is one whose roll shows it.
+//! feminine), age and build. So a person's entry carries a [`Look`], the part
+//! of the roll its name promises, and its start seed is one whose roll shows it.
 //!
-//! **An animal of a species is not hunted for** (#2128): every species is an
-//! entry, and its recipe says which it is, whatever the number would draw.
+//! **An animal is not hunted for** (#2128, #2131): every species is an entry,
+//! whether it goes on four legs or flies, and its recipe says which it is,
+//! whatever the number would draw.
 //!
 //! **Seeds may draw differently in a later version** - cross-version
 //! determinism is not a constraint on the seeded builders. The test
@@ -39,6 +38,8 @@
 //! the family, craft type and look it is named for.
 
 use std::sync::OnceLock;
+
+use symbios_avatar::animal::species::{self, Species};
 
 use crate::pds::AvatarRecord;
 use crate::pds::avatar::EngineAvatarRecord;
@@ -69,18 +70,6 @@ pub enum Look {
     },
     /// An animal of this species.
     Animal(&'static str),
-    /// A winged body of this family, crossed with `cross` when it is one,
-    /// and led by `family`, as its name puts it first (#1882): a cross past
-    /// an even blend is led by its second family and stands as that one does.
-    Winged {
-        family: symbios_avatar::WingedFamily,
-        cross: Option<symbios_avatar::WingedFamily>,
-    },
-    /// A bird and no cross whose head the engine draws as an owl's (#1882),
-    /// asked of the engine itself (`WingedParams::plumage_for_head`, an owl's
-    /// plumage for an owl's head alone), so an owl here is an owl in the
-    /// picture whatever line the engine draws one by.
-    Owl,
 }
 
 /// Where a person's body sits on the engine's masculine-feminine axis.
@@ -155,22 +144,6 @@ impl Look {
             Self::Animal(species) => match body.map(|body| &body.archetype) {
                 Some(symbios_avatar::Archetype::Animal(params)) => {
                     params.species == species && params.cross.is_none()
-                }
-                _ => false,
-            },
-            Self::Winged { family, cross } => match body.map(|body| &body.archetype) {
-                Some(symbios_avatar::Archetype::Winged(params)) => {
-                    params.family == family
-                        && params.hybrid == cross
-                        && symbios_avatar::Kinship::of(params).leading == family
-                }
-                _ => false,
-            },
-            Self::Owl => match body.map(|body| &body.archetype) {
-                Some(symbios_avatar::Archetype::Winged(params)) => {
-                    params.family == symbios_avatar::WingedFamily::Bird
-                        && params.hybrid.is_none()
-                        && params.plumage_for_head() == symbios_avatar::Plumage::OWL
                 }
                 _ => false,
             },
@@ -272,7 +245,7 @@ impl AvatarEntry {
         }
     }
 
-    /// `species` as `seed` rolls one.
+    /// `species`, one that goes on four legs, as `seed` rolls one.
     const fn animal(
         slug: &'static str,
         name: &'static str,
@@ -291,22 +264,17 @@ impl AvatarEntry {
         }
     }
 
+    /// `species`, one that flies, as `seed` rolls one.
     const fn winged(
         slug: &'static str,
         name: &'static str,
         description: &'static str,
-        look: Look,
-        start: u64,
+        species: &'static str,
+        seed: u64,
     ) -> Self {
-        Self {
-            slug,
-            name,
-            description,
-            pins: pins(ChassisFamily::Winged, None),
-            start,
-            look,
-            built: OnceLock::new(),
-        }
+        let mut own = Self::animal(slug, name, description, species, seed);
+        own.pins = pins(ChassisFamily::Winged, None);
+        own
     }
 
     /// The family the entry is pinned to.
@@ -323,6 +291,14 @@ impl AvatarEntry {
     /// body - rather than a vehicle's tree.
     pub fn is_rigged(&self) -> bool {
         self.family().is_rigged()
+    }
+
+    /// The species an animal's entry is of.
+    pub fn species(&self) -> Option<&'static Species> {
+        match self.look {
+            Look::Animal(name) => species::named(name),
+            _ => None,
+        }
     }
 
     /// What the family is called on a detail row.
@@ -343,8 +319,8 @@ impl AvatarEntry {
     /// its species.
     fn recipe(&self) -> Option<AvatarRecipe> {
         let mut recipe = AvatarRecipe::for_seed(self.seed()?);
-        if let Look::Animal(species) = self.look {
-            let species = symbios_avatar::animal::species::named(species)?;
+        if let Look::Animal(name) = self.look {
+            let species = species::named(name)?;
             recipe.kind = AvatarKind::Animal(Breed::pure(species));
         }
         Some(recipe)
@@ -435,7 +411,7 @@ pub fn family_group(family: ChassisFamily) -> &'static str {
     match family {
         ChassisFamily::Humanoid => "People",
         ChassisFamily::Beast => "Animals",
-        ChassisFamily::Winged => "Winged",
+        ChassisFamily::Winged => "Birds and bats",
         ChassisFamily::Boat => "Boats",
         ChassisFamily::Skiff => "Land-skiffs",
         ChassisFamily::Helicopter => "Helicopters",
@@ -457,10 +433,8 @@ pub const FAMILY_ORDER: [ChassisFamily; 8] = [
     ChassisFamily::Airship,
 ];
 
-use symbios_avatar::WingedFamily as Wings;
-
 /// Every avatar the Catalogue offers, in browse order.
-pub static AVATARS: [AvatarEntry; 72] = [
+pub static AVATARS: [AvatarEntry; 134] = [
     // ---- People: the engine's frame, age and build ----
     AvatarEntry::person(
         "avatar_person_young_woman",
@@ -738,53 +712,477 @@ pub static AVATARS: [AvatarEntry; 72] = [
         "hippogriff",
         32_005,
     ),
-    // ---- Winged: the engine's family, and its crosses (#1882) ----
+    // ---- What flies: birds, bats and the sugar glider ----
     AvatarEntry::winged(
-        "avatar_winged_owl",
-        "Owl",
-        "An owl, its face a feathered disc, on two feet and on the wing.",
-        Look::Owl,
-        1_840_433,
+        "avatar_animal_golden_eagle",
+        "Golden eagle",
+        "A golden eagle, brown, with a hooked beak and feathered legs.",
+        "golden eagle",
+        474,
     ),
     AvatarEntry::winged(
-        "avatar_winged_bat",
+        "avatar_animal_white_headed_eagle",
+        "White-headed eagle",
+        "A great sea eagle with a white head and a yellow beak.",
+        "white-headed eagle",
+        598,
+    ),
+    AvatarEntry::winged(
+        "avatar_animal_falcon",
+        "Falcon",
+        "A falcon, small and swift, with a dark moustache.",
+        "falcon",
+        511,
+    ),
+    AvatarEntry::winged(
+        "avatar_animal_barn_owl",
+        "Barn owl",
+        "A barn owl with a white face in the shape of a heart.",
+        "barn owl",
+        397,
+    ),
+    AvatarEntry::winged(
+        "avatar_animal_snowy_owl",
+        "Snowy owl",
+        "A snowy owl, white and thick in the feather.",
+        "snowy owl",
+        369,
+    ),
+    AvatarEntry::winged(
+        "avatar_animal_eagle_owl",
+        "Eagle owl",
+        "A big owl with ears of feathers and orange eyes.",
+        "eagle owl",
+        405,
+    ),
+    AvatarEntry::winged(
+        "avatar_animal_raven",
+        "Raven",
+        "A raven, black all over, with a heavy beak and a shaggy throat.",
+        "raven",
+        185,
+    ),
+    AvatarEntry::winged(
+        "avatar_animal_magpie",
+        "Magpie",
+        "A magpie in black and white with a long green-black tail.",
+        "magpie",
+        579,
+    ),
+    AvatarEntry::winged(
+        "avatar_animal_songbird",
+        "Songbird",
+        "A small round bird that hops: a robin, a sparrow or a blue tit.",
+        "songbird",
+        459,
+    ),
+    AvatarEntry::winged(
+        "avatar_animal_macaw",
+        "Macaw",
+        "A macaw in loud colours with a very long tail.",
+        "macaw",
+        6,
+    ),
+    AvatarEntry::winged(
+        "avatar_animal_cockatoo",
+        "Cockatoo",
+        "A white cockatoo with a yellow crest.",
+        "cockatoo",
+        499,
+    ),
+    AvatarEntry::winged(
+        "avatar_animal_parrot",
+        "Parrot",
+        "A green parrot with a strong beak.",
+        "parrot",
+        328,
+    ),
+    AvatarEntry::winged(
+        "avatar_animal_duck",
+        "Duck",
+        "A duck, low on the legs, with a broad beak.",
+        "duck",
+        457,
+    ),
+    AvatarEntry::winged(
+        "avatar_animal_goose",
+        "Goose",
+        "A goose with a long neck and an opinion.",
+        "goose",
+        492,
+    ),
+    AvatarEntry::winged(
+        "avatar_animal_swan",
+        "Swan",
+        "A swan with a neck like a question mark.",
+        "swan",
+        372,
+    ),
+    AvatarEntry::winged(
+        "avatar_animal_hen",
+        "Hen",
+        "A hen, round and busy, with a small red comb.",
+        "hen",
+        593,
+    ),
+    AvatarEntry::winged(
+        "avatar_animal_rooster",
+        "Rooster",
+        "A rooster with a tall comb and a fountain of a tail.",
+        "rooster",
+        49,
+    ),
+    AvatarEntry::winged(
+        "avatar_animal_peacock",
+        "Peacock",
+        "A peacock that spreads a wheel of eyes behind it.",
+        "peacock",
+        374,
+    ),
+    AvatarEntry::winged(
+        "avatar_animal_flamingo",
+        "Flamingo",
+        "A flamingo, pink, on legs like stilts.",
+        "flamingo",
+        79,
+    ),
+    AvatarEntry::winged(
+        "avatar_animal_heron",
+        "Heron",
+        "A grey heron that stands very still.",
+        "heron",
+        336,
+    ),
+    AvatarEntry::winged(
+        "avatar_animal_crane",
+        "Crane",
+        "A crane, white, with black in the wings and red on the crown.",
+        "crane",
+        501,
+    ),
+    AvatarEntry::winged(
+        "avatar_animal_penguin",
+        "Penguin",
+        "A penguin, upright, in black and white.",
+        "penguin",
+        585,
+    ),
+    AvatarEntry::winged(
+        "avatar_animal_phoenix",
+        "Phoenix",
+        "A phoenix, a bird of fire with trailing plumes.",
+        "phoenix",
+        371,
+    ),
+    AvatarEntry::winged(
+        "avatar_animal_thunderbird",
+        "Thunderbird",
+        "A thunderbird out of the old tales, dark as its weather.",
+        "thunderbird",
+        181,
+    ),
+    AvatarEntry::winged(
+        "avatar_animal_sun_crow",
+        "Sun crow",
+        "A crow of the sun, black, on three legs.",
+        "sun crow",
+        504,
+    ),
+    AvatarEntry::winged(
+        "avatar_animal_fruit_bat",
         "Fruit bat",
-        "A fox-faced fruit bat, on all fours and on the wing.",
-        Look::Winged {
-            family: Wings::Bat,
-            cross: None,
-        },
-        1_840_231,
+        "A fruit bat with the face of a fox, on all fours and on the wing.",
+        "fruit bat",
+        527,
     ),
     AvatarEntry::winged(
-        "avatar_winged_glider",
+        "avatar_animal_mouse_eared_bat",
+        "Mouse-eared bat",
+        "A small brown bat with ears of thin skin.",
+        "mouse-eared bat",
+        125,
+    ),
+    AvatarEntry::winged(
+        "avatar_animal_sugar_glider",
         "Sugar glider",
         "A sugar glider, on all fours and gliding.",
-        Look::Winged {
-            family: Wings::Glider,
-            cross: None,
-        },
-        1_840_168,
+        "sugar glider",
+        77,
     ),
-    AvatarEntry::winged(
-        "avatar_winged_bird_bat",
-        "Bird and bat cross",
-        "A bird with a bat in its blood, on the wing.",
-        Look::Winged {
-            family: Wings::Bird,
-            cross: Some(Wings::Bat),
-        },
-        1_842_068,
+    // ---- With scales, and the salamanders ----
+    AvatarEntry::animal(
+        "avatar_animal_komodo_dragon",
+        "Komodo dragon",
+        "The largest lizard there is: long, low and heavy, all in brown.",
+        "komodo dragon",
+        16,
     ),
-    AvatarEntry::winged(
-        "avatar_winged_glider_bird",
-        "Glider and bird cross",
-        "A sugar glider with a bird in its blood.",
-        Look::Winged {
-            family: Wings::Glider,
-            cross: Some(Wings::Bird),
-        },
-        1_844_146,
+    AvatarEntry::animal(
+        "avatar_animal_iguana",
+        "Iguana",
+        "A green lizard with a comb along its back and a fold under its chin.",
+        "iguana",
+        286,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_gecko",
+        "Gecko",
+        "A small spotted lizard with large eyes and a fat, ringed tail.",
+        "gecko",
+        130,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_basilisk",
+        "Basilisk",
+        "The king of the snakes on four legs, with a crown and a tall crest.",
+        "basilisk",
+        279,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_crocodile",
+        "Crocodile",
+        "Long jaws full of teeth, rows of plates and a tail like an oar.",
+        "crocodile",
+        379,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_tortoise",
+        "Tortoise",
+        "A high, patterned shell on four sturdy legs, never in a hurry.",
+        "tortoise",
+        324,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_salamander",
+        "Salamander",
+        "Smooth and shining black, with bright yellow patches.",
+        "salamander",
+        255,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_axolotl",
+        "Axolotl",
+        "A pale water salamander with feathery red gills and a wide smile.",
+        "axolotl",
+        162,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_dragon",
+        "Dragon",
+        "A red dragon with horns, spines and great leather wings.",
+        "dragon",
+        316,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_wood_dragon",
+        "Wood dragon",
+        "A green dragon with antlers, a leafy mane and leaf-coloured wings.",
+        "wood dragon",
+        128,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_frost_dragon",
+        "Frost dragon",
+        "An ice-blue dragon with ringed horns, frosty spines and pale wings.",
+        "frost dragon",
+        62,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_eastern_dragon",
+        "Eastern dragon",
+        "Long and winding, with antlers, a mane and feelers, and no wings.",
+        "eastern dragon",
+        3,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_hydra",
+        "Hydra",
+        "A sea-blue dragon with three heads on three long necks.",
+        "hydra",
+        263,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_dragonet",
+        "Dragonet",
+        "A dragon the size of a cat, with large eyes and little wings.",
+        "dragonet",
+        94,
+    ),
+    // ---- Hares to elephants, and their fabled kin ----
+    AvatarEntry::animal(
+        "avatar_animal_hare",
+        "Hare",
+        "A long-legged hare with black tips on its tall ears.",
+        "hare",
+        3,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_rabbit",
+        "Rabbit",
+        "A round rabbit with soft tall ears and a white tail.",
+        "rabbit",
+        5,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_squirrel",
+        "Squirrel",
+        "A red squirrel with its bushy tail held high.",
+        "squirrel",
+        5,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_mouse",
+        "Mouse",
+        "A field mouse with great round ears and a long thin tail.",
+        "mouse",
+        5,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_beaver",
+        "Beaver",
+        "A stout beaver with orange teeth and a flat broad tail.",
+        "beaver",
+        3,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_otter",
+        "Otter",
+        "A long sleek otter, low on its feet, with a strong tail.",
+        "otter",
+        3,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_marten",
+        "Marten",
+        "A brown marten with a yellow throat and a full tail.",
+        "marten",
+        8,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_weasel",
+        "Weasel",
+        "A weasel, long and thin, red above and white below.",
+        "weasel",
+        3,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_badger",
+        "Badger",
+        "A broad grey badger with two black stripes on a white face.",
+        "badger",
+        8,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_raccoon",
+        "Raccoon",
+        "A raccoon with a black mask and rings around its tail.",
+        "raccoon",
+        9,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_hedgehog",
+        "Hedgehog",
+        "A hedgehog under a round coat of brown and white quills.",
+        "hedgehog",
+        5,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_elephant",
+        "Elephant",
+        "An elephant with wide ears, long tusks and a swinging trunk.",
+        "elephant",
+        5,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_rhinoceros",
+        "Rhinoceros",
+        "A heavy grey rhinoceros with two horns on its nose.",
+        "rhinoceros",
+        8,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_hippopotamus",
+        "Hippopotamus",
+        "A hippopotamus, a great barrel on short legs, pink below.",
+        "hippopotamus",
+        3,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_camel",
+        "Camel",
+        "A sand-coloured camel with one tall hump.",
+        "camel",
+        5,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_llama",
+        "Llama",
+        "A woolly llama that carries its small head high.",
+        "llama",
+        5,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_giraffe",
+        "Giraffe",
+        "A giraffe, its long neck covered in brown patches.",
+        "giraffe",
+        3,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_moose",
+        "Moose",
+        "A dark moose with a long nose and antlers like shovels.",
+        "moose",
+        8,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_bison",
+        "Bison",
+        "A bison with a great shaggy hump and short black horns.",
+        "bison",
+        3,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_mammoth",
+        "Mammoth",
+        "A mammoth in long red wool, with great curved tusks.",
+        "mammoth",
+        8,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_sabre_toothed_cat",
+        "Sabre-toothed cat",
+        "A heavy spotted cat with two teeth as long as knives.",
+        "sabre-toothed cat",
+        8,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_jackalope",
+        "Jackalope",
+        "A hare out of a tall tale, with a small pair of antlers.",
+        "jackalope",
+        3,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_wolpertinger",
+        "Wolpertinger",
+        "A hare with antlers and a hawk's wings, from Bavarian tales.",
+        "wolpertinger",
+        3,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_qilin",
+        "Qilin",
+        "A qilin, a deer in bright scales with a mane like fire.",
+        "qilin",
+        3,
+    ),
+    AvatarEntry::animal(
+        "avatar_animal_manticore",
+        "Manticore",
+        "A red lion with a bat's wings and a scorpion's sting.",
+        "manticore",
+        3,
     ),
     // ---- Boats ----
     AvatarEntry::craft(
@@ -1082,24 +1480,25 @@ mod tests {
                 assert_eq!(n, 1, "{} has {n} entries", craft.label());
             }
         }
+        let flies = |own: &&species::Species| own.family.flies();
+        let fliers = species::ALL.iter().filter(flies).count();
         for (family, entries) in [
             (ChassisFamily::Humanoid, 6),
-            (
-                ChassisFamily::Beast,
-                symbios_avatar::animal::species::ALL.len(),
-            ),
-            (ChassisFamily::Winged, 5),
+            (ChassisFamily::Beast, species::ALL.len() - fliers),
+            (ChassisFamily::Winged, fliers),
         ] {
             let n = AVATARS.iter().filter(|e| e.family() == family).count();
             assert_eq!(n, entries, "{} has {n} entries", family_group(family));
         }
-        for species in &symbios_avatar::animal::species::ALL {
+        for species in &species::ALL {
             let its = AVATARS
                 .iter()
                 .filter(|e| e.look == Look::Animal(species.name));
             assert_eq!(its.count(), 1, "{} has an entry", species.name);
         }
-        let seeds: HashSet<u64> = AVATARS.iter().filter_map(AvatarEntry::seed).collect();
+        // A number makes one wolf and another lion.
+        let own = |e: &AvatarEntry| Some((e.species().map(|own| own.name), e.seed()?));
+        let seeds: HashSet<_> = AVATARS.iter().filter_map(own).collect();
         assert_eq!(seeds.len(), AVATARS.len(), "two entries share a seed");
         for entry in &AVATARS {
             assert!(
@@ -1173,11 +1572,73 @@ mod tests {
                 "avatar_animal_pegasus",
                 "avatar_animal_griffin",
                 "avatar_animal_hippogriff",
-                "avatar_winged_owl",
-                "avatar_winged_bat",
-                "avatar_winged_glider",
-                "avatar_winged_bird_bat",
-                "avatar_winged_glider_bird",
+                "avatar_animal_golden_eagle",
+                "avatar_animal_white_headed_eagle",
+                "avatar_animal_falcon",
+                "avatar_animal_barn_owl",
+                "avatar_animal_snowy_owl",
+                "avatar_animal_eagle_owl",
+                "avatar_animal_raven",
+                "avatar_animal_magpie",
+                "avatar_animal_songbird",
+                "avatar_animal_macaw",
+                "avatar_animal_cockatoo",
+                "avatar_animal_parrot",
+                "avatar_animal_duck",
+                "avatar_animal_goose",
+                "avatar_animal_swan",
+                "avatar_animal_hen",
+                "avatar_animal_rooster",
+                "avatar_animal_peacock",
+                "avatar_animal_flamingo",
+                "avatar_animal_heron",
+                "avatar_animal_crane",
+                "avatar_animal_penguin",
+                "avatar_animal_phoenix",
+                "avatar_animal_thunderbird",
+                "avatar_animal_sun_crow",
+                "avatar_animal_fruit_bat",
+                "avatar_animal_mouse_eared_bat",
+                "avatar_animal_sugar_glider",
+                "avatar_animal_komodo_dragon",
+                "avatar_animal_iguana",
+                "avatar_animal_gecko",
+                "avatar_animal_basilisk",
+                "avatar_animal_crocodile",
+                "avatar_animal_tortoise",
+                "avatar_animal_salamander",
+                "avatar_animal_axolotl",
+                "avatar_animal_dragon",
+                "avatar_animal_wood_dragon",
+                "avatar_animal_frost_dragon",
+                "avatar_animal_eastern_dragon",
+                "avatar_animal_hydra",
+                "avatar_animal_dragonet",
+                "avatar_animal_hare",
+                "avatar_animal_rabbit",
+                "avatar_animal_squirrel",
+                "avatar_animal_mouse",
+                "avatar_animal_beaver",
+                "avatar_animal_otter",
+                "avatar_animal_marten",
+                "avatar_animal_weasel",
+                "avatar_animal_badger",
+                "avatar_animal_raccoon",
+                "avatar_animal_hedgehog",
+                "avatar_animal_elephant",
+                "avatar_animal_rhinoceros",
+                "avatar_animal_hippopotamus",
+                "avatar_animal_camel",
+                "avatar_animal_llama",
+                "avatar_animal_giraffe",
+                "avatar_animal_moose",
+                "avatar_animal_bison",
+                "avatar_animal_mammoth",
+                "avatar_animal_sabre_toothed_cat",
+                "avatar_animal_jackalope",
+                "avatar_animal_wolpertinger",
+                "avatar_animal_qilin",
+                "avatar_animal_manticore",
                 "avatar_boat_sloop",
                 "avatar_boat_longship",
                 "avatar_boat_steamtug",
@@ -1243,46 +1704,30 @@ mod tests {
         };
         assert!(!person.holds(Some(&cat)), "a beast is no person");
 
-        // And the winged looks (#1882): a bat is no owl, an owl no bat, a
-        // beast neither, and a cross led past an even blend by its second
-        // family is not the cross its first family leads.
-        let winged = |slug: &str| {
-            crate::pds::avatar::wardrobe::engine_winged_for_seed(
-                avatar_by_slug(slug).unwrap().seed().unwrap(),
-            )
+        let own = |slug: &str| {
+            let record = avatar_by_slug(slug).and_then(AvatarEntry::record);
+            engine_body(record.expect("builds"))
+                .expect("a body")
+                .clone()
         };
-        let (owl, bat) = (winged("avatar_winged_owl"), winged("avatar_winged_bat"));
-        let bat_look = Look::Winged {
-            family: Wings::Bat,
-            cross: None,
-        };
-        assert!(Look::Owl.holds(Some(&owl)) && bat_look.holds(Some(&bat)));
-        assert!(!Look::Owl.holds(Some(&bat)), "a bat is no owl");
-        assert!(!bat_look.holds(Some(&owl)), "an owl is no bat");
-        assert!(!Look::Owl.holds(Some(&cat)) && !bat_look.holds(Some(&cat)));
-        assert!(!dog.holds(Some(&owl)), "an owl is no dog");
-        let mut discless = owl.clone();
-        if let symbios_avatar::Archetype::Winged(params) = &mut discless.archetype {
-            params.facial_disc = -1.0;
-        }
-        assert!(
-            !Look::Owl.holds(Some(&discless)),
-            "a bird with no disc is no owl"
+        let (owl, bat) = (
+            own("avatar_animal_barn_owl"),
+            own("avatar_animal_fruit_bat"),
         );
-        let cross = Look::Winged {
-            family: Wings::Bird,
-            cross: Some(Wings::Bat),
-        };
-        let mut bat_led = winged("avatar_winged_bird_bat");
-        assert!(cross.holds(Some(&bat_led)));
-        if let symbios_avatar::Archetype::Winged(params) = &mut bat_led.archetype {
-            params.blend = 0.8;
+        let look = Look::Animal("barn owl");
+        assert!(look.holds(Some(&owl)) && !look.holds(Some(&bat)));
+        let mut half = owl.clone();
+        if let symbios_avatar::Archetype::Animal(params) = &mut half.archetype {
+            params.cross = Some(symbios_avatar::plan::Cross {
+                with: "snowy owl".into(),
+                share: 0.4,
+            });
         }
-        assert!(!cross.holds(Some(&bat_led)), "a bat-led cross is no bird's");
+        assert!(!look.holds(Some(&half)), "a cross is no barn owl");
     }
 
     /// **The Catalogue's winged entries are winged bodies that fly** (#1882):
-    /// each is pinned to the winged family, builds a winged engine body on the
+    /// each builds a winged engine body on the
     /// preset fitted to it - its flight section with it, upright under a bird
     /// and lying under a bat or a glider - copies to a winged item, and
     /// meshes as a client builds it, at a small atlas: the shape is the same,
@@ -1293,23 +1738,16 @@ mod tests {
         use crate::pds::avatar::RiggedKind;
         let winged: Vec<&AvatarEntry> = AVATARS
             .iter()
-            .filter(|e| e.slug.starts_with("avatar_winged_"))
+            .filter(|e| e.family() == ChassisFamily::Winged)
             .collect();
-        assert_eq!(winged.len(), 5, "an owl, a bat, a glider and two crosses");
         let small = symbios_avatar::AvatarConfig {
             atlas: 16,
             ..Default::default()
         };
         for entry in winged {
             let slug = entry.slug;
-            assert_eq!(entry.family(), ChassisFamily::Winged, "{slug}");
             assert!(entry.is_rigged() && entry.visuals().is_none(), "{slug}");
             let built = entry.built().expect("builds");
-            assert_eq!(
-                ChassisFamily::for_seed(built.seed),
-                ChassisFamily::Winged,
-                "{slug}"
-            );
             let body = engine_body(&built.record).expect("a rigged body");
             let kind = RiggedKind::of_record(body);
             assert!(kind.is_winged(), "{slug}: a {kind:?}");

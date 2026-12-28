@@ -22,7 +22,7 @@
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::SeedableRng;
 use symbios_avatar::animal::species;
-use symbios_avatar::plan::{Kin, Lineage, Rolls, WingedFamily};
+use symbios_avatar::plan::Rolls;
 
 use super::breed::Breed;
 use super::character::{AvatarCharacter, AvatarSeed, FinishRegister};
@@ -47,10 +47,8 @@ pub const MAX_AVATAR_LINE: usize = 640;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum AvatarKind {
     Person,
-    /// An animal of a species, or a cross of two.
+    /// An animal of a species, or a cross of two: on four legs, or a bird.
     Animal(Breed),
-    /// A body with wings, of one family or a cross of two.
-    Winged(Lineage<WingedFamily>),
     Craft(CraftType),
 }
 
@@ -61,13 +59,12 @@ impl AvatarKind {
         let crafts = |all: &[CraftType]| all.iter().copied().map(Self::Craft).collect();
         match chassis {
             ChassisFamily::Humanoid => vec![Self::Person],
-            ChassisFamily::Beast => species::ALL
+            ChassisFamily::Beast | ChassisFamily::Winged => species::ALL
                 .iter()
-                .map(|own| Self::Animal(Breed::pure(own)))
+                .map(Breed::pure)
+                .filter(|breed| breed.chassis() == chassis)
+                .map(Self::Animal)
                 .collect(),
-            ChassisFamily::Winged => WingedFamily::ALL
-                .map(|f| Self::Winged(Lineage::pure(f)))
-                .to_vec(),
             ChassisFamily::Boat => crafts(&CraftType::BOATS),
             ChassisFamily::Skiff => crafts(&CraftType::SKIFFS),
             ChassisFamily::Helicopter => crafts(&CraftType::HELICOPTERS),
@@ -78,19 +75,11 @@ impl AvatarKind {
 
     /// What `seed` makes of a body of `character`'s chassis in its style.
     fn drawn(character: &AvatarCharacter, seed: u64) -> Self {
-        use symbios_avatar::{Archetype, WingedParams, plan::Blended};
-        let rolls = Rolls::new(seed as i64);
+        let animal = |fly| Self::Animal(Breed::drawn(fly, &Rolls::new(seed as i64)));
         match character.chassis {
             ChassisFamily::Humanoid => Self::Person,
-            ChassisFamily::Beast => Self::Animal(Breed::drawn(None, &rolls)),
-            ChassisFamily::Winged => {
-                let mut body = Archetype::Winged(WingedParams::default());
-                body.reroll_kind(&rolls);
-                match body {
-                    Archetype::Winged(params) => Self::Winged(on_the_grid(params.lineage())),
-                    _ => Self::Winged(Lineage::pure(WingedFamily::Bird)),
-                }
-            }
+            ChassisFamily::Beast => animal(false),
+            ChassisFamily::Winged => animal(true),
             _ => CraftType::for_character(&AvatarCharacter { seed, ..*character })
                 .map_or(Self::Person, Self::Craft),
         }
@@ -99,8 +88,7 @@ impl AvatarKind {
     pub fn chassis(self) -> ChassisFamily {
         match self {
             Self::Person => ChassisFamily::Humanoid,
-            Self::Animal(_) => ChassisFamily::Beast,
-            Self::Winged(_) => ChassisFamily::Winged,
+            Self::Animal(breed) => breed.chassis(),
             Self::Craft(craft) => craft.family(),
         }
     }
@@ -114,20 +102,9 @@ impl AvatarKind {
 
     /// Its name, as a person reads it: `Wolf`, `Wolf and fox`, `Steam tug`.
     pub fn label(self) -> String {
-        fn kin<K: Kin>(of: Lineage<K>, name: impl Fn(K) -> &'static str) -> String {
-            match of.crossed() {
-                Some(other) => format!("{} and {}", name(of.family), name(other).to_lowercase()),
-                None => name(of.family).to_string(),
-            }
-        }
         match self {
             Self::Person => "Person".to_string(),
             Self::Animal(breed) => breed.label(),
-            Self::Winged(of) => kin(of, |family| match family {
-                WingedFamily::Bird => "Bird",
-                WingedFamily::Bat => "Bat",
-                WingedFamily::Glider => "Sugar glider",
-            }),
             Self::Craft(craft) => craft.label().to_string(),
         }
     }
@@ -138,20 +115,13 @@ impl AvatarKind {
         self.craft().is_none_or(|craft| craft.weight(style) > 0)
     }
 
-    /// How a line of text has it: `person`, `beast/wolf`, `beast/wolf+fox/0.4`,
+    /// How a line of text has it: `person`, `beast/wolf+fox/0.4`, `winged/raven`,
     /// `boat/longship`.
     fn written(self) -> String {
-        fn kin<K: Kin>(of: Lineage<K>) -> String {
-            match of.hybrid {
-                Some(other) => format!("{}+{}/{}", of.family.name(), other.name(), of.blend),
-                None => of.family.name().to_string(),
-            }
-        }
         let chassis = chassis_word(self.chassis());
         match self {
             Self::Person => chassis.to_string(),
             Self::Animal(breed) => format!("{chassis}/{}", breed.written()),
-            Self::Winged(of) => format!("{chassis}/{}", kin(of)),
             Self::Craft(craft) => format!("{chassis}/{}", craft.slug()),
         }
     }
@@ -160,25 +130,6 @@ impl AvatarKind {
     /// Where only that is, `own` says the rest: `boat` is a boat as `own`'s
     /// number and style draw one.
     fn read(text: &str, own: &AvatarCharacter) -> Option<Self> {
-        fn kin<K: Kin>(kind: &str, blend: Option<&str>) -> Option<Lineage<K>> {
-            let find = |name: &str| {
-                K::ALL
-                    .iter()
-                    .copied()
-                    .find(|k| plain(k.name()) == plain(name))
-            };
-            let Some((family, other)) = kind.split_once('+') else {
-                return find(kind).map(Lineage::pure);
-            };
-            let family = find(family)?;
-            let blend = blend
-                .and_then(|blend| blend.trim().parse::<f32>().ok())
-                .filter(|blend| (0.0..=1.0).contains(blend))
-                .unwrap_or(0.5);
-            Some(find(other).map_or(Lineage::pure(family), |other| {
-                Lineage::cross(family, other, blend)
-            }))
-        }
         let mut words = text.split('/').map(str::trim);
         let first = plain(words.next()?);
         let chassis = ChassisFamily::ALL
@@ -187,10 +138,9 @@ impl AvatarKind {
         let (kind, blend) = (words.next().unwrap_or(""), words.next());
         let said = match chassis {
             ChassisFamily::Humanoid => Some(Self::Person),
-            ChassisFamily::Beast => Breed::read(kind, blend)
+            ChassisFamily::Beast | ChassisFamily::Winged => Breed::read(kind, blend)
                 .or_else(|| Breed::of_old(kind))
                 .map(Self::Animal),
-            ChassisFamily::Winged => kin(kind, blend).map(Self::Winged),
             craft => CraftType::all_of(craft)
                 .iter()
                 .copied()
@@ -198,15 +148,6 @@ impl AvatarKind {
                 .map(Self::Craft),
         };
         Some(said.unwrap_or_else(|| Self::drawn(&AvatarCharacter { chassis, ..*own }, own.seed)))
-    }
-}
-
-/// A lineage as a record keeps it: a blend in thousandths, and none without a
-/// second family.
-fn on_the_grid<K: Kin>(kin: Lineage<K>) -> Lineage<K> {
-    match kin.crossed() {
-        Some(other) => Lineage::cross(kin.family, other, (kin.blend * 1000.0).round() / 1000.0),
-        None => Lineage::pure(kin.family),
     }
 }
 
@@ -260,35 +201,45 @@ impl AvatarPart {
         Self::Walk,
     ];
 
-    /// The parts an avatar of `chassis` has, in the order a list shows them.
-    pub fn of(chassis: ChassisFamily) -> &'static [Self] {
-        match chassis {
-            ChassisFamily::Humanoid => &Self::ALL,
-            ChassisFamily::Beast => &[
-                Self::Build,
-                Self::Face,
-                Self::Colouring,
-                Self::Hair,
-                Self::Extras,
-            ],
-            ChassisFamily::Winged => &[Self::Build, Self::Face, Self::Colouring],
-            _ => &[Self::Build, Self::Colouring],
+    /// The parts a `kind` has, in the order a list shows them.
+    pub fn of(kind: AvatarKind) -> &'static [Self] {
+        const ANIMAL: [AvatarPart; 5] = [
+            AvatarPart::Build,
+            AvatarPart::Face,
+            AvatarPart::Colouring,
+            AvatarPart::Hair,
+            AvatarPart::Extras,
+        ];
+        const BARE: [AvatarPart; 4] = [
+            AvatarPart::Build,
+            AvatarPart::Face,
+            AvatarPart::Colouring,
+            AvatarPart::Extras,
+        ];
+        match kind {
+            AvatarKind::Person => &Self::ALL,
+            AvatarKind::Animal(breed) => match (breed.has_fur(), breed.rolls_extras()) {
+                (true, true) => &ANIMAL,
+                (true, false) => &ANIMAL[..4],
+                (false, true) => &BARE,
+                (false, false) => &BARE[..3],
+            },
+            AvatarKind::Craft(_) => &[Self::Build, Self::Colouring],
         }
     }
 
-    /// Its name on an avatar of `chassis`, as a person reads it.
-    pub fn label(self, chassis: ChassisFamily) -> &'static str {
-        match (self, chassis) {
-            (Self::Colouring, ChassisFamily::Humanoid) => "Skin",
-            (Self::Colouring, ChassisFamily::Beast) => "Coat",
-            (Self::Colouring, ChassisFamily::Winged) => "Feathers and fur",
+    /// Its name on a `kind`, as a person reads it.
+    pub fn label(self, kind: AvatarKind) -> &'static str {
+        match (self, kind) {
+            (Self::Colouring, AvatarKind::Person) => "Skin",
+            (Self::Colouring, AvatarKind::Animal(breed)) if breed.has_fur() => "Coat",
             (Self::Colouring, _) => "Colours",
-            (Self::Hair, ChassisFamily::Beast) => "Fur",
+            (Self::Hair, AvatarKind::Animal(_)) => "Fur",
             (Self::Frame, _) => "Frame",
             (Self::Age, _) => "Age",
-            (Self::Build, ChassisFamily::Humanoid) => "Build",
+            (Self::Build, AvatarKind::Person) => "Build",
             (Self::Build, _) => "Shape",
-            (Self::Face, ChassisFamily::Humanoid) => "Face",
+            (Self::Face, AvatarKind::Person) => "Face",
             (Self::Face, _) => "Head",
             (Self::Hair, _) => "Hair",
             (Self::Clothes, _) => "Clothes",
@@ -327,16 +278,17 @@ pub enum AvatarLine {
 }
 
 impl AvatarLine {
-    /// Whether an avatar of `chassis` shows this line at all: a person has no
-    /// livery, a boat no hair, and a bird comes no stranger than it is.
-    pub fn shows_on(self, chassis: ChassisFamily) -> bool {
-        match self {
-            Self::Kind => true,
-            Self::Style => !matches!(chassis, ChassisFamily::Beast | ChassisFamily::Winged),
-            Self::Ornateness | Self::Wear | Self::Finish => !chassis.is_rigged(),
-            Self::Strange => matches!(chassis, ChassisFamily::Humanoid | ChassisFamily::Beast),
-            Self::Cartoon => chassis.is_rigged(),
-            Self::Part(part) => AvatarPart::of(chassis).contains(&part),
+    /// Whether a `kind` shows this line at all: a person has no livery, a boat no
+    /// hair, and a bird comes no stranger than it is.
+    pub fn shows_on(self, kind: AvatarKind) -> bool {
+        let is_craft = matches!(kind, AvatarKind::Craft(_));
+        match (self, kind) {
+            (Self::Kind, _) => true,
+            (Self::Style, _) => !matches!(kind, AvatarKind::Animal(_)),
+            (Self::Ornateness | Self::Wear | Self::Finish, _) => is_craft,
+            (Self::Strange, AvatarKind::Animal(breed)) => breed.grows_strange(),
+            (Self::Strange | Self::Cartoon, _) => !is_craft,
+            (Self::Part(part), _) => AvatarPart::of(kind).contains(&part),
         }
     }
 }

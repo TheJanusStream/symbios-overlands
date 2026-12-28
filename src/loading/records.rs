@@ -121,11 +121,13 @@ impl LoadedRecord for AvatarRecord {
     /// cannot read on write-back - back on its lying capsule (#1802), or it
     /// would hang from a person's capsule as tall as its trunk is long; and
     /// a person whose wardrobe entry another app re-saved under a beast's
-    /// lying collider back on their feet (#1803). Refitted in BOTH copies,
+    /// lying collider back on their feet (#1803). What was fetched comes so
+    /// already (`fetch_avatar_record`); a record out of a file or a draft does
+    /// not. Refitted in BOTH copies,
     /// so nothing reads as unsaved: the owner did nothing, and Save offering
     /// itself on arrival would say they had. The published record keeps the
-    /// preset it was saved with - peers draw that, as published - until the
-    /// owner's next save of anything, which carries the refit with it.
+    /// preset it was saved with until the owner's next save of anything, which
+    /// carries the refit with it; peers refit it as they read it.
     fn install(mut self, commands: &mut Commands) {
         settle_installed(&mut self);
         commands.insert_resource(LiveAvatarRecord(self.clone()));

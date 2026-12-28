@@ -58,18 +58,19 @@ fn a_body_of_parts_is_the_body_its_numbers_roll() {
         ChassisFamily::Beast,
         ChassisFamily::Winged,
     ] {
-        // How often another number gives another part: an age is met twice.
-        let mut other_parts = 0;
+        // How often another number gives another part, of how many: an age is
+        // met twice.
+        let (mut other_parts, mut drawn) = (0, 0);
         for n in 0..40 {
             let seed = seed_of(chassis, n * 60);
             let own = AvatarRecipe::for_seed(seed);
             let whole = avatar_for_recipe(&own);
             let whole = body_of(&whole);
-            for part in AvatarPart::of(chassis).iter().copied() {
+            for part in AvatarPart::of(own.kind).iter().copied() {
                 let other = own.with(&format!("{}=77", seed_name(part)));
                 let other = avatar_for_recipe(&other);
                 let other = body_of(&other);
-                for kept in AvatarPart::of(chassis)
+                for kept in AvatarPart::of(own.kind)
                     .iter()
                     .copied()
                     .filter(|&kept| kept != part)
@@ -81,15 +82,14 @@ fn a_body_of_parts_is_the_body_its_numbers_roll() {
                     );
                 }
                 other_parts += usize::from(said_of(whole, part) != said_of(other, part));
+                // Most people have no extras under either number, and a walk is
+                // not the body's.
+                drawn += usize::from(!matches!(part, AvatarPart::Walk | AvatarPart::Extras));
             }
         }
-        let drawn = AvatarPart::of(chassis).iter().filter(|part| {
-            // Most people have no extras under either number, and a walk is not the body's.
-            !matches!(part, AvatarPart::Walk | AvatarPart::Extras)
-        });
         assert!(
-            other_parts >= drawn.count() * 40 - 4,
-            "{chassis:?}: {other_parts}"
+            other_parts >= drawn - 4,
+            "{chassis:?}: {other_parts} of {drawn}"
         );
     }
 }
@@ -122,7 +122,6 @@ fn said_of(body: &EngineAvatarRecord, part: AvatarPart) -> String {
         }
         (_, AvatarPart::Colouring) => match &body.archetype {
             Archetype::Animal(p) => format!("{}{:?}{}", p.coat, p.colours, p.marks),
-            Archetype::Winged(p) => format!("{:?}{:?}{:?}", body.skin, p.coat, p.plumage),
             _ => format!("{:?}", body.skin),
         },
         (Archetype::Humanoid(p), AvatarPart::Frame) => {
@@ -166,14 +165,6 @@ fn said_of(body: &EngineAvatarRecord, part: AvatarPart) -> String {
             format!("{} {} {} {}", t.head, t.muzzle, t.eyes, t.ears)
         }
         (Archetype::Animal(p), AvatarPart::Hair) => format!("{}", p.traits.fur),
-        (Archetype::Winged(p), AvatarPart::Build) => format!(
-            "{} {} {} {} {} {} {}",
-            c.mass, p.size, p.wing_length, p.neck_length, p.leg_length, p.tail_length, p.appeal
-        ),
-        (Archetype::Winged(p), AvatarPart::Face) => format!(
-            "{:?} {} {} {} {}",
-            body.eyes, p.head_size, p.beak_length, p.beak_hook, p.facial_disc
-        ),
         _ => String::new(),
     }
 }

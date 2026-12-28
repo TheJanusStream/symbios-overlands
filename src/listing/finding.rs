@@ -104,6 +104,7 @@ impl Thing {
                     super::avatars::family_group(e.family()),
                 ];
                 labels.extend(e.craft_type().map(|craft| craft.label()));
+                labels.extend(e.species().map(|species| species.family.name()));
                 labels
             }
             Self::World(e) => {

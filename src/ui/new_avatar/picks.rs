@@ -30,33 +30,33 @@ pub(super) enum Pick {
     Look(AvatarPart, Look),
 }
 
-/// The lines of an avatar of `chassis`, from the top. What stands with a slider
-/// is [`sliders`]'.
-pub(super) fn lines(chassis: ChassisFamily) -> Vec<AvatarLine> {
+/// The lines of a `kind`, from the top. What stands with a slider is
+/// [`sliders`]'.
+pub(super) fn lines(kind: AvatarKind) -> Vec<AvatarLine> {
     let mut lines = vec![AvatarLine::Kind, AvatarLine::Style];
     lines.extend(
-        AvatarPart::of(chassis)
+        AvatarPart::of(kind)
             .iter()
             .map(|&part| AvatarLine::Part(part)),
     );
     lines.push(AvatarLine::Finish);
-    lines.retain(|line| line.shows_on(chassis));
+    lines.retain(|line| line.shows_on(kind));
     lines
 }
 
-pub(super) fn sliders(chassis: ChassisFamily) -> Vec<AvatarLine> {
+pub(super) fn sliders(kind: AvatarKind) -> Vec<AvatarLine> {
     let mut lines = vec![
         AvatarLine::Ornateness,
         AvatarLine::Wear,
         AvatarLine::Strange,
         AvatarLine::Cartoon,
     ];
-    lines.retain(|line| line.shows_on(chassis));
+    lines.retain(|line| line.shows_on(kind));
     lines
 }
 
 /// The name of a line, short enough for its column.
-pub(super) fn name(line: AvatarLine, chassis: ChassisFamily) -> &'static str {
+pub(super) fn name(line: AvatarLine, kind: AvatarKind) -> &'static str {
     match line {
         AvatarLine::Kind => "Kind",
         AvatarLine::Style => "Style",
@@ -65,8 +65,7 @@ pub(super) fn name(line: AvatarLine, chassis: ChassisFamily) -> &'static str {
         AvatarLine::Wear => "New to worn",
         AvatarLine::Strange => "Everyday to strange",
         AvatarLine::Cartoon => "Realistic to cartoon",
-        AvatarLine::Part(AvatarPart::Colouring) if chassis == ChassisFamily::Winged => "Colours",
-        AvatarLine::Part(part) => part.label(chassis),
+        AvatarLine::Part(part) => part.label(kind),
     }
 }
 
@@ -75,7 +74,7 @@ fn family_name(chassis: ChassisFamily) -> &'static str {
     match chassis {
         ChassisFamily::Humanoid => "People",
         ChassisFamily::Beast => "Animals",
-        ChassisFamily::Winged => "With wings",
+        ChassisFamily::Winged => "Birds and bats",
         ChassisFamily::Boat => "Boats",
         ChassisFamily::Skiff => "On wheels",
         ChassisFamily::Helicopter => "Helicopters",
@@ -89,7 +88,7 @@ pub(super) fn any_of(chassis: ChassisFamily) -> &'static str {
     match chassis {
         ChassisFamily::Humanoid => "any person",
         ChassisFamily::Beast => "any animal",
-        ChassisFamily::Winged => "anything with wings",
+        ChassisFamily::Winged => "any bird or bat",
         ChassisFamily::Boat => "any boat",
         ChassisFamily::Skiff => "anything on wheels",
         ChassisFamily::Helicopter => "any helicopter",
@@ -193,10 +192,9 @@ impl Picks {
     /// The locks that are to be seen on `made`: one that is not, a person's hair
     /// while a boat is picked, holds nothing.
     fn seen_on(&self, made: &AvatarRecipe) -> AvatarHolds {
-        let chassis = made.kind.chassis();
         let mut holds = self.holds;
         for line in every_line() {
-            if !line.shows_on(chassis) {
+            if !line.shows_on(made.kind) {
                 holds = holds.with(line, false);
             }
         }
@@ -215,8 +213,7 @@ impl Picks {
 
     /// Whether a roll from `made` would show the same again.
     pub fn nothing_to_roll(&self, made: &AvatarRecipe) -> bool {
-        let chassis = made.kind.chassis();
-        let mut all = lines(chassis).into_iter().chain(sliders(chassis));
+        let mut all = lines(made.kind).into_iter().chain(sliders(made.kind));
         self.holds.kind == Hold::Exact && all.all(|line| self.holds(line))
     }
 
@@ -264,7 +261,7 @@ impl Picks {
                     break;
                 }
                 let kind = AvatarRecipe::for_seed(seed).kind;
-                if !shows_all(&holds, kind.chassis()) {
+                if !shows_all(&holds, kind) {
                     continue;
                 }
                 let family = kind.chassis();
@@ -378,7 +375,7 @@ impl Picks {
         for _ in 0..300 {
             let seed = dice.next();
             let rolled = made.rolled(seed, &holds).kind;
-            if rolled != made.kind && shows_all(&seen, rolled.chassis()) {
+            if rolled != made.kind && shows_all(&seen, rolled) {
                 next = self.of_kind(rolled, made, dice);
                 break;
             }
@@ -502,35 +499,46 @@ impl Picks {
         ] {
             let mut picks: Vec<(Pick, Choice)> = Vec::new();
             let groups = kinds_of(chassis, made.kind);
+            let usual = groups.iter().find_map(|(_, kinds)| kinds.first().copied());
             if groups.iter().map(|(_, kinds)| kinds.len()).sum::<usize>() > 1 {
                 let mut any = Choice::plain(capital(any_of(chassis)));
                 any.is_it = chassis == mine && self.holds.kind == Hold::Kind;
                 picks.push((Pick::AnyOf(chassis), any));
             }
-            for (heading, kinds) in groups {
-                let mut heading = heading;
+            for (fold, kinds) in groups {
                 for kind in kinds {
                     let mut choice = Choice::plain(kind.label());
                     choice.is_it =
                         kind.label() == made.kind.label() && self.holds.kind != Hold::Kind;
-                    choice.heading = heading.take();
+                    choice.fold.clone_from(&fold);
                     picks.push((Pick::Kind(kind), choice));
                 }
             }
-            let gone: Vec<&str> = every_line()
-                .filter(|line| self.held_in(&holds, *line) && !line.shows_on(chassis))
-                .map(|line| name(line, mine))
-                .collect();
-            if chassis != mine && !gone.is_empty() {
-                let what = gone.join(", ");
-                let are = crate::text::plural(gone.len(), "is", "are");
-                for (_, choice) in &mut picks {
+            for (pick, choice) in &mut picks {
+                let kind = match pick {
+                    Pick::Kind(kind) => Some(*kind),
+                    // Of any the first speaks for all, and among its own a roll
+                    // finds one that has them.
+                    _ if chassis == mine => None,
+                    _ => usual,
+                };
+                let gone: Vec<&str> = every_line()
+                    .filter(|&line| self.held_in(&holds, line))
+                    .filter(|line| kind.is_some_and(|kind| !line.shows_on(kind)))
+                    .map(|line| name(line, made.kind))
+                    .collect();
+                if !gone.is_empty() {
+                    let what = gone.join(", ");
+                    let are = crate::text::plural(gone.len(), "is", "are");
                     choice.blocked = true;
                     choice.note = Some(format!("Has no {what}, which {are} locked"));
                 }
             }
             if let Some((_, first)) = picks.first_mut() {
-                first.heading = Some(match lines_of_its_own(chassis, mine) {
+                let lines = usual
+                    .filter(|_| chassis != mine)
+                    .and_then(|usual| lines_of_its_own(usual, made.kind));
+                first.heading = Some(match lines {
                     Some(lines) => format!("{} - with {lines}", family_name(chassis)),
                     None => family_name(chassis).to_owned(),
                 });
@@ -547,15 +555,15 @@ impl Picks {
 
 /// The lines a kind has in place of the ones there are now, where they are
 /// others: that a person's hair goes with the person is said before it goes.
-fn lines_of_its_own(chassis: ChassisFamily, instead_of: ChassisFamily) -> Option<String> {
-    let of = |chassis| -> Vec<&'static str> {
-        let lines = lines(chassis).into_iter();
+fn lines_of_its_own(kind: AvatarKind, instead_of: AvatarKind) -> Option<String> {
+    let of = |kind| -> Vec<&'static str> {
+        let lines = lines(kind).into_iter();
         lines
             .filter(|line| *line != AvatarLine::Kind)
-            .map(|line| name(line, chassis))
+            .map(|line| name(line, kind))
             .collect()
     };
-    let (its, now) = (of(chassis), of(instead_of));
+    let (its, now) = (of(kind), of(instead_of));
     if its == now {
         return None;
     }
@@ -580,38 +588,31 @@ fn every_line() -> impl Iterator<Item = AvatarLine> {
     .chain(AvatarPart::ALL.into_iter().map(AvatarLine::Part))
 }
 
-/// Whether an avatar of `chassis` has every line that is held. A part is one
-/// body's own: a coat is no skin.
-fn shows_all(holds: &AvatarHolds, chassis: ChassisFamily) -> bool {
+/// Whether a `kind` has every line that is held. A part is one body's own: a coat
+/// is no skin.
+fn shows_all(holds: &AvatarHolds, kind: AvatarKind) -> bool {
     let held = Picks { holds: *holds };
-    every_line().all(|line| !held.holds(line) || line.shows_on(chassis))
+    every_line().all(|line| !held.holds(line) || line.shows_on(kind))
 }
 
-/// What a list offers of `chassis`, in groups with a word over some: each kind,
-/// the animals by their families, and of the animal that is `made` its crosses
-/// with the others of its family. Each cross of every two would be a list
-/// nobody reads.
+/// What a list offers of `chassis`, in groups, some folded away under a name:
+/// each kind, the animals by their families, and of the animal that is `made`
+/// its crosses with the others of its family. Each cross of every two would be
+/// a list nobody reads.
 fn kinds_of(chassis: ChassisFamily, made: AvatarKind) -> Vec<(Option<String>, Vec<AvatarKind>)> {
-    use symbios_avatar::plan::Lineage;
-    if chassis != ChassisFamily::Beast {
-        let all = AvatarKind::all_of(chassis);
-        let mut kinds = all.clone();
-        for (at, one) in all.iter().enumerate() {
-            for other in &all[at + 1..] {
-                if let (AvatarKind::Winged(a), AvatarKind::Winged(b)) = (one, other) {
-                    let cross = Lineage::cross(a.family, b.family, 0.5);
-                    kinds.push(AvatarKind::Winged(cross));
-                }
-            }
-        }
-        return vec![(None, kinds)];
+    if !matches!(chassis, ChassisFamily::Beast | ChassisFamily::Winged) {
+        return vec![(None, AvatarKind::all_of(chassis))];
     }
     let mut groups: Vec<(Option<String>, Vec<AvatarKind>)> = Vec::new();
-    for family in Family::all() {
+    let flying = chassis == ChassisFamily::Winged;
+    let families = Family::all().into_iter();
+    for family in families.filter(|family| family.flies() == flying) {
         let its = family.species().map(Breed::pure).map(AvatarKind::Animal);
         groups.push((Some(capital(family.name())), its.collect()));
     }
-    if let AvatarKind::Animal(breed) = made {
+    if let AvatarKind::Animal(breed) = made
+        && breed.flies() == flying
+    {
         let own = breed.species;
         let crosses = own
             .family
@@ -619,7 +620,7 @@ fn kinds_of(chassis: ChassisFamily, made: AvatarKind) -> Vec<(Option<String>, Ve
             .map(|with| Breed::cross(own, with, 0.5));
         let crosses = crosses.filter(|breed| breed.crossed().is_some());
         groups.push((
-            Some(format!("A {} crossed with another", own.name)),
+            Some(format!("{} crossed with another", capital(own.name))),
             crosses.map(AvatarKind::Animal).collect(),
         ));
     }

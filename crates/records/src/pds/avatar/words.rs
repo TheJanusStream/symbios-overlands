@@ -4,19 +4,16 @@
 //! All three are read off the finished avatar, never off the wish for one: a
 //! person asked to be strange who came out with ears is told by the ears.
 
+use symbios_avatar::anim::Flier;
 use symbios_avatar::hair::ScalpStyle;
-use symbios_avatar::plan::{
-    Agouti, Coat, CoatChannel, Pattern, Pigment, Plumage, White, WingedFamily,
-};
-use symbios_avatar::texture::coat_colour;
-use symbios_avatar::{AnimalParams, Archetype, Extra, WingedParams};
+use symbios_avatar::{AnimalParams, Archetype, Extra};
 
 use super::gait::GaitParams;
 use super::locomotion::LocomotionConfig;
 use super::looks::{is_a_cub, off_its_kind};
 use super::wardrobe::EngineAvatarRecord;
-use crate::seeded::avatar::breed::{Breed, capital};
-use crate::seeded::avatar::recipe::{AvatarKind, AvatarRecipe};
+use crate::seeded::avatar::breed::{Breed, capital, clad_in};
+use crate::seeded::avatar::recipe::AvatarRecipe;
 use crate::seeded::{CraftType, OrnatenessTier, WearTier};
 
 /// An avatar in words.
@@ -35,13 +32,12 @@ impl AvatarWords {
     pub fn of_body(body: &EngineAvatarRecord, gait: &GaitParams, drive: &LocomotionConfig) -> Self {
         let (name, says) = match &body.archetype {
             Archetype::Animal(params) => of_animal(params, &body.extras),
-            Archetype::Winged(params) => of_winged(params),
             _ => (of_person(body), seen_on(body)),
         };
         Self {
             name,
             says: sentence(&says),
-            moves: gait_in_words(&body.archetype, gait, drive),
+            moves: gait_in_words(body, gait, drive),
         }
     }
 
@@ -437,8 +433,12 @@ fn of_animal(params: &AnimalParams, extras: &[Extra]) -> (String, String) {
     .unwrap_or(plain);
     let mut says = off_its_kind(params.traits.size, ["small, ", "", "large, "]).to_string();
     says += params.dressed().name;
-    says += " coat";
-    says += off_its_kind(params.traits.fur, [", short fur", "", ", long fur"]);
+    let covering = params.kind().covering();
+    says += " ";
+    says += clad_in(covering);
+    if covering.has_fur() {
+        says += off_its_kind(params.traits.fur, [", short fur", "", ", long fur"]);
+    }
     let own = params.kind();
     for (count, its, what) in [
         (params.heads, own.heads, "heads"),
@@ -452,110 +452,23 @@ fn of_animal(params: &AnimalParams, extras: &[Extra]) -> (String, String) {
     (name, says)
 }
 
-/// The colour a coat is seen as from the side: what the engine paints a flank
-/// with, its patches and grizzles in one.
-pub(super) fn coat_seen(coat: &Coat) -> [f32; 3] {
-    let of = |channel| coat_colour(coat, channel);
-    let mixed = |from: [f32; 3], to: [f32; 3], share: f32| {
-        std::array::from_fn(|i| from[i] + (to[i] - from[i]) * share)
-    };
-    let (dark, light, white) = (
-        of(CoatChannel::Dark),
-        of(CoatChannel::Light),
-        of(CoatChannel::White),
-    );
-    // The own colour of a red coat is its light, of every other its dark.
-    let own = match coat.pigment {
-        Pigment::Red => light,
-        Pigment::Black | Pigment::Liver => dark,
-    };
-    let seen = match coat.agouti {
-        _ if coat.white == White::Extreme => white,
-        _ if coat.points => match coat.colours.light {
-            Some(light) => light,
-            None => mixed(white, light, 0.3),
-        },
-        _ if coat.dun => light,
-        Agouti::Solid if coat.pattern == Pattern::Brindle => light,
-        Agouti::Solid | Agouti::TanPoints => own,
-        Agouti::Wild => mixed(light, dark, 0.42),
-        Agouti::Sable | Agouti::Bay => light,
-    };
-    let picked = coat.colours.dark.is_some() || coat.colours.light.is_some();
-    let greyed = coat.merle || (coat.pattern == Pattern::Dapple && !picked);
-    let grey = [0.5, 0.5, 0.52];
-    if greyed { mixed(seen, grey, 0.6) } else { seen }
-}
-
-/// The name of a fur's colour: what is orange on a jumper is ginger on a cat.
-pub(super) fn fur(rgb: [f32; 3]) -> &'static str {
-    let high = rgb.into_iter().fold(0.0, f32::max);
-    let spread = high - rgb.into_iter().fold(1.0, f32::min);
-    match colour(rgb) {
-        "blue" | "pale blue" if spread < 0.2 * high => "blue-grey",
-        "brown" if high > 0.45 && spread > 0.7 * high => "ginger",
-        "orange" => "ginger",
-        "yellow" | "mustard" => "golden",
-        "sand" => "fawn",
-        named => named,
-    }
-}
-
-/// The bird a head makes, told by the feathers the engine offers it.
-pub(super) fn bird(params: &WingedParams) -> &'static str {
-    match params.plumage_for_head() {
-        kind if kind == Plumage::OWL => "Owl",
-        kind if kind == Plumage::PARROT => "Parrot",
-        kind if kind == Plumage::CROW => "Crow",
-        kind if kind == Plumage::SONGBIRD => "Songbird",
-        _ => "Bird",
-    }
-}
-
-fn of_winged(params: &WingedParams) -> (String, String) {
-    let kin = symbios_avatar::plan::Blended::lineage(params);
-    let name = if kin.crossed().is_none() && kin.family == WingedFamily::Bird {
-        bird(params).to_string()
-    } else {
-        AvatarKind::Winged(kin).label()
-    };
-    let says = if kin.leading() == WingedFamily::Bird {
-        let of = &params.plumage;
-        let (head, upper, under) = (colour(of.head), colour(of.upper), colour(of.under));
-        if head != upper {
-            format!("{upper} feathers, {head} head")
-        } else if upper == under {
-            format!("{upper} feathers")
-        } else {
-            format!("{upper} feathers, {under} underneath")
-        }
-    } else {
-        let coat = params.coat.unwrap_or_else(|| kin.leading().default_coat());
-        format!("{} fur, wings of skin", fur(coat_seen(&coat)))
-    };
-    (name, says)
-}
-
-fn gait_in_words(body: &Archetype, gait: &GaitParams, drive: &LocomotionConfig) -> String {
+fn gait_in_words(body: &EngineAvatarRecord, gait: &GaitParams, drive: &LocomotionConfig) -> String {
     let speed = match drive {
         LocomotionConfig::Humanoid(on_foot) => on_foot.walk_speed.0,
         _ => 0.0,
     };
     let pace = pace_on_foot(speed);
-    let person = !matches!(
-        body,
-        Archetype::Animal(_) | Archetype::Quadruped(_) | Archetype::Winged(_)
-    );
-    let verb = match body {
-        Archetype::Winged(_) => "Walks and flies",
-        Archetype::Animal(_) | Archetype::Quadruped(_) => "Runs",
-        _ => "Walks",
-    };
-    let bounce = gait.step_bounce_amplitude.0;
-    match person {
-        true => format!("{verb}: {pace}, {}", spring(bounce)),
-        false => format!("{verb}: {pace}"),
+    if !matches!(body.archetype, Archetype::Animal(_)) {
+        let bounce = gait.step_bounce_amplitude.0;
+        return format!("Walks: {pace}, {}", spring(bounce));
     }
+    let verb = match body.flier() {
+        Some(Flier::Bird) => "Walks and flies",
+        Some(Flier::Glider) => "Runs and glides",
+        Some(_) => "Runs and flies",
+        None => "Runs",
+    };
+    format!("{verb}: {pace}")
 }
 
 /// How fast somebody walks at `speed` (m/s).
@@ -600,38 +513,4 @@ fn drive_in_words(craft: CraftType, drive: &LocomotionConfig) -> String {
         _ => "fast",
     };
     format!("{verb}: {pace}")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A coat is called by what is painted: a colour somebody picked, and the
-    /// side the light and the dark lie on.
-    #[test]
-    fn a_coat_is_called_what_it_is_seen_as() {
-        let says = |change: &dyn Fn(&mut Coat)| {
-            let mut coat = Coat {
-                pigment: Pigment::Black,
-                ..Coat::default()
-            };
-            change(&mut coat);
-            fur(coat_seen(&coat))
-        };
-        assert_eq!(says(&|_| {}), "black");
-        assert_eq!(says(&|coat| coat.pigment = Pigment::Red), "ginger");
-        // A bay is ginger with black legs, not a black horse.
-        let bay = says(&|coat| {
-            coat.agouti = Agouti::Bay;
-            coat.white = White::Socks;
-        });
-        assert_eq!(bay, "ginger");
-        let picked = says(&|coat| {
-            coat.colours.dark = Some([0.10, 0.36, 0.42]);
-            coat.colours.light = Some([0.40, 0.72, 0.74]);
-            coat.agouti = Agouti::Bay;
-            coat.pattern = Pattern::Mackerel;
-        });
-        assert_eq!(picked, "teal");
-    }
 }

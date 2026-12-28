@@ -708,14 +708,13 @@ fn recipe(
     coming: Option<&Searching>,
     acts: &mut Vec<Act>,
 ) {
-    let chassis = made.kind.chassis();
     let seen = Seen::of(made);
-    for line in picks::lines(chassis) {
+    for line in picks::lines(made.kind) {
         let coming = coming.filter(|one| AvatarLine::Part(one.part) == line);
         a_line(ui, line, made, &seen, picks, offers, coming, acts);
     }
     ui.add_space(4.0);
-    for line in picks::sliders(chassis) {
+    for line in picks::sliders(made.kind) {
         let (ends, about) = match line {
             AvatarLine::Ornateness => (["Plain", "Ornate"], "How much there is on it"),
             AvatarLine::Wear => (["New", "Worn"], "What the years did to it"),
@@ -759,7 +758,7 @@ fn a_line(
     acts: &mut Vec<Act>,
 ) {
     let chassis = made.kind.chassis();
-    let name = picks::name(line, chassis);
+    let name = picks::name(line, made.kind);
     let lower = name.to_lowercase();
     let lock = picks.lock(line);
     let now = match line {
@@ -781,7 +780,7 @@ fn a_line(
     };
     let keeps_kind = picks.keeps_kind(made).filter(|_| line == AvatarLine::Kind);
     let keeps_kind = keeps_kind.map(|by| {
-        let by = picks::name(by, chassis);
+        let by = picks::name(by, made.kind);
         format!("It stays while {by} is locked: another kind has none like it.")
     });
     let words = match line {
@@ -1223,7 +1222,7 @@ fn done(
             if is_rolled {
                 picks.keep(line);
                 let next = Candidate::Rolled(picks::set(line, &made, to));
-                rolls.change_on(picks::name(line, made.kind.chassis()), next);
+                rolls.change_on(picks::name(line, made.kind), next);
             }
             if matches!(act, Act::Slider(_, SliderAct::Stands(_))) {
                 rolls.settle();

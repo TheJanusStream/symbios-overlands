@@ -26,7 +26,7 @@ fn rest_of(family: WingedFamily) -> &'static str {
 #[test]
 fn a_chat_line_plays_what_a_winged_body_has() {
     use WingedFamily::{Bat, Bird, Glider};
-    let table: [(&str, [Option<&str>; 3]); 14] = [
+    let table: [(&str, [Option<&str>; 3]); 18] = [
         (
             "hello",
             [Some("Wing Stretch"), Some("Wing Stretch"), Some("Stretch")],
@@ -42,6 +42,10 @@ fn a_chat_line_plays_what_a_winged_body_has() {
         ("lay down", [Some("Roost"), Some("Rest"), Some("Curl")]),
         ("roost", [Some("Roost"), Some("Rest"), Some("Curl")]),
         ("shake", [Some("Shake"); 3]),
+        ("peck", [Some("Peck"), None, None]),
+        ("sing", [Some("Call"), None, None]),
+        ("show off", [Some("Display"), None, None]),
+        ("one leg", [Some("One Leg"), None, None]),
         ("get up", [None; 3]),
         ("the weather is fine", [None; 3]),
     ];
@@ -455,6 +459,30 @@ fn standing(body: &EngineAvatarRecord) -> (App, Entity) {
     (app, chassis)
 }
 
+/// Where the joints are of what lies still in a rest: all but the head and the
+/// neck, since a perched owl looks round, and quickly.
+fn below_the_neck(app: &App, root: Entity) -> Vec<Vec3> {
+    let rig = rig_of(app, root);
+    let still = |zone: Zone| !matches!(zone, Zone::Head | Zone::Neck);
+    let at = drawn(app, root).into_iter().zip(&rig.joints);
+    at.filter(|(_, joint)| still(joint.zone))
+        .map(|(at, _)| at)
+        .collect()
+}
+
+/// The furthest any of those moves in a frame, over half a second from `was` on.
+fn stirs(app: &mut App, chassis: Entity, was: &mut Vec<Vec3>) -> f32 {
+    let mut worst = 0.0f32;
+    for _ in 0..30 {
+        app.update();
+        let root = root_of(app, chassis);
+        let now = below_the_neck(app, root);
+        worst = worst.max(moved(was, &now));
+        *was = now;
+    }
+    worst
+}
+
 /// **A resting winged body stays down through the draft-to-full rebuild, and
 /// no joint jumps** (#1875): its driver is carried across a rebuild of the
 /// same record as a beast's is, every family, so a perched bird, a resting bat
@@ -471,15 +499,15 @@ fn a_resting_winged_body_stays_down_through_a_rebuild() {
         ask(&mut app, root, rest);
         run(&mut app, down + 0.5);
         assert_eq!(gesture_of(&app, root).as_deref(), Some(rest), "{family:?}");
-        let mut was = drawn(&app, root);
-        let resting = worst_step(&mut app, chassis, &mut was, 30);
+        let mut was = below_the_neck(&app, root);
+        let resting = stirs(&mut app, chassis, &mut was);
         let offset = crate::player::visuals::rigged_root_offset(&fitted_record(body.clone()));
         land(&mut app, chassis, &body, 128, offset);
         let new_root = root_of(&mut app, chassis);
         assert_ne!(new_root, root, "{family:?}: the body was rebuilt");
-        let landed = moved(&was, &drawn(&app, new_root));
-        was = drawn(&app, new_root);
-        let after = worst_step(&mut app, chassis, &mut was, 30);
+        let landed = moved(&was, &below_the_neck(&app, new_root));
+        was = below_the_neck(&app, new_root);
+        let after = stirs(&mut app, chassis, &mut was);
         let allowed = resting + 0.001;
         assert!(
             landed <= allowed && after <= allowed,

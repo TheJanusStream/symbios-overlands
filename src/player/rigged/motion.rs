@@ -2,7 +2,8 @@ use avian3d::prelude::LinearVelocity;
 use bevy::prelude::*;
 use bevy_symbios_avatar::{AvatarBody, AvatarDriver, AvatarPose, Drive, Drove};
 use symbios_avatar::anim::driver::Hold;
-use symbios_avatar::{Heading, Zone};
+use symbios_avatar::rig::Role;
+use symbios_avatar::{Heading, Rig, Zone};
 
 use crate::player::emote::{BeastEmote, Emote, EmoteRequest, WingedEmote};
 use crate::player::humanoid::{WaterColumn, WaterState, humanoid_water_state, water_state};
@@ -41,6 +42,15 @@ const SURFACE_CHIN: f32 = 0.05;
 /// the stroke from bobbing the whole body and still carries a swimmer from a
 /// tread into a crawl, or down on a dive, without a pop.
 const LIFT_RESPONSE: f32 = 0.3;
+
+/// Whether a joint of the head is one a swimming animal holds out of the water:
+/// its skull and its jaw, and neither a mark nor what hangs from the head by
+/// itself. An elephant swims with its trunk in the water, not with its whole
+/// body lifted until that is out.
+pub(super) fn holds_the_chin_up(rig: &Rig, joint: usize) -> bool {
+    let own = &rig.joints[joint];
+    !own.marker && !matches!(own.role, Role::Helper | Role::Spring)
+}
 
 /// The slowest travel a heading is read from, metres a second (#1746): the
 /// speed under which the walk controller calls travel directionless. Slower
@@ -426,11 +436,11 @@ pub(in crate::player) fn fill_rigged_drive(
         let placed = moved_far || landing.is_some();
         // **A winged body in the air** (#1877, [`super::aloft`]): its
         // chassis' flight handed to the engine, held through a landing until
-        // the engine says it has settled. Only on a rig with wings: the engine
-        // ignores a flight on any other, and a person or a beast wearing a
-        // flight section is drawn exactly as it was.
-        drive.flight = match (kind, body) {
-            (Some(RiggedKind::Winged(_)), Some(body)) => {
+        // the engine says it has settled. Only on a rig that flies, a griffin's too
+        // (#2132): the engine ignores a flight on any other, and a person or a
+        // beast wearing a flight section is drawn exactly as it was.
+        drive.flight = match body {
+            Some(body) if body.avatar.rig.flier().is_some() => {
                 let (local, peer) = flight;
                 let params = record.and_then(|record| match &record.locomotion {
                     crate::pds::LocomotionConfig::Humanoid(p) => p.flight.as_ref(),
@@ -492,7 +502,7 @@ pub(in crate::player) fn fill_rigged_drive(
                 let crown = head.iter().map(|&joint| posed.positions[joint].y);
                 let chin = head
                     .iter()
-                    .filter(|&&joint| column.is_some() && !rig.joints[joint].marker)
+                    .filter(|&&joint| column.is_some() && holds_the_chin_up(rig, joint))
                     .map(|&joint| {
                         let own = &rig.joints[joint];
                         posed.positions[joint].y - own.radius * own.scale.y

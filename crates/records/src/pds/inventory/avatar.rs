@@ -94,7 +94,7 @@ pub enum AvatarKind {
     Person,
     /// A rigged four-legged body.
     Beast,
-    /// A rigged winged body (#1875): a bird, a bat, a glider or a cross.
+    /// A rigged winged body (#1875): a bird, a bat or a glider.
     Winged,
     /// A generator body on the hover-boat preset.
     Boat,

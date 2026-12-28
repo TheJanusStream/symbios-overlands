@@ -434,6 +434,8 @@ pub(crate) struct Wings {
     /// A winged body lying along its capsule (#1877): a bat- or glider-led
     /// body, whose take-off eases its nose up rather than setting it.
     lying: bool,
+    /// A body on four legs, which tips itself up to land ([`Self::rears`]).
+    rears: bool,
 }
 
 impl Wings {
@@ -463,6 +465,7 @@ impl Wings {
             feet: height * 0.5,
             radius: body.capsule_radius.0,
             lying: false,
+            rears: false,
         }
     }
 
@@ -470,6 +473,15 @@ impl Wings {
     /// see [`Self::lying`].
     pub(crate) fn lying(self, lying: bool) -> Self {
         Self { lying, ..self }
+    }
+
+    /// These wings on a body with four legs that flies, or not (#2132): a
+    /// griffin, a dragon, a horse with wings. **Its chassis stays level in a
+    /// flare**, for the engine tips such a body up itself, and about its hips
+    /// once they are down. Turned 55 degrees about the capsule's middle as
+    /// well, a dragon's hips went 0.6 m into the ground it landed on.
+    pub(crate) fn rears(self, rears: bool) -> Self {
+        Self { rears, ..self }
     }
 
     /// The nose a hands-off glide holds at `speed` (radians): the polar's
@@ -766,6 +778,7 @@ impl Flight {
         };
         self.bank = toward(self.bank, bank_to, wings.roll_rate * dt);
         let (pitch_to, pitch_rate) = match mode {
+            FlightMode::Flare if wings.rears => (0.0, 2.0 * wings.pitch_rate),
             FlightMode::Flare => (FLARE_PITCH, 2.0 * wings.pitch_rate),
             FlightMode::Dive => (DIVE_PITCH, wings.pitch_rate),
             _ if self.stalled => (STALL_PITCH, 1.5 * wings.pitch_rate),
@@ -1022,7 +1035,7 @@ type FlyingBody<'w, 's> = Query<
     's,
     (
         Entity,
-        &'static Position,
+        &'static mut Position,
         &'static mut Rotation,
         &'static mut LinearVelocity,
         &'static mut Flight,
@@ -1078,10 +1091,12 @@ pub(super) fn fly_on_foot(
         }
         return;
     };
-    // A winged body lying along its capsule eases its take-off in (#1877); a
-    // beast wearing a flight section flies as the prototype flew it.
-    let lying = p.is_lying() && crate::pds::avatar::locomotion::winged_on_foot(&live.0).is_some();
-    let wings = Wings::of(params, p).lying(lying);
+    // A body with wings lying along its capsule eases its take-off in (#1877); a
+    // beast without any wearing a flight section flies as the prototype flew it.
+    let flier = crate::pds::avatar::locomotion::worn_flier(&live.0);
+    let wings = Wings::of(params, p)
+        .lying(p.is_lying() && flier.is_some())
+        .rears(flier.is_some_and(|by| by.is_beast()));
     let pull = gravity
         .as_deref()
         .map_or(Gravity::default().0, |gravity| gravity.0);
@@ -1120,8 +1135,24 @@ pub(super) fn fly_on_foot(
     };
     let was = flight.mode;
     let (next, new_velocity) = flight.stepped(&wings, keys_now, now, time.delta_secs());
+    // The attitude is the flight's while it is off its feet, and stood
+    // upright the step it is back on them; the walk turns it from there.
+    let turned = if next.mode.airborne() {
+        Some(next.rotation())
+    } else if was.airborne() {
+        Some(Quat::from_rotation_y(next.heading))
+    } else {
+        None
+    }
+    // The physics' own rotation, which it writes back to the transform
+    // after its step, as a respawn's set-down writes it.
+    .filter(|turned| !turned.abs_diff_eq(rotated, 1e-6));
+    let clear = turned
+        .map(|turned| turned_clear(&world.p0(), at, turned, p, &filter))
+        .filter(|clear| *clear != Vec3::ZERO);
     let mut bodies = world.p1();
-    let Ok((_, _, mut rotation, mut velocity, mut flying, _)) = bodies.single_mut() else {
+    let Ok((_, mut position, mut rotation, mut velocity, mut flying, _)) = bodies.single_mut()
+    else {
         return;
     };
     // Each written only when it changes: a `&mut` through a query stamps a
@@ -1135,20 +1166,50 @@ pub(super) fn fly_on_foot(
     {
         velocity.0 = v;
     }
-    // The attitude is the flight's while it is off its feet, and stood
-    // upright the step it is back on them; the walk turns it from there.
-    if next.mode.airborne() || was.airborne() {
-        let turned = if next.mode.airborne() {
-            next.rotation()
-        } else {
-            Quat::from_rotation_y(next.heading)
-        };
-        // The physics' own rotation, which it writes back to the transform
-        // after its step, as a respawn's set-down writes it.
-        if !turned.abs_diff_eq(rotation.0, 1e-6) {
-            rotation.0 = turned;
-        }
+    if let Some(turned) = turned {
+        rotation.0 = turned;
     }
+    if let Some(clear) = clear {
+        position.0 += clear;
+    }
+}
+
+/// How much of its capsule's radius a body is turned with: with all of it, one
+/// lying flat on a slope would meet the slope it lies on.
+const TURNS_WITHIN: f32 = 0.9;
+
+/// How far a body at `at` has to move for its capsule to turn to `turned` without
+/// an end of it going into the ground.
+///
+/// The flight turns a body about its middle, whatever is beside it, and an end of
+/// a long capsule can swing into a hill faster than the physics push it out: a
+/// flamingo down along a slope of 35 degrees was stood up in seven steps, its feet
+/// ahead into the hill, and a crane sliding down a cliff opened its wings with its
+/// feet in it. An end whose core is under the terrain's surface meets it no more,
+/// and that flamingo fell out of the world. So the body moves as far as the end is
+/// short of room, away from what is in its way: it stands up on its feet instead of
+/// about its middle.
+fn turned_clear(
+    spatial: &SpatialQuery,
+    at: Vec3,
+    turned: Quat,
+    body: &HumanoidParams,
+    filter: &SpatialQueryFilter,
+) -> Vec3 {
+    let along = turned * if body.is_lying() { Vec3::Z } else { Vec3::Y };
+    let half = body.capsule_length.0 * 0.5;
+    let core = Collider::sphere(body.capsule_radius.0 * TURNS_WITHIN);
+    let config = ShapeCastConfig {
+        ignore_origin_penetration: true,
+        ..ShapeCastConfig::from_max_distance(half)
+    };
+    let short = |way: Vec3| {
+        Dir3::new(way)
+            .ok()
+            .and_then(|way| spatial.cast_shape(&core, at, Quat::IDENTITY, way, &config, filter))
+            .map_or(0.0, |hit| half - hit.distance)
+    };
+    along * (short(-along) - short(along))
 }
 
 /// Whether a top stands within [`NEAR_TOP_M`] under the feet of a body at

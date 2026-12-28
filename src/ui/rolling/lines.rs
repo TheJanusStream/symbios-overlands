@@ -26,6 +26,9 @@ pub(crate) struct Choice {
     pub blocked: bool,
     /// A word over it, where a new group of choices begins.
     pub heading: Option<String>,
+    /// The name of the group it is folded away in, with those beside it that
+    /// say the same: a list of a hundred animals is read by their families.
+    pub fold: Option<String>,
     /// It is what the line has, though the line says it in other words.
     pub is_it: bool,
 }
@@ -38,6 +41,7 @@ impl Choice {
             note: None,
             blocked: false,
             heading: None,
+            fold: None,
             is_it: false,
         }
     }
@@ -121,22 +125,14 @@ pub(crate) fn line(
                         .width(wide)
                         .truncate()
                         .height(list_height)
+                        // A fold is opened by a click inside.
+                        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                         .selected_text(line.value)
                         .show_ui(ui, |ui| {
                             ui.set_min_width(wide.max(230.0));
-                            for (at, choice) in choices().iter().enumerate() {
-                                if let Some(heading) = &choice.heading {
-                                    let weak = theme::current(ui.ctx()).text_weak;
-                                    if at > 0 {
-                                        ui.add_space(4.0);
-                                    }
-                                    ui.label(egui::RichText::new(heading).small().color(weak));
-                                }
-                                let is_it = choice.is_it || choice.label == line.value;
-                                if choice_row(ui, choice, is_it) {
-                                    act = Some(LineAct::Choose(at));
-                                    ui.close();
-                                }
+                            if let Some(at) = list(ui, &choices(), line.value) {
+                                act = Some(LineAct::Choose(at));
+                                ui.close();
                             }
                         })
                 };
@@ -203,6 +199,42 @@ fn name(ui: &mut egui::Ui, name: &str) -> egui::Response {
         },
     )
     .inner
+}
+
+/// What a drop-down shows when it is open, folds and all. The place of the
+/// one that was chosen.
+fn list(ui: &mut egui::Ui, choices: &[Choice], value: &str) -> Option<usize> {
+    let is_it = |choice: &Choice| choice.is_it || choice.label == value;
+    let mut chosen = None;
+    let mut from = 0;
+    for run in choices.chunk_by(|one, next| one.fold == next.fold) {
+        let mut rows = |ui: &mut egui::Ui| {
+            for (at, choice) in (from..).zip(run) {
+                if let Some(heading) = &choice.heading {
+                    let weak = theme::current(ui.ctx()).text_weak;
+                    if at > 0 {
+                        ui.add_space(4.0);
+                    }
+                    ui.label(egui::RichText::new(heading).small().color(weak));
+                }
+                if choice_row(ui, choice, is_it(choice)) {
+                    chosen = Some(at);
+                }
+            }
+        };
+        match &run[0].fold {
+            Some(name) => {
+                // Its own is open, and so is another one's once that is chosen.
+                egui::CollapsingHeader::new(name)
+                    .id_salt((name, value))
+                    .default_open(run.iter().any(is_it))
+                    .show(ui, rows);
+            }
+            None => rows(ui),
+        }
+        from += run.len();
+    }
+    chosen
 }
 
 /// One thing to choose, what else it does under it. Whether it was chosen.

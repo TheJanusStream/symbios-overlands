@@ -2,12 +2,14 @@
 //! runs, over an avatar of their own.
 
 use bevy::tasks::AsyncComputeTaskPool;
+use symbios_avatar::animal::species::Family;
 
 use super::picks::Pick;
 use super::wear::{Ask, Mine};
 use super::*;
 use crate::pds::Generator;
 use crate::pds::avatar::looks;
+use crate::seeded::avatar::breed::capital;
 use crate::seeded::{AvatarKind, AvatarLine, ChassisFamily, FinishRegister, Hold, ThemeArchetype};
 use crate::state::LiveAvatarRecord;
 use crate::ui::rolling::lines::Lock;
@@ -287,28 +289,26 @@ fn seen(recipe: &AvatarRecipe, part: AvatarPart) -> Vec<looks::Look> {
 }
 
 /// Every line has something to choose on every kind of body, but a craft's
-/// shape and a bat's head, which have no names; and what is chosen is there and
-/// locked.
+/// shape, which has no names; and what is chosen is there and locked.
 #[test]
 fn every_line_can_be_chosen() {
     for kind in [
         "person",
         "beast/horse",
-        "winged/bat",
+        "winged/raven",
+        "winged/fruit-bat",
         "boat/galleon",
         "skiff",
     ] {
         let made = recipe(11, kind);
-        let chassis = made.kind.chassis();
         let mut offers = Offers::new(&made, crate::vehicles::asks());
         while offers.go_on() {}
-        for line in picks::lines(chassis) {
+        for line in picks::lines(made.kind) {
             let mut picks = Picks::default();
             let mut dice = Dice::shaken(5.0, 7);
             let options = picks.options(line, &made, &[], Some(&offers));
             let has_no_names = match line {
                 AvatarLine::Part(AvatarPart::Build) => matches!(made.kind, AvatarKind::Craft(_)),
-                AvatarLine::Part(AvatarPart::Face) => kind == "winged/bat",
                 _ => false,
             };
             // A hearse comes in one paint.
@@ -444,6 +444,32 @@ fn a_slider_is_all_of_what_it_does() {
     }
     let boat = recipe(4, "boat/galleon");
     assert_eq!(picks::set(AvatarLine::Wear, &boat, 0.25).wear, 0.25);
+}
+
+/// The animals are folded away by their families, and with them the crosses of
+/// the one there is; everything else stands open.
+#[test]
+fn the_animals_are_folded_by_family() {
+    let made = recipe(3, "beast/wolf");
+    let kinds = Picks::default().options(AvatarLine::Kind, &made, &[], None);
+    let fold = |name: &str| {
+        let found = kinds.iter().find(|(_, choice)| choice.label == name);
+        let (_, choice) = found.unwrap_or_else(|| panic!("no {name}"));
+        choice.fold.as_deref()
+    };
+    assert_eq!(fold("Person"), None);
+    assert_eq!(fold("Any animal"), None);
+    assert_eq!(fold("Any boat"), None);
+    for family in Family::all() {
+        for species in family.species() {
+            let name = capital(species.name);
+            assert_eq!(
+                fold(&name).map(str::to_lowercase).as_deref(),
+                Some(family.name())
+            );
+        }
+    }
+    assert_eq!(fold("Wolf and fox"), Some("Wolf crossed with another"));
 }
 
 /// A kind that has not what is locked says so and is not to be had.

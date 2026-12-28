@@ -54,7 +54,9 @@ impl Sky {
         let feet = p.total_height() * 0.5;
         Self {
             flight: Flight::default(),
-            wings: Wings::of(&params, p).lying(p.is_lying()),
+            wings: Wings::of(&params, p).lying(p.is_lying()).rears(
+                crate::pds::avatar::locomotion::worn_flier(record).is_some_and(|by| by.is_beast()),
+            ),
             params,
             at: Vec3::Y * feet,
             velocity: Vec3::ZERO,
@@ -262,7 +264,7 @@ fn life(family: WingedFamily, hz: f32) -> (Vec<Frame>, f32) {
 /// The trunk's length, shoulder to hip: the engine's own scale of a pop.
 fn trunk(rig: &Rig) -> f32 {
     let pelvis = rig.in_zone(Zone::Pelvis)[0];
-    let withers = *rig.in_zone(Zone::Chest).last().expect("a chest");
+    let withers = rig.withers().expect("a chest");
     rig.joints[pelvis]
         .position
         .distance(rig.joints[withers].position)
@@ -1478,7 +1480,11 @@ fn a_peer_standing_on_a_pitched_roof_stands_as_on_the_level() {
         held: None,
     };
     for family in [WingedFamily::Bat, WingedFamily::Glider, WingedFamily::Bird] {
-        let size = trunk(&default_rig(family));
+        let stands = default_rig(family);
+        let size = trunk(&stands);
+        // Not its head nor the neck that turns it: a bird looks about in jerks and
+        // blinks, wherever it stands.
+        let head = |j: usize| matches!(stands.joints[j].zone, Zone::Head | Zone::Neck);
         for hz in [30.0f32, 60.0, 144.0] {
             let flat = taking_off(family, hz, (level, level, &[]), launched);
             let run = taking_off(family, hz, (level, roof, &solids), launched);
@@ -1487,12 +1493,13 @@ fn a_peer_standing_on_a_pitched_roof_stands_as_on_the_level() {
             let mut checked = 0;
             for (name, frames, until) in [("level", &flat, level_from), ("roof", &run, from)] {
                 for r in 1..until {
-                    for j in 0..joints {
+                    for j in (0..joints).filter(|&j| !head(j)) {
                         let (moved, turned) = step_of(frames, r, j);
                         assert!(
                             moved <= STOOD_MOVED * size && turned <= STOOD_TURNED,
                             "{family:?} at {hz} Hz standing on the {name}: frame {r} moved joint \
-                             {j} {:.1} mm and turned it {turned:.3} rad",
+                             {j} ({:?}) {:.1} mm and turned it {turned:.3} rad",
+                            stands.joints[j].zone,
                             moved * 1000.0
                         );
                     }
@@ -1502,7 +1509,7 @@ fn a_peer_standing_on_a_pitched_roof_stands_as_on_the_level() {
             for k in -(from.min(level_from) as i64) + 1..0 {
                 let (r, l) = ((from as i64 + k) as usize, (level_from as i64 + k) as usize);
                 checked += 1;
-                for j in 0..joints {
+                for j in (0..joints).filter(|&j| !head(j)) {
                     let (moved, turned) = beyond_on(&run, r, &flat, l, j);
                     assert!(
                         moved <= STOOD_MOVED * size && turned <= STOOD_TURNED,

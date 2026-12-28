@@ -7,16 +7,17 @@
 //! own trunk, read off the engine's rig of its skeleton with no mesh built:
 //! a capsule lying along the trunk from girdle to girdle, at a radius of half
 //! the trunk's depth, and the run, the mass and the jump that body's size
-//! gives it. A winged body is sized by its leading family's posture - a bat
-//! or a glider as a beast is, a bird standing upright in a capsule as tall as
-//! it is - and given the `flight` section its body flies by, its wingbeat
+//! gives it. A winged body is sized by its sort's posture - a bat or a glider
+//! as a beast is, a bird standing upright in a capsule as tall as it is - and
+//! given the `flight` section its body flies by, its wingbeat
 //! the engine's own.
 
-use symbios_avatar::anim::driver::{Driver, Inputs, level_ground};
-use symbios_avatar::anim::{Flight, FlightMode};
+use symbios_avatar::anim::Flier;
+use symbios_avatar::anim::winged::flight::RATE_EXPONENT;
 use symbios_avatar::plan::Zone;
-use symbios_avatar::{Archetype, Kinship, Rig, Speed, WingedFamily, WingedParams, Wings};
+use symbios_avatar::{Archetype, Rig, Speed, WingedFamily};
 
+use super::flight::REFERENCE_HEIGHT_M;
 use super::{FlightParams, HumanoidParams, LocomotionPreset, OnFootShape};
 use crate::pds::avatar::{EngineAvatarRecord, RiggedKind};
 use crate::pds::types::Fp;
@@ -36,11 +37,23 @@ const UNKNOWN_STATURE: f32 = 1.7;
 /// runs at it too, on its own legs (#1875).
 pub(crate) const RUN_FROUDE: f32 = 3.586;
 
-/// How much each family can flap (#1875, research-11 section 8.4): a bird
-/// fully, a bat about 0.7, a glider not at all. A cross flaps by its shares,
-/// and one a glider leads not at all, as its surface is a glider's (the
-/// owner's decision on #1859: a glider only glides, off a strong leap).
-const FLAP_POWER: (f32, f32, f32) = (1.0, 0.7, 0.0);
+/// How much each sort can flap (#1875, research-11 section 8.4): a bird
+/// fully, a bat about 0.7, a glider not at all (the owner's decision on #1859:
+/// a glider only glides, off a strong leap); a griffin as a bird, and so the
+/// dragon that swims through the air, which beats with its whole body (#2132).
+fn flap_power(by: Flier) -> f32 {
+    match by {
+        Flier::Bat => WEAKEST_PUSH,
+        _ if !by.flaps() => 0.0,
+        _ => 1.0,
+    }
+}
+
+/// The least that one flying at full power is pushed by its beats (m/s, a
+/// second), about an eagle's own (#2132). By its size alone a dragon was pushed
+/// 4.2 and climbed 0.4 m/s with the flap key held, a pegasus half a metre: a
+/// weary sight, where an owl makes 1.2.
+const LEAST_PUSH: f32 = 6.0;
 
 /// The least a winged body that flaps pushes each beat by, as a share of a
 /// full-power beat (#1877): a bat's power. The flap key pushes `beat_speed`
@@ -51,7 +64,7 @@ const FLAP_POWER: (f32, f32, f32) = (1.0, 0.7, 0.0);
 /// `beat_speed` is raised to push as a bat's power does, and its power still
 /// spends its stamina sooner: a bird, a bat and every cross at or over a
 /// bat's power are fitted as they were.
-const WEAKEST_PUSH: f32 = FLAP_POWER.1;
+const WEAKEST_PUSH: f32 = 0.7;
 
 /// How much harder than a flapper of its stand a winged body that cannot
 /// flap takes off (#1877, the owner's decision on #1859: "the glider
@@ -79,14 +92,14 @@ const GLIDER_TAKEOFF: f32 = 2.0;
 ///   as the record's clamps hold it, so every body jumps as high as they
 ///   let it. Each is
 ///   quantised onto the wire's grid as it is fitted, so the record a peer
-///   decodes is the one this client stands on. A beast whose skeleton does
-///   not rig keeps `base`.
-/// * **A winged body** (#1875) is fitted by its leading family's posture
-///   (a cross's is its leading family's, [`Kinship::leading`]). One a bat
-///   or a glider leads goes on four legs and is fitted as a beast is. One a
-///   bird leads stands upright in a capsule of its own: as tall as the bird
-///   stands to the top of its head, its radius half its trunk's width, and
-///   the run, the mass and the jump sized as a beast's are. Not by the
+///   decodes is the one this client stands on. One that flies, on the wings
+///   its species has or its owner gave it, gets a `flight` section as a winged
+///   body does (#2132). A beast whose skeleton does not rig keeps `base`.
+/// * **A winged body** (#1875) is fitted by its sort's posture. A bat or a
+///   glider goes on four legs and is fitted as a beast is. A bird stands
+///   upright in a capsule of its own: as tall as the bird stands to the top of
+///   its head, its radius half its trunk's width, and the run, the mass and the
+///   jump sized as a beast's are. Not by the
 ///   stature rule, whose clamps would stand a 0.3 m bird in a 0.76 m
 ///   capsule; the record's own floors hold it instead, so a body under about
 ///   0.2 m is the one thing taller than the capsule it stands in. Either way
@@ -99,13 +112,11 @@ const GLIDER_TAKEOFF: f32 = 2.0;
 /// meshing a body to measure one costs about a second, and this runs on
 /// every edit of the body (D3).
 pub fn fit_on_foot(body: &EngineAvatarRecord, base: &HumanoidParams) -> HumanoidParams {
-    match &body.archetype {
-        Archetype::Humanoid(params) => person(params.height, base),
-        Archetype::Animal(_) | Archetype::Quadruped(_) => {
-            beast(body, base).unwrap_or_else(|| base.clone())
-        }
-        Archetype::Winged(params) => winged(body, params, base).unwrap_or_else(|| base.clone()),
-        Archetype::Unknown { .. } => person(UNKNOWN_STATURE, base),
+    match (RiggedKind::of_record(body), &body.archetype) {
+        (RiggedKind::Beast, _) => beast(body, base).unwrap_or_else(|| base.clone()),
+        (RiggedKind::Winged(sort), _) => winged(body, sort, base).unwrap_or_else(|| base.clone()),
+        (_, Archetype::Humanoid(params)) => person(params.height, base),
+        _ => person(UNKNOWN_STATURE, base),
     }
 }
 
@@ -123,11 +134,12 @@ fn person(stature: f32, base: &HumanoidParams) -> HumanoidParams {
 /// A beast's fit, or `None` for a skeleton the engine cannot rig or one with
 /// no girdle for a fore or a hind leg.
 fn beast(body: &EngineAvatarRecord, base: &HumanoidParams) -> Option<HumanoidParams> {
-    lying(&Rig::from_skeleton(&body.skeleton()).ok()?, base)
+    let rig = Rig::from_skeleton(&body.skeleton()).ok()?;
+    Some(flying(body, lying(&rig, base)?, base))
 }
 
 /// The capsule lying along `rig`'s trunk, and what its size gives it: a
-/// beast's fit, and a winged body's a bat or a glider leads.
+/// beast's fit, and a bat's or a glider's.
 fn lying(rig: &Rig, base: &HumanoidParams) -> Option<HumanoidParams> {
     let trunk = Trunk::of(rig)?;
     let mut p = base.clone();
@@ -164,30 +176,42 @@ fn sized(p: &mut HumanoidParams, rig: &Rig, radius: f32, length: f32) {
 }
 
 /// A winged body's fit (#1875), or `None` for a skeleton the engine cannot
-/// rig: by its leading family's posture, with the flight section its body
-/// flies by - the numbers its body sizes refitted, and the handling of a
-/// section `base` already carries kept ([`FlightParams::keep_handling`]).
+/// rig: by its sort's posture, with the flight section its body flies by
+/// ([`flying`]).
 fn winged(
     body: &EngineAvatarRecord,
-    params: &WingedParams,
+    sort: WingedFamily,
     base: &HumanoidParams,
 ) -> Option<HumanoidParams> {
     let rig = Rig::from_skeleton(&body.skeleton()).ok()?;
-    let kinship = Kinship::of(params);
-    let mut p = match kinship.leading {
+    let p = match sort {
         WingedFamily::Bird => upright(&rig, base)?,
         WingedFamily::Bat | WingedFamily::Glider => lying(&rig, base)?,
     };
-    let mut flight = winged_flight(&rig, kinship, p.stand_height());
+    Some(flying(body, p, base))
+}
+
+/// `p` with the flight section `body` flies by, where it flies: the numbers it
+/// sizes afresh, and the handling of a section `base` already carries kept
+/// ([`FlightParams::keep_handling`]).
+fn flying(
+    body: &EngineAvatarRecord,
+    mut p: HumanoidParams,
+    base: &HumanoidParams,
+) -> HumanoidParams {
+    let Some(by) = body.flier() else {
+        return p;
+    };
+    let mut flight = winged_flight(by, body.wingbeat(), p.stand_height());
     if let Some(owned) = &base.flight {
         flight.keep_handling(owned);
     }
     p.flight = Some(flight);
     p.sanitize();
-    Some(p)
+    p
 }
 
-/// The upright capsule a bird-led body stands in (#1875), and what its size
+/// The upright capsule a bird stands in (#1875), and what its size
 /// gives it: as tall as the body stands, to the top of its head, and as wide
 /// as its trunk. `None` for a rig with no trunk.
 fn upright(rig: &Rig, base: &HumanoidParams) -> Option<HumanoidParams> {
@@ -216,13 +240,13 @@ fn upright(rig: &Rig, base: &HumanoidParams) -> Option<HumanoidParams> {
     Some(p)
 }
 
-/// The flight section a winged body on `rig` flies by (#1875), standing
-/// `stand_height` m tall: [`FlightParams::for_height`]'s speeds, its flap
-/// power by its families ([`FLAP_POWER`]), and its wingbeat the engine's own
-/// ([`engine_wingbeat`]). The two wingbeat laws differ - `for_height` keys
-/// the beat on how tall the collider stands, the engine on the trunk's
-/// length - and left unfitted the flap key's beat ran about 1.7 times the
-/// one the wings are drawn at.
+/// The flight section a body flies by (#1875), standing `stand_height` m tall:
+/// [`FlightParams::for_height`]'s speeds, its flap power by its sort
+/// ([`flap_power`]), and its wingbeat `rate` the engine's own
+/// ([`EngineAvatarRecord::wingbeat`]). The two wingbeat laws differ -
+/// `for_height` keys the beat on how tall the collider stands, the engine on
+/// the trunk's length - and left unfitted the flap key's beat ran about 1.7
+/// times the one the wings are drawn at.
 ///
 /// **A beat's push keeps the push a second `for_height` gives** (#1877): the
 /// flap key beats `beat_speed` at `wingbeat_rate`, so a slower beat pushes
@@ -233,53 +257,41 @@ fn upright(rig: &Rig, base: &HumanoidParams) -> Option<HumanoidParams> {
 /// 1.7 m/s and glides at its trim; an owl 1.05 against 0.78, near the
 /// stand-in's metre a second the prototype was accepted at.
 ///
-/// **A weak flapper pushes as a bat's power does** ([`WEAKEST_PUSH`]), and
-/// **a body that cannot flap leaps** ([`GLIDER_TAKEOFF`]).
-pub(crate) fn winged_flight(rig: &Rig, kinship: Kinship, stand_height: f32) -> FlightParams {
-    let mut flight = FlightParams::for_height(stand_height);
-    flight.flight_power = Fp(if kinship.flaps() {
-        kinship.mix(FLAP_POWER.0, FLAP_POWER.1, FLAP_POWER.2)
-    } else {
-        0.0
-    });
-    if let Some(rate) = engine_wingbeat(rig, kinship).filter(|rate| *rate > 0.0) {
+/// **A bird is as large as its trunk says, not as it stands** (#2131): the
+/// half of a flamingo is legs, and taken by its 1.4 m it flapped along the
+/// ground under its stall. The engine's beat is that measure, so a bird's
+/// speeds are read off it.
+///
+/// **A weak flapper pushes as a bat's power does** ([`WEAKEST_PUSH`]), **a
+/// heavy one as a middling bird** ([`LEAST_PUSH`]), and **a body that cannot flap
+/// leaps** ([`GLIDER_TAKEOFF`]).
+fn winged_flight(by: Flier, rate: Option<f32>, stand_height: f32) -> FlightParams {
+    let rate = rate.filter(|rate| *rate > 0.0);
+    let height = match (by, rate) {
+        (Flier::Bird, Some(rate)) => {
+            let own = FlightParams::for_height(REFERENCE_HEIGHT_M).wingbeat_rate.0;
+            REFERENCE_HEIGHT_M * (rate / own).powf(1.0 / RATE_EXPONENT)
+        }
+        _ => stand_height,
+    };
+    let mut flight = FlightParams::for_height(height);
+    flight.flight_power = Fp(flap_power(by));
+    if let Some(rate) = rate {
         flight.beat_speed = Fp(flight.beat_speed.0 * flight.wingbeat_rate.0 / rate);
         flight.wingbeat_rate = Fp(rate);
     }
     if flight.can_flap() {
         flight.beat_speed =
             Fp(flight.beat_speed.0 * (WEAKEST_PUSH / flight.flight_power.0).max(1.0));
+        if by != Flier::Bat {
+            let least = LEAST_PUSH / flight.wingbeat_rate.0;
+            flight.beat_speed = Fp(flight.beat_speed.0.max(least));
+        }
     } else {
         flight.takeoff_speed = Fp(flight.takeoff_speed.0 * GLIDER_TAKEOFF);
     }
     flight.sanitize();
     flight
-}
-
-/// The cruise beat a body on `rig` of `kinship` flaps at, beats a second, as
-/// the engine draws it: one frame of its own driver told to flap, read back
-/// off what it posed ([`symbios_avatar::Flown::rate`]). A rig of a skeleton
-/// has no wings - they are grown with the mesh - so it is lent an empty set
-/// carrying the kinship: the beat reads the families and the trunk, which
-/// are the skeleton's, and nothing grown. About a tenth of a millisecond,
-/// where building the body to fly it is about a quarter of a second.
-fn engine_wingbeat(rig: &Rig, kinship: Kinship) -> Option<f32> {
-    let mut rig = rig.clone();
-    rig.wings = Some(Wings {
-        kinship: Some(kinship),
-        ..Wings::default()
-    });
-    let mut driver = Driver::seeded(0);
-    let inputs = Inputs {
-        delta: 1.0 / 60.0,
-        flight: Some(Flight::new(FlightMode::Flap)),
-        ..Default::default()
-    };
-    driver.drive(&rig, &inputs, level_ground);
-    driver
-        .flight(&rig)
-        .map(|flown| flown.rate)
-        .filter(|rate| rate.is_finite())
 }
 
 /// A beast's trunk, as its collider is cut from it (m).
@@ -426,9 +438,66 @@ pub fn winged_on_foot(record: &crate::pds::AvatarRecord) -> Option<&HumanoidPara
         .then_some(&**p)
 }
 
-/// Stand an on-foot record back on the shape its body takes, on its owner's
-/// client (#1802, #1803): the owner's defence against another client
-/// writing the preset and the body apart.
+/// Whether `body` flies by what it is or was given: a bird, a bat, a glider, a
+/// griffin, a wolf with wings (#2132). A person or a beast may carry a flight
+/// section all the same (#1861).
+pub fn flies_by_itself(body: &EngineAvatarRecord) -> bool {
+    body.flier().is_some()
+}
+
+/// How the body `record` wears flies, if it does ([`flies_by_itself`]).
+pub fn worn_flier(record: &crate::pds::AvatarRecord) -> Option<Flier> {
+    worn_body(record).and_then(EngineAvatarRecord::flier)
+}
+
+/// How far a collider may be off the one its body takes and still be its own:
+/// this share of how tall the body stands, and this much more (m), which is the
+/// wire's grid and an engine's last touch on a species.
+const OWN_COLLIDER: (f32, f32) = (0.02, 0.005);
+
+/// How far a run or a jump carried over from another body may be off the new
+/// body's own and still be taken for it.
+const OWN_PACE: f32 = 0.2;
+
+/// Whether `p` stands on the collider of another body than the one `fit` was
+/// cut for.
+fn is_of_another_body(p: &HumanoidParams, fit: &HumanoidParams) -> bool {
+    let off = OWN_COLLIDER.0 * fit.stand_height() + OWN_COLLIDER.1;
+    let far = |own: Fp, other: Fp| (own.0 - other.0).abs() > off;
+    let shape = match (&p.shape, &fit.shape) {
+        (
+            OnFootShape::Lying { height, ahead },
+            OnFootShape::Lying {
+                height: tall,
+                ahead: before,
+            },
+        ) => far(*height, *tall) || far(*ahead, *before),
+        _ => p.is_lying() != fit.is_lying(),
+    };
+    shape || far(p.capsule_radius, fit.capsule_radius) || far(p.capsule_length, fit.capsule_length)
+}
+
+/// `fit` for a body that takes the place of the one `p` was cut for: it runs as
+/// fast for its size as that one did and jumps as high. Within [`OWN_PACE`] of
+/// what the new body does by itself that is what it does: nobody had tuned it.
+fn carried_over(p: &HumanoidParams, mut fit: HumanoidParams) -> HumanoidParams {
+    let own = |carried: f32, own: Fp| {
+        if (carried - own.0).abs() <= OWN_PACE * own.0 || !carried.is_finite() {
+            own
+        } else {
+            Fp(carried).on_wire()
+        }
+    };
+    let taller = fit.stand_height() / p.stand_height().max(f32::EPSILON);
+    fit.walk_speed = own(p.walk_speed.0 * taller.sqrt(), fit.walk_speed);
+    let heavier = fit.mass.0 / p.mass.0.max(f32::EPSILON);
+    fit.jump_impulse = own(p.jump_impulse.0 * heavier, fit.jump_impulse);
+    fit.sanitize();
+    fit
+}
+
+/// Stand an on-foot record back on the shape its body takes (#1802, #1803):
+/// the defence against a preset and a body written apart.
 ///
 /// * **A four-legged beast whose preset is not lying** - a client older
 ///   than the shape reads a lying record, drops the key it does not know
@@ -442,21 +511,31 @@ pub fn winged_on_foot(record: &crate::pds::AvatarRecord) -> Option<&HumanoidPara
 ///   which the beast's fit had replaced. A flight section, which a person
 ///   may wear (#1861), is kept.
 /// * **A winged body** (#1875) whose preset lies or stands against its
-///   leading family's posture - a client older than the shape dropped a
-///   bat's - is refitted to its body. One whose collider is its posture's
-///   but whose flight section is gone - a client older than the section
+///   sort's posture - a client older than the shape dropped a bat's - is
+///   refitted to its body. One whose collider is its own but whose flight
+///   section is gone - a client older than the section
 ///   dropped the key it did not know (#1861) - gets back the section its body
 ///   flies by ([`fit_on_foot`]'s), and nothing else of its preset moves. A
 ///   winged body's kind can be read off its record, so its section can be
 ///   given back; a generator body's visuals are no sound witness of wings,
 ///   and nothing gives one a section it was not given.
+/// * **A beast or a winged body on another body's collider** (#2131): saved
+///   before there were species, its body is read as the nearest one, and an owl
+///   that stood 2.7 m is an eagle owl of 1.2 m now. It walked, swam and was
+///   filmed as the larger bird until its body was next edited. It is refitted,
+///   and runs and jumps as it did for its size ([`carried_over`]).
 ///
-/// Says whether it refitted. A person standing, a beast already lying, a
-/// winged body standing as its posture does with its section, a body this
-/// build cannot read, a vehicle and a body not resolved yet are left as they
-/// are. Only the owner's client runs it, where its own record is installed:
-/// a peer's record is drawn as it was published. Every fit is deterministic,
-/// so a record refitted twice is refitted to the same bytes.
+/// Says whether it refitted. A person standing, a beast and a winged body on a
+/// collider of their own, a body this build cannot read, a vehicle and a body
+/// not resolved yet are left as they are.
+///
+/// **Everybody runs it on every record they read**
+/// ([`crate::pds::fetch_avatar_record`]), and the owner's client where its own
+/// is installed. The collider says how far below its chassis a body hangs: were
+/// it the owner's client alone that put it right, who joined them later and
+/// read what is published would see the owl sunk 0.7 m into the ground. Every
+/// fit is deterministic, so all arrive at the same one, and a record refitted
+/// twice is refitted to the same bytes.
 pub fn restore_body_shape(record: &mut crate::pds::AvatarRecord) -> bool {
     let Some(body) = worn_body(record) else {
         return false;
@@ -464,17 +543,17 @@ pub fn restore_body_shape(record: &mut crate::pds::AvatarRecord) -> bool {
     let super::LocomotionConfig::Humanoid(p) = &record.locomotion else {
         return false;
     };
-    let fit = match body.archetype {
-        Archetype::Animal(_) | Archetype::Quadruped(_) if !p.is_lying() => {
-            Some(fit_on_foot(body, p)).filter(HumanoidParams::is_lying)
-        }
-        Archetype::Humanoid(_) if p.is_lying() => follow(body, None, p, &mut None),
-        Archetype::Winged(_) => {
-            let on_four = RiggedKind::of_record(body).on_four();
+    let kind = RiggedKind::of_record(body);
+    let fit = match kind {
+        RiggedKind::Person if p.is_lying() => follow(body, None, p, &mut None),
+        RiggedKind::Beast | RiggedKind::Winged(_) => {
+            let on_four = kind.on_four();
             let fit = fit_on_foot(body, p);
             if p.is_lying() != on_four {
                 Some(fit).filter(|fit| fit.is_lying() == on_four)
-            } else if !p.flies() {
+            } else if is_of_another_body(p, &fit) {
+                Some(carried_over(p, fit))
+            } else if !p.flies() && flies_by_itself(body) {
                 fit.flight.map(|flight| HumanoidParams {
                     flight: Some(flight),
                     ..(**p).clone()
@@ -569,9 +648,9 @@ impl RunAnchor {
 ///   as it is, since nothing says whether it was tuned. A body becoming a
 ///   beast takes the beast's own run (D4), whatever the person ran at.
 /// * **A winged body** (#1875) is followed as a beast is - its collider by
-///   its leading family's posture, its mass, its jump and the flight numbers
+///   its sort's posture, its mass, its jump and the flight numbers
 ///   its body sizes from the body on every edit, and its run as its owner
-///   left it - across a change of family too, a bird made a bat. The flight
+///   left it - across a change of sort too, a bird made a bat. The flight
 ///   section's handling - stamina, recovery, glide ratio, bank, roll and
 ///   pitch - is its owner's, kept through every edit
 ///   ([`FlightParams::keep_handling`]). A body becoming winged takes its own
@@ -584,9 +663,10 @@ impl RunAnchor {
 ///   body before the edit** (#1875), section or not: a bird stands in a
 ///   capsule of its own, which the stature rule replaces. Told by `before`'s
 ///   kind, never by the preset's section - a person or a beast may fly
-///   (#1861), and keeps its section through every edit of its body - and only
-///   a winged body's section, sized for its wings, is dropped: a winged body
-///   made a person or a beast flies no more.
+///   (#1861), and keeps its section through every edit of its body that leaves
+///   it without wings - and only a section sized for wings is dropped: a winged
+///   body made a person or a beast flies no more, nor does a wolf whose wings
+///   are taken off, whatever it flew by before it was given them.
 /// * **A person standing up** is never refitted: their capsule is
 ///   whatever its owner set, and an edit of their body moves none of it,
 ///   their flight section included.
@@ -604,30 +684,28 @@ pub fn follow(
     // Whether the preset was a winged body's: told by the body before the
     // edit, never by the preset's section, which any on-foot body may wear
     // (#1861) - a person or a beast that flies was never winged.
-    let was_winged = before.is_some_and(|before| matches!(before.archetype, Archetype::Winged(_)));
-    let fit = match &body.archetype {
-        Archetype::Animal(_) | Archetype::Quadruped(_) | Archetype::Winged(_) => {
-            let derive = |body: &EngineAvatarRecord| match &body.archetype {
-                Archetype::Animal(_) | Archetype::Quadruped(_) => beast(body, p).map(|mut fit| {
-                    // A winged body's section was sized for its wings: the
-                    // beast it became does not fly by it.
-                    if was_winged {
+    let flew = before.is_some_and(flies_by_itself);
+    let kind = RiggedKind::of_record(body);
+    let fit = match kind {
+        RiggedKind::Beast | RiggedKind::Winged(_) => {
+            let derive = |body: &EngineAvatarRecord| match RiggedKind::of_record(body) {
+                RiggedKind::Beast => beast(body, p).map(|mut fit| {
+                    // A section was sized for the wings it had: without any
+                    // it does not fly by it.
+                    if flew && !flies_by_itself(body) {
                         fit.flight = None;
                     }
                     fit
                 }),
-                Archetype::Winged(params) => winged(body, params, p),
+                RiggedKind::Winged(sort) => winged(body, sort, p),
                 _ => None,
             };
             let mut fit = derive(body)?;
             // The body before the edit, when the preset was fitted to its
             // kind: a lying beast's, a flying winged body's.
-            let was = before.filter(|before| match (&body.archetype, &before.archetype) {
-                (
-                    Archetype::Animal(_) | Archetype::Quadruped(_),
-                    Archetype::Animal(_) | Archetype::Quadruped(_),
-                ) => p.is_lying(),
-                (Archetype::Winged(_), Archetype::Winged(_)) => p.flies(),
+            let was = before.filter(|before| match (kind, RiggedKind::of_record(before)) {
+                (RiggedKind::Beast, RiggedKind::Beast) => p.is_lying(),
+                (RiggedKind::Winged(_), RiggedKind::Winged(_)) => p.flies(),
                 _ => false,
             });
             *anchor = match was {
@@ -645,14 +723,14 @@ pub fn follow(
             };
             fit
         }
-        Archetype::Humanoid(_) if p.is_lying() || was_winged => {
+        RiggedKind::Person if p.is_lying() || flew => {
             *anchor = None;
             let person = HumanoidParams::default();
             let base = HumanoidParams {
                 mass: person.mass,
                 jump_impulse: person.jump_impulse,
                 walk_speed: person.walk_speed,
-                flight: p.flight.clone().filter(|_| !was_winged),
+                flight: p.flight.clone().filter(|_| !flew),
                 ..p.clone()
             };
             fit_on_foot(body, &base)
@@ -747,16 +825,51 @@ pub fn default_beast(beast: Beast) -> EngineAvatarRecord {
     }
 }
 
-/// The default body of `family`, as the engine's family picker makes one -
-/// the owl, the fruit bat and the sugar glider (#1875).
+/// A plain one of each sort that flies (#1875): an eagle owl, a fruit bat and a
+/// sugar glider.
 #[cfg(any(test, feature = "test-kit"))]
 pub fn default_winged(family: WingedFamily) -> EngineAvatarRecord {
-    let mut params = WingedParams::default();
-    params.set_kind(family, None, 0.0);
+    let name = match family {
+        WingedFamily::Bird => "eagle owl",
+        WingedFamily::Bat => "fruit bat",
+        WingedFamily::Glider => "sugar glider",
+    };
+    let species = symbios_avatar::animal::species::named(name).expect("a species that flies");
     EngineAvatarRecord {
-        archetype: Archetype::Winged(params),
+        archetype: Archetype::Animal(symbios_avatar::AnimalParams::of(species)),
         ..EngineAvatarRecord::default()
     }
+}
+
+/// `body`, an animal, with its slider for the size at `size`, `-1..=1`.
+#[cfg(any(test, feature = "test-kit"))]
+pub fn at_size(mut body: EngineAvatarRecord, size: f32) -> EngineAvatarRecord {
+    let Archetype::Animal(params) = &mut body.archetype else {
+        unreachable!("an animal");
+    };
+    params.traits.size = size;
+    body
+}
+
+/// A plain one of every species that flies, under its name: the birds, the bats
+/// and the glider, the griffins and the dragons, and a wolf that was given wings.
+#[cfg(any(test, feature = "test-kit"))]
+pub fn every_flier() -> Vec<(&'static str, EngineAvatarRecord)> {
+    use symbios_avatar::animal::species;
+    let body = |species| EngineAvatarRecord {
+        archetype: Archetype::Animal(symbios_avatar::AnimalParams::of(species)),
+        ..EngineAvatarRecord::default()
+    };
+    let mut fliers: Vec<_> = species::ALL
+        .iter()
+        .map(|species| (species.name, body(species)))
+        .filter(|(_, body)| flies_by_itself(body))
+        .collect();
+    let mut wolf = body(species::named("wolf").expect("a wolf"));
+    wolf.extras
+        .push(symbios_avatar::extras::Extra::new("wings", "raven"));
+    fliers.push(("wolf with wings", wolf));
+    fliers
 }
 
 /// A record wearing `body`, resolved, on foot with its locomotion fitted to
@@ -779,6 +892,8 @@ pub fn fitted_record(body: EngineAvatarRecord) -> crate::pds::AvatarRecord {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use symbios_avatar::anim::driver::{Driver, Inputs, level_ground};
+    use symbios_avatar::anim::{Flight, FlightMode};
     fn beast_of(beast: Beast) -> EngineAvatarRecord {
         default_beast(beast)
     }
@@ -1205,65 +1320,113 @@ mod tests {
         assert_eq!(untuned.carry(now), now);
     }
 
-    /// A winged body of `family`, crossed with `hybrid` at `blend` when one
-    /// is named, at `size` when one is: the family picker's body, the blend
-    /// set exactly (a change of kind would round it into its own range).
-    fn winged_body(
-        family: WingedFamily,
-        hybrid: Option<(WingedFamily, f32)>,
-        size: Option<f32>,
-    ) -> EngineAvatarRecord {
-        let mut body = default_winged(family);
-        let Archetype::Winged(params) = &mut body.archetype else {
-            unreachable!("winged");
-        };
-        if let Some((other, blend)) = hybrid {
-            params.set_kind(family, Some(other), blend);
-            params.blend = blend;
-        }
-        if let Some(size) = size {
-            params.size = size;
-        }
+    /// Every winged body the fit is asked of: one of each species that flies,
+    /// and has no other four legs.
+    fn winged_bodies() -> impl Iterator<Item = (WingedFamily, &'static str, EngineAvatarRecord)> {
+        every_flier()
+            .into_iter()
+            .filter_map(|(name, body)| match RiggedKind::of_record(&body) {
+                RiggedKind::Winged(sort) => Some((sort, name, body)),
+                _ => None,
+            })
+    }
+
+    /// Every beast that flies: the griffins, the dragons and what was given
+    /// wings.
+    fn flying_beasts() -> Vec<(&'static str, EngineAvatarRecord)> {
+        let mut own = every_flier();
+        own.retain(|(_, body)| RiggedKind::of_record(body) == RiggedKind::Beast);
+        own
+    }
+
+    /// `body` with nothing on its back, whatever its species is born with.
+    fn without_wings(body: &EngineAvatarRecord) -> EngineAvatarRecord {
+        use symbios_avatar::extras::{Extra, NONE};
+        let mut body = body.clone();
+        body.extras.retain(|extra| extra.kind != "wings");
+        body.extras.push(Extra::new("wings", NONE));
         body
     }
 
-    /// Every winged body the fit is asked of: each family's own, and the
-    /// crosses either side of an even blend and on it.
-    fn winged_bodies() -> Vec<(String, EngineAvatarRecord)> {
-        use WingedFamily::{Bat, Bird, Glider};
-        let mut bodies: Vec<(String, EngineAvatarRecord)> = [Bird, Bat, Glider]
-            .into_iter()
-            .map(|family| (format!("{family:?}"), winged_body(family, None, None)))
-            .collect();
-        for (family, other) in [(Bird, Bat), (Bird, Glider), (Bat, Glider), (Bat, Bird)] {
-            for blend in [0.49, 0.5, 0.51] {
-                bodies.push((
-                    format!("{family:?} x {other:?} at {blend}"),
-                    winged_body(family, Some((other, blend)), None),
-                ));
-            }
-        }
-        bodies
-    }
-
-    fn leading(body: &EngineAvatarRecord) -> WingedFamily {
-        let Archetype::Winged(params) = &body.archetype else {
-            unreachable!("winged");
-        };
-        Kinship::of(params).leading
-    }
-
-    /// **A winged body is fitted by its leading family's posture** (#1875,
-    /// the owner's decision on #1859): a bat- or a glider-led body exactly as
-    /// a beast of its trunk is, lying girdle to girdle; a bird-led one
-    /// upright, as tall as it stands to the top of its head and as wide as its
-    /// trunk - every family, and every cross either side of an even blend
-    /// and on it, which its second family leads. Every one is given a flight
-    /// section, and a bird's mass and run are its size's as a beast's are.
+    /// **A beast that flies is fitted as a beast and flies as itself** (#2132):
+    /// a griffin lies in a beast's collider and runs a beast's run, and has a
+    /// flight section on top, at the full power of a bird and beating as its
+    /// own wings do. A plain wolf has none.
     #[test]
-    fn a_winged_body_gets_its_leading_familys_shape() {
+    fn a_beast_that_flies_is_fitted_a_flight() {
+        let fliers = flying_beasts();
+        let names: Vec<&str> = fliers.iter().map(|(name, _)| *name).collect();
+        for name in [
+            "griffin",
+            "hippogriff",
+            "pegasus",
+            "dragon",
+            "eastern dragon",
+        ] {
+            assert!(names.contains(&name), "{name} flies: {names:?}");
+        }
+        for (name, body) in &fliers {
+            let fit = fit_on_foot(body, &HumanoidParams::default());
+            assert!(fit.is_lying(), "{name} lies in its collider");
+            let flight = fit.flight.as_ref().expect("a flight section");
+            assert!(flight.can_flap(), "{name}");
+            assert_eq!(flight.flight_power.0, 1.0, "{name}");
+            let engine = body.wingbeat().expect("an engine beat");
+            assert!(
+                (flight.wingbeat_rate.0 / engine - 1.0).abs() < 0.05,
+                "{name}: the key beats {:.2} a second, the wings {engine:.2}",
+                flight.wingbeat_rate.0
+            );
+            assert_eq!(fit_on_foot(body, &fit), fit, "{name}: a refit moved it");
+        }
+        let wolf = beast_of(Beast::Wolf);
+        assert!(!fit_on_foot(&wolf, &HumanoidParams::default()).flies());
+    }
+
+    /// **A beast's flight comes and goes with its wings** (#2132): given a
+    /// pair it flies, on the collider and the run it had; without them it goes
+    /// on foot again, a griffin too; and one on foot whose owner had set it to
+    /// fly keeps that through an edit, since no wings brought it.
+    #[test]
+    fn a_beasts_flight_comes_and_goes_with_its_wings() {
+        for (name, winged) in flying_beasts() {
+            let plain = without_wings(&winged);
+            if flies_by_itself(&plain) {
+                // An eastern dragon swims through the air without any.
+                assert_eq!(name, "eastern dragon");
+                continue;
+            }
+            let on_foot = fit_on_foot(&plain, &HumanoidParams::default());
+            assert!(!on_foot.flies(), "{name} without its wings");
+            let up = follow(&winged, Some(&plain), &on_foot, &mut None).expect("refitted");
+            assert!(up.flies(), "{name} was given wings");
+            let on_the_ground = HumanoidParams {
+                flight: None,
+                ..up.clone()
+            };
+            assert_eq!(on_the_ground, on_foot, "{name}: on foot it is as it was");
+            let down = follow(&plain, Some(&winged), &up, &mut None).expect("refitted");
+            assert_eq!(down, on_foot, "{name} lost its wings");
+
+            let set = HumanoidParams {
+                flight: Some(FlightParams::default()),
+                ..on_foot.clone()
+            };
+            let mut renamed = plain.clone();
+            renamed.name = String::from("Renamed");
+            assert_eq!(follow(&renamed, Some(&plain), &set, &mut None), None);
+        }
+    }
+
+    /// **A winged body is fitted by its sort's posture** (#1875, the owner's
+    /// decision on #1859): a bat or a glider exactly as a beast of its trunk is,
+    /// lying girdle to girdle; a bird upright, as tall as it stands to the top of
+    /// its head and as wide as its trunk. Every one is given a flight section,
+    /// and a bird's mass and run are its size's as a beast's are.
+    #[test]
+    fn a_winged_body_gets_the_shape_of_its_sort() {
         let base = HumanoidParams::default();
-        for (name, body) in winged_bodies() {
+        for (sort, name, body) in winged_bodies() {
             let fit = fit_on_foot(&body, &base);
             let rig = Rig::from_skeleton(&body.skeleton()).expect("a winged body rigs");
             assert!(fit.flies(), "{name}: no flight section");
@@ -1288,7 +1451,7 @@ mod tests {
             }
             let mut flightless = fit.clone();
             flightless.flight = None;
-            match leading(&body) {
+            match sort {
                 WingedFamily::Bird => {
                     assert_eq!(fit.shape, OnFootShape::Upright, "{name}");
                     let top = rig
@@ -1306,7 +1469,14 @@ mod tests {
                         fit.capsule_radius.0 < fit.total_height() * 0.5,
                         "{name}: a ball"
                     );
-                    assert!(fit.mass.0 < base.mass.0 * 0.5, "{name}: {} kg", fit.mass.0);
+                    // A person's, times the volume: a thunderbird is as tall as
+                    // a child of ten and broader.
+                    let share = 0.5 * (fit.total_height() / 0.9).powi(3).max(1.0);
+                    assert!(
+                        fit.mass.0 < base.mass.0 * share.min(0.8),
+                        "{name}: {} kg",
+                        fit.mass.0
+                    );
                     let run = Speed::from_froude(RUN_FROUDE).metres_per_second(&rig);
                     assert_eq!(fit.walk_speed, Fp(run).on_wire(), "{name}");
                 }
@@ -1323,47 +1493,47 @@ mod tests {
     }
 
     /// **A bird's capsule is the bird's, not a person's** (#1875): the
-    /// smallest bird the engine rolls - and every size up from it - stands in
+    /// smallest of every kind of bird - and every size up from it - stands in
     /// a capsule no taller than itself and two centimetres more, where the
     /// stature rule's clamps would have stood a 0.39 m owl in a 0.76 m one.
     /// The record's own floors hold under about 0.2 m, which no roll reaches.
     #[test]
     fn a_small_birds_capsule_is_no_taller_than_it_stands() {
-        let (smallest, largest) = symbios_avatar::plan::winged_size_range();
-        let steps = 12;
-        for step in 0..=steps {
-            let size = smallest + (largest - smallest) * step as f32 / steps as f32;
-            let body = winged_body(WingedFamily::Bird, None, Some(size));
-            let fit = fit_on_foot(&body, &HumanoidParams::default());
-            let rig = Rig::from_skeleton(&body.skeleton()).expect("rigs");
-            let top = rig
-                .joints
-                .iter()
-                .filter(|joint| !joint.marker)
-                .map(|joint| joint.position.y + joint.radius * joint.scale.y)
-                .fold(f32::MIN, f32::max);
-            assert!(
-                fit.stand_height() <= top + 0.02,
-                "a {size:.2} owl {top:.3} m tall stands in a {:.3} m capsule",
-                fit.stand_height()
-            );
-            if step == 0 {
-                let person = person(top, &HumanoidParams::default());
+        let birds = winged_bodies().filter(|(sort, ..)| *sort == WingedFamily::Bird);
+        let mut least = f32::MAX;
+        for (_, name, body) in birds {
+            for size in [-1.0, -0.5, 0.0, 0.5, 1.0] {
+                let body = at_size(body.clone(), size);
+                let fit = fit_on_foot(&body, &HumanoidParams::default());
+                let rig = Rig::from_skeleton(&body.skeleton()).expect("rigs");
+                let top = rig
+                    .joints
+                    .iter()
+                    .filter(|joint| !joint.marker)
+                    .map(|joint| joint.position.y + joint.radius * joint.scale.y)
+                    .fold(f32::MIN, f32::max);
                 assert!(
-                    person.total_height() > top + 0.3,
-                    "the premise: the stature rule stands it in {:.3} m",
-                    person.total_height()
+                    fit.stand_height() <= top + 0.02,
+                    "a {name} {top:.3} m tall stands in a {:.3} m capsule",
+                    fit.stand_height()
                 );
+                least = least.min(top);
             }
         }
+        let person = person(least, &HumanoidParams::default());
+        assert!(
+            person.total_height() > least + 0.3,
+            "the premise: the stature rule stands one of {least:.3} m in {:.3} m",
+            person.total_height()
+        );
     }
 
     /// **A winged fit is on the wire's grid, and refitting it moves nothing**
-    /// (#1875): every family and cross, the flight section included, read
+    /// (#1875): every species that flies, the flight section included, read
     /// back from its JSON as a peer reads it and fitted again over itself.
     #[test]
     fn a_winged_fit_is_idempotent_on_the_wire_grid() {
-        for (name, body) in winged_bodies() {
+        for (_, name, body) in winged_bodies() {
             let fit = fit_on_foot(&body, &HumanoidParams::default());
             let read_back: HumanoidParams =
                 serde_json::from_value(serde_json::to_value(&fit).expect("writes")).expect("reads");
@@ -1386,7 +1556,7 @@ mod tests {
             },
         )
         .expect("a winged body builds");
-        assert!(avatar.rig.wings.is_some(), "the premise: grown wings");
+        assert!(avatar.rig.flier().is_some(), "the premise: grown wings");
         let mut driver = Driver::seeded(9);
         for _ in 0..10 {
             let inputs = Inputs {
@@ -1400,20 +1570,20 @@ mod tests {
     }
 
     /// **The flap key beats at the rate the wings are drawn at** (#1875):
-    /// within 5 % of the engine's own beat for the built body, for the owl,
-    /// the bat, the glider and the crosses either side of an even blend.
+    /// within 5 % of the engine's own beat for the built body, whatever flies.
     /// Unfitted, the section's rate keyed on how tall the collider stands,
     /// which on a bat lying 0.2 m tall beat three times too fast: the premise,
     /// checked, that this can fail.
     #[test]
     fn a_winged_bodys_wingbeat_is_the_engines() {
         let mut worst_unfitted = 0.0f32;
-        for (name, body) in winged_bodies()
-            .into_iter()
-            .filter(|(name, _)| !name.contains("at 0.5") || name.starts_with("Bird x Bat"))
-        {
+        for (name, body) in every_flier() {
             let fit = fit_on_foot(&body, &HumanoidParams::default());
             let flight = fit.flight.as_ref().expect("a flight section");
+            // A glider has no beat.
+            if !flight.can_flap() {
+                continue;
+            }
             let drawn = drawn_wingbeat(&body);
             let off = flight.wingbeat_rate.0 / drawn - 1.0;
             assert!(
@@ -1431,34 +1601,25 @@ mod tests {
     }
 
     /// **The smallest winged body beats at the rate its wings are drawn at,
-    /// and pushes as hard a second** (#1885): every family and every cross
-    /// either side of an even blend and on it, from the record's size floor
-    /// up, is fitted the engine's own wingbeat to within 5 % - the flap key
-    /// beats as the wings do - and a beat's push times the wingbeat is the
+    /// and pushes as hard a second** (#1885): every species that flies, small
+    /// and large, is fitted the engine's own wingbeat to within 5 % - the flap
+    /// key beats as the wings do - and a beat's push times the wingbeat is the
     /// push a second [`FlightParams::for_height`] gives it (by
-    /// [`WEAKEST_PUSH`] for a weak flapper). The engine beats 22 to 24 a
-    /// second at the floor; held to 12 by the sanitiser, a tiny body's key beat
-    /// half as fast as its wings, and since its push a beat had been cut to
-    /// keep the push a second, it climbed on half its push.
+    /// [`WEAKEST_PUSH`] for a weak flapper). Held to 12 by the sanitiser, a tiny
+    /// body's key beat half as fast as its wings, and since its push a beat had
+    /// been cut to keep the push a second, it climbed on half its push.
     #[test]
     fn the_smallest_winged_body_beats_at_its_engine_rate() {
-        let (floor, _) = WingedParams::size_envelope();
         let mut fastest = 0.0f32;
-        for (name, body) in winged_bodies() {
-            for size in [floor, floor * 1.5, floor * 2.0] {
-                let mut body = body.clone();
-                let Archetype::Winged(params) = &mut body.archetype else {
-                    unreachable!("winged");
-                };
-                params.size = size;
-                let kinship = Kinship::of(params);
+        for (sort, name, body) in winged_bodies() {
+            for size in [-1.0, 0.0, 1.0] {
+                let body = at_size(body.clone(), size);
                 let fit = fit_on_foot(&body, &HumanoidParams::default());
                 let flight = fit.flight.as_ref().expect("a flight section");
                 if !flight.can_flap() {
                     continue;
                 }
-                let rig = Rig::from_skeleton(&body.skeleton()).expect("rigs");
-                let engine = engine_wingbeat(&rig, kinship).expect("an engine beat");
+                let engine = body.wingbeat().expect("an engine beat");
                 fastest = fastest.max(engine);
                 let label = format!("{name} at size {size:.3}");
                 assert!(
@@ -1466,6 +1627,10 @@ mod tests {
                     "{label}: the key beats {:.2} a second, the wings {engine:.2}",
                     flight.wingbeat_rate.0
                 );
+                // A bird's speeds are its beat's own; a bat's are its stand's.
+                if sort == WingedFamily::Bird {
+                    continue;
+                }
                 let unfitted = FlightParams::for_height(fit.stand_height());
                 let weak = (WEAKEST_PUSH / flight.flight_power.0).max(1.0);
                 let want = unfitted.beat_speed.0 * unfitted.wingbeat_rate.0 * weak;
@@ -1476,53 +1641,35 @@ mod tests {
                 );
             }
         }
-        println!("the fastest engine beat at the floor: {fastest:.2} a second");
-        assert!(
-            fastest > 12.0,
-            "the premise: {fastest:.2} a second at the floor"
-        );
+        println!("the fastest engine beat: {fastest:.2} a second");
     }
 
-    /// **A glider only glides; a bird flaps fully, a bat at 0.7, a cross by
-    /// its shares** (#1875, the owner's decision on #1859): a body a glider
-    /// leads has no flap power, so its take-off is the strong leap; any other
-    /// flaps by its families, a glider's share adding nothing.
+    /// **A glider only glides; a bird flaps fully, a bat at 0.7** (#1875, the
+    /// owner's decision on #1859): a glider has no flap power, so its take-off is
+    /// the strong leap.
     #[test]
-    fn a_winged_bodys_flap_power_is_its_families() {
-        use WingedFamily::{Bat, Bird, Glider};
-        let power = |body: &EngineAvatarRecord| {
-            fit_on_foot(body, &HumanoidParams::default())
-                .flight
-                .expect("a flight section")
-                .flight_power
-                .0
-        };
-        assert_eq!(power(&winged_body(Bird, None, None)), 1.0);
-        assert_eq!(power(&winged_body(Bat, None, None)), 0.7);
-        assert_eq!(power(&winged_body(Glider, None, None)), 0.0);
-        // A bird crossed 0.49 toward a bat: 0.51 of a bird and 0.49 of a bat.
-        let cross = power(&winged_body(Bird, Some((Bat, 0.49)), None));
-        assert!((cross - (0.51 + 0.49 * 0.7)).abs() < 1e-3, "{cross}");
-        // Led by the bird, a glider's share flaps nothing.
-        let cross = power(&winged_body(Bird, Some((Glider, 0.49)), None));
-        assert!((cross - 0.51).abs() < 1e-3, "{cross}");
-        // Led by the glider at an even blend or past it, nothing at all.
-        for blend in [0.5, 0.51] {
-            assert_eq!(power(&winged_body(Bird, Some((Glider, blend)), None)), 0.0);
-            assert_eq!(power(&winged_body(Bat, Some((Glider, blend)), None)), 0.0);
+    fn a_winged_bodys_flap_power_is_its_sorts() {
+        for (sort, name, body) in winged_bodies() {
+            let fit = fit_on_foot(&body, &HumanoidParams::default());
+            let flight = fit.flight.expect("a flight section");
+            let power = match sort {
+                WingedFamily::Bird => 1.0,
+                WingedFamily::Bat => 0.7,
+                WingedFamily::Glider => 0.0,
+            };
+            assert_eq!(flight.flight_power.0, power, "{name}");
+            assert_eq!(flight.can_flap(), sort != WingedFamily::Glider, "{name}");
         }
-        let glider = fit_on_foot(&winged_body(Glider, None, None), &HumanoidParams::default());
-        assert!(!glider.flight.expect("a section").can_flap());
     }
 
     /// **A winged body follows its edits as a beast does, across a change of
-    /// family too** (#1875): its collider, mass, flight section and untuned
+    /// sort too** (#1875): its collider, mass, flight section and untuned
     /// run are the new body's own, a bird made a bat lies down and a bat made
     /// a bird stands up; and a tuned run keeps its distance from the body's.
     #[test]
-    fn a_winged_body_follows_its_body_across_a_change_of_family() {
+    fn a_winged_body_follows_its_body_across_a_change_of_sort() {
         use WingedFamily::{Bat, Bird};
-        let (owl, bat) = (winged_body(Bird, None, None), winged_body(Bat, None, None));
+        let (owl, bat) = (default_winged(Bird), default_winged(Bat));
         let on_owl = fit_on_foot(&owl, &HumanoidParams::default());
         assert_eq!(
             follow(&bat, Some(&owl), &on_owl, &mut None),
@@ -1539,10 +1686,7 @@ mod tests {
         // An edit that sizes nothing moves nothing.
         assert_eq!(follow(&owl, Some(&owl), &on_owl, &mut None), None);
         // A grown bird runs further, and a tuned run keeps its share of it.
-        let mut grown = owl.clone();
-        if let Archetype::Winged(params) = &mut grown.archetype {
-            params.size *= 1.3;
-        }
+        let grown = at_size(default_winged(Bird), 1.0);
         let tuned = HumanoidParams {
             walk_speed: Fp(on_owl.walk_speed.0 * 1.5).on_wire(),
             ..on_owl.clone()
@@ -1571,7 +1715,7 @@ mod tests {
             ..HumanoidParams::default()
         };
         for family in [WingedFamily::Bird, WingedFamily::Bat, WingedFamily::Glider] {
-            let winged = winged_body(family, None, None);
+            let winged = default_winged(family);
             let own = fit_on_foot(&winged, &tuned_person);
             assert_eq!(
                 follow(&winged, Some(&person), &tuned_person, &mut None),
@@ -1655,6 +1799,63 @@ mod tests {
                 assert!(restore_body_shape(&mut stood), "{family:?}: left upright");
                 assert_eq!(stood, fitted, "{family:?}: refitted to another fit");
             }
+        }
+    }
+
+    /// **A body on another body's collider is refitted, and goes as it went for
+    /// its size** (#2131): an old owl of 2.7 m is read as an eagle owl of 1.2 m,
+    /// and stood in the capsule, weighed and flew as the larger one. A run or a
+    /// jump its owner had tuned keeps its distance from the body's own. A
+    /// collider a hair off its own is its own.
+    #[test]
+    fn a_body_on_another_bodys_collider_is_refitted() {
+        let bodies = [WingedFamily::Bird, WingedFamily::Bat, WingedFamily::Glider]
+            .map(|family| (format!("{family:?}"), default_winged(family)))
+            .into_iter()
+            .chain([Beast::Dog, Beast::Cat].map(|beast| (format!("{beast:?}"), beast_of(beast))));
+        for (name, body) in bodies {
+            let (small, large) = (at_size(body.clone(), -0.8), at_size(body, 0.8));
+            let own = fitted_record(small.clone());
+            let on_foot = |record: &crate::pds::AvatarRecord| {
+                let super::super::LocomotionConfig::Humanoid(p) = &record.locomotion else {
+                    unreachable!("on foot");
+                };
+                (**p).clone()
+            };
+            let was = fit_on_foot(&large, &HumanoidParams::default());
+            let want = on_foot(&own);
+            assert!(is_of_another_body(&was, &want), "the premise: {name}");
+
+            let mut stale = own.clone();
+            stale.locomotion = was.clone().into_config();
+            assert!(restore_body_shape(&mut stale), "{name}: left as it was");
+            assert_eq!(on_foot(&stale), want, "{name}");
+            assert!(!restore_body_shape(&mut stale), "{name}: refitted twice");
+
+            // Half as fast again as that body runs, and a jump as much higher.
+            let mut tuned = was;
+            tuned.walk_speed = Fp(tuned.walk_speed.0 * 1.5);
+            tuned.jump_impulse = Fp(tuned.jump_impulse.0 * 1.5);
+            stale.locomotion = tuned.into_config();
+            assert!(restore_body_shape(&mut stale), "{name}: the tuned one");
+            let kept = on_foot(&stale);
+            let ran = kept.walk_speed.0 / want.walk_speed.0;
+            assert!(
+                (1.3..=1.7).contains(&ran),
+                "{name}: runs {ran} times its own"
+            );
+            let jumped = kept.jump_impulse.0 / want.jump_impulse.0;
+            assert!(
+                (1.3..=1.7).contains(&jumped),
+                "{name}: jumps {jumped} times its own"
+            );
+
+            let mut near = own.clone();
+            let super::super::LocomotionConfig::Humanoid(p) = &mut near.locomotion else {
+                unreachable!("on foot");
+            };
+            p.capsule_length = Fp(p.capsule_length.0 + 0.003);
+            assert!(!restore_body_shape(&mut near), "{name}: a hair off");
         }
     }
 
@@ -1772,7 +1973,7 @@ mod tests {
     fn a_person_over_a_winged_fit_without_its_section_stands_up_as_a_person() {
         let person = crate::pds::avatar::wardrobe::engine_default_for_did("did:plc:follow");
         for family in [WingedFamily::Bird, WingedFamily::Bat, WingedFamily::Glider] {
-            let winged = winged_body(family, None, None);
+            let winged = default_winged(family);
             let own = fit_on_foot(&winged, &HumanoidParams::default());
             let bare = HumanoidParams {
                 flight: None,
@@ -1798,7 +1999,7 @@ mod tests {
     #[test]
     fn a_winged_bodys_handling_is_kept_and_its_size_refits() {
         for family in [WingedFamily::Bird, WingedFamily::Bat, WingedFamily::Glider] {
-            let winged = winged_body(family, None, None);
+            let winged = default_winged(family);
             let own = fit_on_foot(&winged, &HumanoidParams::default());
             let mut tuned = own.clone();
             let flight = tuned.flight.as_mut().expect("a winged fit flies");
@@ -1846,10 +2047,7 @@ mod tests {
             );
             let mut renamed = winged.clone();
             renamed.name = String::from("Renamed");
-            let mut grown = winged.clone();
-            if let Archetype::Winged(params) = &mut grown.archetype {
-                params.size *= 1.3;
-            }
+            let grown = at_size(default_winged(family), 1.0);
             for (edit, body) in [("renamed", &renamed), ("grown", &grown)] {
                 let refit = follow(body, Some(&winged), &tuned, &mut None).expect("refitted");
                 assert_eq!(

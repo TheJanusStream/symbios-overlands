@@ -31,8 +31,7 @@ use bevy_egui::egui;
 
 use super::fp_slider;
 use crate::pds::avatar::EngineAvatarRecord;
-use crate::pds::avatar::RiggedKind;
-use crate::pds::avatar::locomotion::carries_beast;
+use crate::pds::avatar::locomotion::{carries_beast, flies_by_itself};
 use crate::pds::{FlightParams, HumanoidParams};
 use crate::player::LocalMovement;
 
@@ -59,17 +58,17 @@ pub(super) enum OnFootBody {
     Person,
     /// A four-legged beast, its collider read out ([`carries_beast`]).
     Beast,
-    /// A winged body of any family: its collider read out, as fitted, and
-    /// its flight.
+    /// A body that flies, a bird or a griffin: its collider read out, as
+    /// fitted, and its flight.
     Winged,
 }
 
 impl OnFootBody {
-    /// The panel for the preset `p` under `body`: a winged body by its
-    /// record's kind, and otherwise a beast or a person as
+    /// The panel for the preset `p` under `body`: one that flies by what it is
+    /// or was given, and otherwise a beast or a person as
     /// [`carries_beast`] tells them.
     pub(super) fn of(body: Option<&EngineAvatarRecord>, p: &HumanoidParams) -> Self {
-        if body.is_some_and(|body| RiggedKind::of_record(body).is_winged()) {
+        if body.is_some_and(flies_by_itself) {
             Self::Winged
         } else if carries_beast(body, p) {
             Self::Beast

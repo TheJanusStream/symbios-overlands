@@ -812,7 +812,7 @@ pub(super) mod tests {
             panic!("the body does not build");
         };
         assert!(
-            back.parts.body.positions.is_empty() && back.parts.beast.is_none(),
+            back.parts.body.positions.is_empty() && back.parts.zones.is_empty(),
             "the worker's body kept what it was to drop"
         );
         (*here, *back, carried)

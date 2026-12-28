@@ -23,6 +23,7 @@
 //! ruff a collar fitted to the skin is not to be seen for hair.
 
 use std::borrow::Cow;
+use std::ops::RangeInclusive;
 
 use bevy::prelude::*;
 use symbios_avatar::rig::Role;
@@ -74,17 +75,24 @@ pub(super) fn carrier(avatar: &Avatar, socket: Socket) -> Option<usize> {
         // The engine's back is the first joint of the chest. The pad lies on
         // the bone after it, whose skin the next joint carries: on the first,
         // a sitting dog's back swings out from under it.
-        Socket::Back => avatar.rig.in_zone(Zone::Chest).get(1).copied(),
-        // The engine's neck is its lowest joint. On an animal in fur that is
-        // down in the ruff, against a pad's front edge; a collar goes higher,
-        // and round the first of several necks.
-        Socket::Neck if avatar.pelt.is_some() => {
+        // A worn wing's joints are the chest's as well, and no part of it.
+        Socket::Back => chest(&avatar.rig).nth(1),
+        // The engine's neck is its lowest joint: down in a wolf's ruff, against
+        // a pad's front edge, or in the opening of a tortoise's shell. A collar
+        // goes higher, and round the first of several necks.
+        Socket::Neck => {
             let rig = &avatar.rig;
             let mut necks = rig.in_zone(Zone::Neck).into_iter();
             necks.rfind(|&neck| !of_a_twin(rig, neck))
         }
         _ => socket.joint(&avatar.rig),
     }
+}
+
+/// The trunk's own joints of the chest, tail to head.
+fn chest(rig: &Rig) -> impl Iterator<Item = usize> + '_ {
+    rig.trunk()
+        .filter(|&joint| rig.joints[joint].zone == Zone::Chest)
 }
 
 /// Whether a joint is of a further head or tail, which goes with the first one's.
@@ -119,7 +127,12 @@ fn between_the_ears(avatar: &Avatar, joint: usize, across: Option<f32>) -> Optio
     let head = avatar.rig.joints[joint];
     let middle = (ears.left + ears.right) * 0.5;
     let reach = avatar.parts.surface.widest(joint).max(head.radius);
-    let skin = Hide::of(avatar).under(middle, reach).unwrap_or(middle.y);
+    // Whatever of the head stands there, however high: an elephant's rises a
+    // good way over its ears.
+    let skin = Hide::of(avatar)
+        .of_the_head(&avatar.rig)
+        .under(middle, reach..=reach * 4.0)
+        .unwrap_or(middle.y);
     let span = (ears.left - ears.right).length();
     Some(Transform {
         translation: Vec3::new(middle.x, skin + SKIN_AIR, middle.z) - head.position,
@@ -143,19 +156,9 @@ impl Ears {
     /// a spring at an ear's tip, on a joint of a beast's head. `None` for a
     /// body with no such pair, whatever else hangs off its head.
     fn of(rig: &Rig) -> Option<Self> {
-        if rig.anatomy.head != HeadKind::Beast {
-            return None;
-        }
-        let mut bases = rig
-            .joints
-            .iter()
-            .filter(|joint| joint.role == Role::Spring)
-            .filter_map(|tip| tip.parent)
-            .filter(|&base| {
-                rig.joints[base]
-                    .parent
-                    .is_some_and(|head| rig.joints[head].zone == Zone::Head)
-            });
+        let mut bases = Self::joints(rig)
+            .into_iter()
+            .filter(|&joint| rig.joints[joint].role != Role::Spring);
         let (left, right) = (bases.next()?, bases.next()?);
         Some(Self {
             head: rig.joints[left].parent?,
@@ -163,15 +166,41 @@ impl Ears {
             right: rig.joints[right].position,
         })
     }
+
+    /// The joints of both, base and tip: a spring at the end of a pair that
+    /// hangs from the head, alone on its base. An elephant's trunk is a chain
+    /// of springs, and none of its first two.
+    fn joints(rig: &Rig) -> Vec<usize> {
+        if rig.anatomy.head != HeadKind::Beast {
+            return Vec::new();
+        }
+        let has_more = |tip: usize| rig.joints.iter().any(|joint| joint.parent == Some(tip));
+        let mut joints = Vec::new();
+        for (tip, own) in rig.joints.iter().enumerate() {
+            let Some(base) = own.parent.filter(|_| own.role == Role::Spring) else {
+                continue;
+            };
+            let from_the_head = rig.joints[base]
+                .parent
+                .is_some_and(|head| rig.joints[head].zone == Zone::Head);
+            if from_the_head && !of_a_twin(rig, tip) && !has_more(tip) {
+                joints.extend([base, tip]);
+            }
+        }
+        joints.sort_unstable();
+        joints
+    }
 }
 
 /// The drawn skin, as far out as something worn on it lies.
 struct Hide<'a> {
     /// Each mesh of it, and where its vertices are.
     meshes: Vec<(&'a PolyMesh, Cow<'a, [Vec3]>)>,
-    /// Which joints are a further head's or tail's: nothing is worn on those,
-    /// and a collar cut to three necks at once would ring them all.
-    twins: Vec<bool>,
+    /// Which joints hold what nothing is worn on: a further head's or tail's,
+    /// since a collar cut to three necks at once would ring them all, and the
+    /// ears', which a bow stands between and a collar lies under, however far
+    /// an elephant's hang down.
+    left_out: Vec<bool>,
 }
 
 impl<'a> Hide<'a> {
@@ -202,19 +231,38 @@ impl<'a> Hide<'a> {
                 (mesh, lies)
             })
             .collect();
-        let mut twins = vec![false; avatar.rig.joints.len()];
+        let mut left_out = vec![false; avatar.rig.joints.len()];
         for twin in &avatar.rig.twins {
-            twins[twin.joint] = true;
+            left_out[twin.joint] = true;
         }
-        Self { meshes, twins }
+        for ear in Ears::joints(&avatar.rig) {
+            left_out[ear] = true;
+        }
+        Self { meshes, left_out }
     }
 
-    /// Whether a further head or tail holds this corner of a mesh.
-    fn of_a_twin(&self, mesh: &PolyMesh, corner: u32) -> bool {
-        self.twins.contains(&true)
+    /// No more of it than the head's, and the upper end of the neck's, which
+    /// holds the back of a short head.
+    fn of_the_head(mut self, rig: &Rig) -> Self {
+        let head = |joint: usize| rig.joints[joint].zone == Zone::Head;
+        let mut stays: Vec<bool> = (0..rig.joints.len()).map(head).collect();
+        for joint in (0..rig.joints.len()).filter(|&joint| head(joint)) {
+            if let Some(parent) = rig.joints[joint].parent {
+                stays[parent] = true;
+            }
+        }
+        for (out, stays) in self.left_out.iter_mut().zip(stays) {
+            *out |= !stays;
+        }
+        self
+    }
+
+    /// Whether a joint nothing is worn on holds this corner of a mesh.
+    fn is_left_out(&self, mesh: &PolyMesh, corner: u32) -> bool {
+        self.left_out.contains(&true)
             && mesh.skin.get(corner as usize).is_some_and(|hold| {
                 let most = hold.iter().max_by(|a, b| a.weight.total_cmp(&b.weight));
-                most.is_some_and(|own| self.twins[usize::from(own.joint)])
+                most.is_some_and(|own| self.left_out[usize::from(own.joint)])
             })
     }
 
@@ -223,14 +271,16 @@ impl<'a> Hide<'a> {
         self.meshes.iter().flat_map(|(mesh, lies)| {
             mesh.faces
                 .iter()
-                .filter(|face| !face.iter().any(|&corner| self.of_a_twin(mesh, corner)))
+                .filter(|face| !face.iter().any(|&corner| self.is_left_out(mesh, corner)))
                 .map(move |face| face.iter().map(move |&corner| lies[corner as usize]))
         })
     }
 
-    /// The highest skin on the vertical line through `point`, within `reach` of
-    /// it, in height: where something dropped there lands.
-    fn under(&self, point: Vec3, reach: f32) -> Option<f32> {
+    /// The highest skin on the vertical line through `point`, no further below
+    /// it and above it than `reach` says, in height: where something dropped
+    /// there lands.
+    fn under(&self, point: Vec3, reach: RangeInclusive<f32>) -> Option<f32> {
+        let reach = -reach.start()..=*reach.end();
         let at = Vec2::new(point.x, point.z);
         let mut top: Option<f32> = None;
         for mut face in self.faces() {
@@ -239,7 +289,7 @@ impl<'a> Hide<'a> {
             };
             for c in face {
                 if let Some(height) = height_on(at, corner, b, c)
-                    && (height - point.y).abs() <= reach
+                    && reach.contains(&(height - point.y))
                 {
                     top = Some(top.map_or(height, |top| top.max(height)));
                 }
@@ -256,24 +306,19 @@ impl<'a> Hide<'a> {
 /// scaled across and through so the bore follows a horse's narrow, deep neck
 /// as it does a cat's round one. The band's `+Z` turns to the throat.
 ///
-/// On an animal in fur it slips back along the bone to where that is thinnest,
-/// as a collar does: a young one's neck is so short that its upper end is cut
-/// together with the cheeks.
+/// It slips back along the bone to where that is thinnest, as a collar does: a
+/// young one's neck is so short that its upper end is cut together with the
+/// cheeks.
 fn collar(avatar: &Avatar, neck: usize, across: Option<f32>) -> Option<Transform> {
     let rig = &avatar.rig;
     let (start, end) = rig.bone(neck);
     let axis = (end - start).try_normalize()?;
     let reach = avatar.parts.surface.radius(neck, 1.0) * CUT_REACH;
     let hide = Hide::under_a_fur(avatar, PRESSED_BY_A_COLLAR);
-    let slips: &[f32] = if avatar.pelt.is_some() {
-        &[0.0, 0.2, 0.4, 0.6, 0.8]
-    } else {
-        &[0.0]
-    };
-    let (at, section, (half_side, half_deep)) = slips
-        .iter()
+    let (at, section, (half_side, half_deep)) = [0.0f32, 0.2, 0.4, 0.6, 0.8]
+        .into_iter()
         .filter_map(|slip| {
-            let at = end.lerp(start, *slip);
+            let at = end.lerp(start, slip);
             let section = Section::cut(&hide, at, axis, reach)?;
             let half = section.half_extents();
             Some((at, section, half))
@@ -301,7 +346,6 @@ fn collar(avatar: &Avatar, neck: usize, across: Option<f32>) -> Option<Transform
 /// mean.
 fn saddle(avatar: &Avatar, joint: usize, across: Option<f32>) -> Option<Transform> {
     let rig = &avatar.rig;
-    let joints = rig.in_zone(Zone::Chest);
     let (start, end) = rig.bone(joint);
     let middle = (start + end) * 0.5;
     let widest = avatar.parts.surface.widest(joint);
@@ -309,13 +353,14 @@ fn saddle(avatar: &Avatar, joint: usize, across: Option<f32>) -> Option<Transfor
     // A ruff is no slope: the pad lies along the back under it.
     let bare = Hide::under_a_fur(avatar, 0.0);
     // As far along as the pad runs, short of where the withers rise.
-    let withers = joints
-        .last()
-        .map_or(middle.z, |last| rig.joints[*last].position.z);
+    let withers = rig
+        .withers()
+        .map_or(middle.z, |last| rig.joints[last].position.z);
     let run = (widest * PAD_RUN).min((withers - middle.z) * 0.9);
     // Which way the skin runs there, tail to head.
     let lie = |at: Vec3| {
-        let skin = |z: f32| bare.under(Vec3::new(at.x, at.y + widest, z), widest * 1.5);
+        let reach = widest * 1.5..=widest * 1.5;
+        let skin = |z: f32| bare.under(Vec3::new(at.x, at.y + widest, z), reach.clone());
         Vec3::new(0.0, skin(at.z + run)? - skin(at.z - run)?, 2.0 * run).try_normalize()
     };
     let mut at = middle;
@@ -362,9 +407,8 @@ fn saddle(avatar: &Avatar, joint: usize, across: Option<f32>) -> Option<Transfor
 
 /// The joints the trunk runs along, tail to head.
 fn spine(rig: &Rig) -> Vec<Vec3> {
-    let mut spine: Vec<Vec3> = [Zone::Pelvis, Zone::Abdomen, Zone::Chest]
-        .into_iter()
-        .flat_map(|zone| rig.in_zone(zone))
+    let mut spine: Vec<Vec3> = rig
+        .trunk()
         .filter(|&joint| !of_a_twin(rig, joint))
         .map(|joint| rig.joints[joint].position)
         .collect();
@@ -468,7 +512,11 @@ pub(super) fn height_on(at: Vec2, a: Vec3, b: Vec3, c: Vec3) -> Option<f32> {
         return None;
     }
     let (s, t) = (w.perp_dot(v) / area, u.perp_dot(w) / area);
-    (s >= 0.0 && t >= 0.0 && s + t <= 1.0).then_some(a.y + (b.y - a.y) * s + (c.y - a.y) * t)
+    // Over an edge it lies over both sides of it: down the middle of a face the
+    // line runs along edges, and what neither side took it fell through.
+    const EDGE: f32 = 1e-4;
+    (s >= -EDGE && t >= -EDGE && s + t <= 1.0 + EDGE)
+        .then_some(a.y + (b.y - a.y) * s + (c.y - a.y) * t)
 }
 
 #[cfg(test)]
@@ -585,17 +633,7 @@ mod tests {
             let joint = carrier(avatar, Socket::Crown).expect("ears");
             let seated = seat(avatar, Socket::Crown, joint, EAR_SPAN_MM).expect("a seat");
             let at = world_of(avatar, joint, &seated);
-            // As the plan declares them, or for an animal of a species, which
-            // declares none, as its rig has them.
-            let (left, right) = match &avatar.parts.beast {
-                Some(beast) => {
-                    let head = rig.joints[beast.ears.head].position;
-                    (head + beast.ears.left.base, head + beast.ears.right.base)
-                }
-                None => Ears::of(rig)
-                    .map(|ears| (ears.left, ears.right))
-                    .expect("ears"),
-            };
+            let Ears { left, right, .. } = Ears::of(rig).expect("ears");
             let middle = (left + right) * 0.5;
             let span = (left - right).length();
             hold!(
@@ -604,18 +642,20 @@ mod tests {
                 "{family}: the seat {at} is not over the ears' midpoint {middle}"
             );
             let hit = rig.nearest_bone(at);
+            // A hedgehog's ears stand at the back of its small head, over the
+            // end of the neck.
             hold!(
                 wrong,
-                rig.joints[hit.joint].zone == Zone::Head,
+                matches!(rig.joints[hit.joint].zone, Zone::Head | Zone::Neck),
                 "{family}: the seat is nearest {:?}",
                 rig.joints[hit.joint].zone
             );
-            let near: Vec<Vec3> = avatar
-                .parts
-                .body
-                .positions
-                .iter()
-                .copied()
+            // The head's own skin there, and not the ears, which on a hare
+            // stand closer together than a bow is wide.
+            let head = Hide::under_a_fur(avatar, 0.0).of_the_head(rig);
+            let near: Vec<Vec3> = head
+                .faces()
+                .flatten()
                 .filter(|p| {
                     Vec2::new(p.x - at.x, p.z - at.z).length() < span * 0.2
                         && (p.y - at.y).abs() < span * 1.5
@@ -692,16 +732,17 @@ mod tests {
                 "{family}: the skin fills {filled:.3} of the bore"
             );
             // And by the engine's own measure of the neck, independent of the
-            // cut: a collar the size of the neck and not of something else.
+            // cut: a collar the size of the neck and not of something else, on a
+            // mammoth of the neck in its wool.
             let measured = avatar.parts.surface.radius(neck, 1.0);
             hold!(
                 wrong,
-                through > measured * 0.5 && through < measured * 1.9,
+                through > measured * 0.5 && through < measured * 2.5,
                 "{family}: a {through:.3} m bore on a {measured:.3} m neck"
             );
             hold!(
                 wrong,
-                across > measured * 0.35 && across < measured * 1.9,
+                across > measured * 0.35 && across < measured * 2.5,
                 "{family}: a {across:.3} m bore across a {measured:.3} m neck"
             );
             let hit = rig.nearest_bone(at);
@@ -736,18 +777,19 @@ mod tests {
             let at = world_of(avatar, chest, &seated);
             let up = seated.rotation * Vec3::Y;
             let along = seated.rotation * Vec3::Z;
-            // Within 20 degrees: a young corgi's back rises by 18 to its neck.
-            hold!(wrong, up.y > 0.94, "{family}: the pad faces {up}");
+            // Within 27 degrees: a young corgi's back rises by 18 to its neck,
+            // and a young giraffe's falls by 26 from there.
+            hold!(wrong, up.y > 0.89, "{family}: the pad faces {up}");
             hold!(
                 wrong,
-                along.z > 0.94,
+                along.z > 0.89,
                 "{family}: the pad runs along {along}"
             );
 
             // Between the hips and the withers. The nearest bone does not say:
             // over a corgi's thick fur that is the bone the neck rises by.
             let along_it = |joint: Option<&usize>| rig.joints[*joint.expect("a joint")].position.z;
-            let front = along_it(rig.in_zone(Zone::Chest).last());
+            let front = along_it(rig.withers().as_ref());
             let back = along_it(rig.in_zone(Zone::Pelvis).first());
             hold!(
                 wrong,
@@ -785,7 +827,7 @@ mod tests {
 
     /// **A body back from the browser's worker seats a prop as one built here
     /// does** (#1813): to the bit, on what the wire leaves out emptied - the
-    /// closed surface, its weights and zones, the declared head.
+    /// closed surface, its weights and zones.
     #[test]
     fn a_body_from_the_worker_seats_as_one_built_here() {
         const SOCKETS: [(Socket, u32); 3] = [
@@ -807,11 +849,6 @@ mod tests {
             parts.weights = Default::default();
             parts.zones.clear();
             parts.unwrap = Default::default();
-            parts.beast = None;
-            parts.tint.clear();
-            parts.fur = None;
-            parts.feet.clear();
-            parts.wings = None;
             assert_eq!(here, seats(&avatar), "{family}");
         }
     }

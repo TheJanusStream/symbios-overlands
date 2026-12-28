@@ -164,6 +164,30 @@ mod budget_tests {
         own + node.children.iter().map(triangles).sum::<u32>()
     }
 
+    /// A record is held to its bounds when it is read, so a cut outside them is
+    /// drawn at another size for everybody but the one who has just put it on: the
+    /// leg band, cut for 35 mm, came back as one of 50 (#2131).
+    #[test]
+    fn every_cut_is_read_back_as_it_was_worn() {
+        let mut checked = 0;
+        for entry in crate::ENTRIES {
+            let (Some(socket), Some(fit)) = (entry.wear_socket(), entry.wear_fit()) else {
+                continue;
+            };
+            let worn = AttachmentRecord::with_fit(entry.build(""), socket, Some(fit));
+            let mut read = worn.clone();
+            read.sanitize();
+            assert_eq!(
+                (read.fit_band_mm, read.fit_beast_mm),
+                (worn.fit_band_mm, worn.fit_beast_mm),
+                "{}",
+                entry.slug()
+            );
+            checked += 1;
+        }
+        assert!(checked >= 5, "only {checked} cuts");
+    }
+
     /// The #1092 guard: every registered wearable, worn exactly as the
     /// Wear button records it, fits both per-slot budgets - so a full
     /// 16-slot loadout can breach neither the 100 KiB record budget in

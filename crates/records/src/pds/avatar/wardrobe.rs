@@ -1474,31 +1474,20 @@ pub fn stop_test_body() -> EngineAvatarRecord {
 /// The engine body the seeded four-legged family builds through (#1808): an
 /// animal of the species the seed draws, as that seed rolls one of it.
 pub fn engine_beast_for_seed(seed: u64) -> EngineAvatarRecord {
-    let breed = Breed::drawn(None, &symbios_avatar::plan::Rolls::new(seed as i64));
+    engine_animal_for_seed(false, seed)
+}
+
+/// The one `seed` draws among the species that `fly`, or among those on foot.
+fn engine_animal_for_seed(fly: bool, seed: u64) -> EngineAvatarRecord {
+    let breed = Breed::drawn(fly, &symbios_avatar::plan::Rolls::new(seed as i64));
     let kind = crate::seeded::AvatarKind::Animal(breed);
     super::rolled::donor(kind, seed).unwrap_or_default()
 }
 
-/// The engine body the seeded winged family builds through (#1882): the
-/// engine's own roll, which mixes birds, bats, sugar gliders and their crosses
-/// as it does for an editor's re-roll (owner decision 3 of #1862).
-///
-/// **Its size is held to the engine's conservative range**, on the reasoning
-/// of [`engine_default_for_seed`]: the roll explores past it, and this is the
-/// body an identity is given before they have ever opened an editor.
+/// The engine body the seeded winged family builds through (#1882): a bird, a
+/// bat or a glider of the species the seed draws.
 pub fn engine_winged_for_seed(seed: u64) -> EngineAvatarRecord {
-    let mut record = EngineAvatarRecord::rolled(
-        "Wanderer",
-        symbios_avatar::Archetype::Winged(symbios_avatar::WingedParams::default()),
-        seed as i64,
-    );
-    let (low, high) = symbios_avatar::plan::winged_size_range();
-    if let symbios_avatar::Archetype::Winged(params) = &mut record.archetype {
-        params.size = params.size.clamp(low, high);
-    }
-    // Re-quantised for the reason its person's is.
-    record.sanitize();
-    record
+    engine_animal_for_seed(true, seed)
 }
 
 /// The engine body a seed gives its identity (#1808, #1882): its beast or its
@@ -1956,16 +1945,9 @@ mod tests {
             body,
             engine_winged_for_seed(crate::seeded::fnv1a_64(WINGED))
         );
-        // An owl, as the agent client's docs call it: a bird with no cross
-        // whose head the engine draws as an owl's.
-        let symbios_avatar::Archetype::Winged(params) = &body.archetype else {
-            panic!("{WINGED}: not winged");
-        };
         assert!(
-            params.family == symbios_avatar::WingedFamily::Bird
-                && params.hybrid.is_none()
-                && params.plumage_for_head() == symbios_avatar::Plumage::OWL,
-            "{WINGED}: no owl"
+            super::super::RiggedKind::of_record(&body).is_winged(),
+            "{WINGED}: not winged"
         );
         assert!(crate::pds::avatar::locomotion::follow_body(
             &mut record,

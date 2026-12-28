@@ -720,7 +720,7 @@ fn beast_locomotion(seed: u64) -> LocomotionConfig {
 }
 
 /// On-foot locomotion fitted to the winged body the seed rolls (#1882), on the
-/// beast's terms: the fit is all of it - the collider by the body's leading
+/// beast's terms: the fit is all of it - the collider by the body's own
 /// posture, upright for a bird and lying for a bat or a glider, and the flight
 /// section the body gives it (#1875).
 fn winged_locomotion(seed: u64) -> LocomotionConfig {
@@ -2635,7 +2635,7 @@ mod tests {
         }
         for family in Family::all() {
             let met = families.get(&family).copied().unwrap_or(0);
-            assert!(met > 20, "{met} {} of 600", family.name());
+            assert_eq!(met > 9, !family.flies(), "{met} {} of 600", family.name());
         }
         assert!(species.len() > 28, "{species:?}");
         assert!((40..=120).contains(&crosses), "{crosses} crosses of 600");
@@ -2731,59 +2731,30 @@ mod tests {
         }
     }
 
-    /// Decision 3 of #1862: the seeded winged bodies mix as the engine's own
-    /// roll mixes them, a family at a time and 15 % crosses, and the size's
-    /// clamp is the only thing this crate does to that roll. Over 400 a cross
-    /// is 60 with a standard deviation of about 7, so its band is five of them
-    /// wide.
+    /// The seeded winged bodies are of every family that flies (#1882, #2131):
+    /// the birds the most of them, the bats and the glider among them, and a
+    /// cross as often as on four legs.
     #[test]
-    fn the_seeded_winged_bodies_are_the_engines_own_mix_at_a_size_it_accepts() {
-        use symbios_avatar::plan::winged_size_range;
-        use symbios_avatar::{Archetype, WingedFamily, WingedParams};
-        let (low, high) = winged_size_range();
-        let (mut birds, mut bats, mut gliders, mut crosses, mut clamped) = (0, 0, 0, 0, 0);
-        for seed in winged_seeds(400) {
+    fn the_seeded_winged_bodies_are_of_every_family_that_flies() {
+        use symbios_avatar::Archetype;
+        use symbios_avatar::animal::species::Family;
+        let mut families = std::collections::HashMap::new();
+        let mut crosses = 0;
+        for seed in winged_seeds(600) {
             let record = crate::pds::avatar::wardrobe::engine_winged_for_seed(seed);
-            let Archetype::Winged(params) = &record.archetype else {
+            let Archetype::Animal(params) = &record.archetype else {
                 panic!("seed {seed} rolled no winged body");
             };
-            assert!(
-                (low..=high).contains(&params.size),
-                "seed {seed}: {} m long",
-                params.size
-            );
-            match params.family {
-                WingedFamily::Bird => birds += 1,
-                WingedFamily::Bat => bats += 1,
-                WingedFamily::Glider => gliders += 1,
-            }
-            crosses += i32::from(params.hybrid.is_some());
-            // The engine's roll, the clamp aside.
-            let mut rolled = symbios_avatar::AvatarRecord::rolled(
-                "Wanderer",
-                Archetype::Winged(WingedParams::default()),
-                seed as i64,
-            );
-            rolled.sanitize();
-            let Archetype::Winged(raw) = &mut rolled.archetype else {
-                panic!("seed {seed} rolled no winged body");
-            };
-            clamped += i32::from(!(low..=high).contains(&raw.size));
-            raw.size = params.size;
-            assert_eq!(
-                rolled, record,
-                "seed {seed} moved more than the engine's roll"
-            );
+            *families.entry(params.kind().family).or_insert(0) += 1;
+            crosses += i32::from(params.cross.is_some());
+            assert!(record.extras.is_empty(), "seed {seed}: {:?}", record.extras);
         }
-        assert!(
-            birds > 60 && bats > 60 && gliders > 60,
-            "{birds} birds, {bats} bats and {gliders} gliders"
-        );
-        assert!((25..=95).contains(&crosses), "{crosses} crosses in 400");
-        assert!(
-            clamped > 0,
-            "no roll in 400 reached the clamp: what is it for?"
-        );
+        println!("{families:?}, {crosses} crosses");
+        for family in Family::all() {
+            let met = families.get(&family).copied().unwrap_or(0);
+            assert_eq!(met > 8, family.flies(), "{met} {} of 600", family.name());
+        }
+        assert!((20..=120).contains(&crosses), "{crosses} crosses of 600");
     }
 
     /// A seeded winged body's record is as a peer decodes it, and its own

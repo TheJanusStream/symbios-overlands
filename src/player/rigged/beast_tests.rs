@@ -3,6 +3,7 @@
 //! chassis a body hangs under.
 
 use super::for_tests::finished;
+use super::motion::holds_the_chin_up;
 use super::*;
 use crate::pds::AvatarRecord;
 use crate::pds::avatar::locomotion::LocomotionPreset as _;
@@ -22,7 +23,7 @@ use bevy_symbios_multiuser::prelude::*;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 use symbios_avatar::anim::emote;
-use symbios_avatar::{Avatar, AvatarConfig, Rig, Zone};
+use symbios_avatar::{AnimalParams, Archetype, Avatar, AvatarConfig, Rig, Zone};
 use symbios_texture::TextureMap;
 
 const FRAME: f32 = 1.0 / 60.0;
@@ -1034,8 +1035,18 @@ fn a_beast_surfaces_with_its_head_out() {
     for seed in 0..6i64 {
         let mut record = default_beast(Beast::Dog);
         record.reroll(seed);
-        bodies.push((format!("roll {seed}"), record));
+        let Archetype::Animal(params) = &record.archetype else {
+            panic!("a re-roll keeps the plan")
+        };
+        bodies.push((format!("roll {seed}, {}", params.species), record));
     }
+    // An elephant's trunk hangs into the water in front of it.
+    for name in ["elephant", "hippopotamus", "hare"] {
+        let own = symbios_avatar::animal::species::named(name).expect(name);
+        let record = EngineAvatarRecord::new(name, Archetype::Animal(AnimalParams::of(own)));
+        bodies.push((String::from(name), record));
+    }
+    let mut wrong: Vec<String> = Vec::new();
     for (name, body) in &bodies {
         for pace in [0.0, 1.0] {
             for share in [0.8, 1.0] {
@@ -1078,7 +1089,7 @@ fn a_beast_surfaces_with_its_head_out() {
                     );
                     let at = drawn(&app, root);
                     for (index, joint) in rig.joints.iter().enumerate() {
-                        if joint.zone == Zone::Head && !joint.marker {
+                        if joint.zone == Zone::Head && holds_the_chin_up(&rig, index) {
                             chin = chin.min(at[index].y - joint.radius * joint.scale.y);
                         }
                     }
@@ -1089,15 +1100,17 @@ fn a_beast_surfaces_with_its_head_out() {
                      lift {lift:.3}",
                     column.height
                 );
-                assert!(
-                    chin > 0.0,
-                    "{name} at {pace} m/s, {share} under, swims with its chin {:+.1} mm under \
-                     the surface",
-                    chin * 1000.0
-                );
+                if chin <= 0.0 {
+                    wrong.push(format!(
+                        "{name} at {pace} m/s, {share} under, swims with its chin {:+.1} mm under \
+                         the surface",
+                        chin * 1000.0
+                    ));
+                }
             }
         }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// **A beast's column says where it is afloat, and how far it may be lifted**
@@ -1363,10 +1376,9 @@ fn probe_a_beasts_triangles() {
     for family in FAMILIES {
         let avatar = built(&default_beast(family), 256);
         println!(
-            "default {family:?}: {:?}, far hair {}, fur {}",
+            "default {family:?}: {:?}, a pelt {}",
             triangles(&avatar),
-            avatar.far_hair.is_some(),
-            avatar.parts.fur.is_some()
+            avatar.pelt.is_some()
         );
     }
     let mut rows: Vec<(usize, usize)> = Vec::new();

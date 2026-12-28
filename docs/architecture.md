@@ -524,15 +524,14 @@ almost everything downstream:
   any body authored in the editor's Body tab. Its engine record is one of
   three body plans, and the game asks which through one kind
   ([`RiggedKind`](../crates/records/src/pds/avatar/kind.rs), #1875): a **person**, a
-  **four-legged beast** (an animal of a species, #2128, or a cat, a horse or
-  their cross as before, #1799) or a **winged
-  body** (bird, bat, sugar glider or a cross, led by one family, #1859). It is
+  **four-legged beast** (an animal of a species, #2128) or a **winged
+  body** (an animal of a species that flies: a bird, a bat, a sugar glider,
+  #1859, #2131). It is
   read off the record where the record is what matters (the editor, the
   wardrobe, the fit) and off the built rig where the drawn body is (motion,
   dressing, the camera), since a browser holding an older cached worker draws
-  a winged record as the stand-in person. A winged body takes its leading
-  family's posture: a bird stands upright, a bat or a glider goes on four as
-  a beast does.
+  a winged record as the stand-in person. A bird stands upright, a bat or a
+  glider goes on four as a beast does.
 - **`#generator`** - the classic `Generator` tree, spawned by the avatar-side
   spawner back through the world compiler's own primitive / L-system /
   shape-grammar machinery. This is the vehicle families: boat, airship,
@@ -578,8 +577,8 @@ a two-rung atlas ladder: 256 px while the record is still moving under an
 editor, full size once it has been still for 0.8 s, so sculpting stays
 interactive without shipping a draft skin. The finished body lands under a
 child offset that puts the engine's ground plane (y = 0, at the feet) on the
-chassis collider's bottom. A body on four legs - a beast, and a winged body a
-bat or a glider leads - the physics has resting on the terrain and nothing else
+chassis collider's bottom. A body on four legs - a beast, a bat or a
+glider - the physics has resting on the terrain and nothing else
 plants its feet on the terrain itself instead, sampled under it each
 frame through the pose it is drawn at, with rays reading in whatever stands on the
 terrain within its reach (#1833): its chassis is held level, so on a slope that
@@ -610,7 +609,7 @@ and at the crown what is seated there; a person never what is so cut. An
 animal's cut is fitted to the body it lands on, a beast's by
 [`beast_seat.rs`](../src/player/beast_seat.rs) and a winged body's by
 [`winged_seat.rs`](../src/player/winged_seat.rs), read off what crosses the
-web worker alone - a collar over a bird's feathers, a band at the middle of its
+web worker alone - a collar over a bird's feathers, a band on the bare of its
 leg. A prop at a socket its body is not dressed at stays referenced, unworn.
 
 **Motion is computed, never played back.** There is no clip library, no clip
@@ -618,13 +617,15 @@ fetch and no play-rate arithmetic anywhere in this path: the gait comes
 off a single dimensionless speed that decides stride, cadence, duty and the
 walk-run boundary; the idle, the leap, the swim, the goal-space gestures and
 the blinking are all engine layers posed from what the chassis is actually
-doing, and a winged body's flight too (#1877): the chassis' flight mode, its
-beat and its time to contact drive the engine's airborne motion
+doing, and the flight of whatever flies too (#1877): the chassis' flight mode,
+its beat and its time to contact drive the engine's airborne motion
 ([`aloft.rs`](../src/player/rigged/aloft.rs)), a landing held until the wings
-have folded. Chat keywords reach the gestures with no command syntax to learn
+have folded. What flies is the engine's answer (`Flier`), not the body's kind: a
+griffin, a dragon and any beast given wings are beasts on the ground and take
+the winged locomotion (#2132). Chat keywords reach the gestures with no command syntax to learn
 ([`emote.rs`](../src/player/emote.rs)): a person's four - a greeting, a yes, a
 no and a bow - and a beast's and a winged body's own tables (#1806, #1878),
-the winged one by its leading family's names, its rests among them.
+the winged one by the names of its sort, its rests among them.
 The older cosmetic `AvatarGait` bobber still animates *generator* bodies and
 only those.
 
@@ -1176,11 +1177,11 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   pipelines and rolls a seeded `symbios-avatar` engine record instead, whose
   stature the locomotion capsule is then cut to; the beast family rolls one on
   four legs, with the capsule lying along its trunk, of any species the engine
-  has or a cross of two of one family
-  ([`Breed::drawn`](../crates/records/src/seeded/avatar/breed.rs), #2128); the winged family rolls a
-  bird, a bat, a glider or a cross as the engine mixes them, its size clamped
-  to the engine's range (#1882), fitted - as one made in the editor is - by its
-  leading family's posture, with the flight section its body flies by
+  has or a cross of two of one family - one in five of them from the families
+  with scales, so the few lizards and dragons do not crowd out the many in hair
+  ([`Breed::drawn`](../crates/records/src/seeded/avatar/breed.rs), #2128, #2131); the winged family rolls one
+  of the species that fly the same way (#1882, #2131), fitted - as one made in the
+  editor is - by its own posture, with the flight section its body flies by
   ([`fit.rs`](../crates/records/src/pds/avatar/locomotion/fit.rs)).
 - [`crates/catalogue/src/`](../crates/catalogue/src/) - code-shipped read-only library of
   starter generator blueprints (576 entries by the count of 2026-11-18,
@@ -1197,9 +1198,7 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   `AvatarPins` and a start seed, built on demand by a hunt for the first seed
   that draws them and `vehicles::avatar_for_seed` and cached for the process. One entry
   per craft type and one per species of animal, which its recipe names, plus six
-  people and five winged bodies (an owl, a fruit
-  bat, a sugar glider and two crosses, #1882) chosen by what the engine's own
-  roll varies; a drift test holds every entry to its name. The
+  people chosen by what the engine's own roll varies; a drift test holds every entry to its name. The
   Attachments category holds the wearables, a person's and
   an animal's: the collar and the ear bow for a beast or a winged body, the
   saddle pad for a beast, and the leg band (#1879) for a winged body.

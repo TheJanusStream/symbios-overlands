@@ -297,14 +297,16 @@ fn first_hit<E: Copy, K: IntoIterator<Item = &'static str>>(
 /// nothing and still decides its sentence. **And words of their own**: perch,
 /// roost, rest, curl, preen, groom, stretch, shake and get up, where the three
 /// rests' names, preen and groom are each one gesture's words on every family:
-/// "perch" said to a bat rests it as a bat rests.
+/// "perch" said to a bat rests it as a bat rests. A bird alone has four more
+/// (#2131): it pecks, calls, shows off what it has to show, and stands on one
+/// leg.
 ///
 /// **This table keeps every other body's gestures off a winged one**, and the
 /// engine would not have played them anyway: on a winged rig
 /// [`symbios_avatar::anim::gesture::for_body`] answers only its own family's
 /// roster ([`symbios_avatar::anim::winged::rests`]), so a name off a person's
 /// or a beast's table plays nothing there. Guarded by test against the
-/// engine's three rosters, a cross by its leading family's.
+/// engine's three rosters.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum WingedEmote {
     /// A wing stretch, a glider's bow-stretch, for a greeting.
@@ -324,11 +326,19 @@ pub enum WingedEmote {
     Shake,
     /// Gets up where it is out of a rest.
     GetUp,
+    /// A bird picks at the ground.
+    Peck,
+    /// A bird opens its beak and calls.
+    Call,
+    /// A bird shows itself: a peacock its train, a cockatoo its crest.
+    Display,
+    /// A bird draws one leg up and rests on the other, held as a rest is.
+    OneLeg,
 }
 
 impl WingedEmote {
     /// Every emote a winged body has, in the order the hint names them.
-    pub const ALL: [WingedEmote; 7] = [
+    pub const ALL: [WingedEmote; 11] = [
         WingedEmote::WingStretch,
         WingedEmote::HeadTilt,
         WingedEmote::Preen,
@@ -336,6 +346,10 @@ impl WingedEmote {
         WingedEmote::Roost,
         WingedEmote::Shake,
         WingedEmote::GetUp,
+        WingedEmote::Peck,
+        WingedEmote::Call,
+        WingedEmote::Display,
+        WingedEmote::OneLeg,
     ];
 
     /// The engine gesture this plays on a body `family` leads, by the name
@@ -358,6 +372,14 @@ impl WingedEmote {
             (WingedEmote::Roost, Glider) => "Curl",
             (WingedEmote::Shake, _) => "Shake",
             (WingedEmote::GetUp, _) => symbios_avatar::anim::emote::GET_UP,
+            (WingedEmote::Peck, Bird) => "Peck",
+            (WingedEmote::Call, Bird) => "Call",
+            (WingedEmote::Display, Bird) => "Display",
+            (WingedEmote::OneLeg, Bird) => "One Leg",
+            (
+                WingedEmote::Peck | WingedEmote::Call | WingedEmote::Display | WingedEmote::OneLeg,
+                Bat | Glider,
+            ) => return None,
         })
     }
 
@@ -372,6 +394,10 @@ impl WingedEmote {
             WingedEmote::Roost => (BeastEmote::LieDown.keywords(), &["roost"]),
             WingedEmote::Shake => (&[], &["shake"]),
             WingedEmote::GetUp => (BeastEmote::GetUp.keywords(), &[]),
+            WingedEmote::Peck => (&[], &["peck"]),
+            WingedEmote::Call => (&[], &["call", "sing"]),
+            WingedEmote::Display => (&[], &["show off", "display"]),
+            WingedEmote::OneLeg => (&[], &["one leg"]),
         };
         shared.iter().chain(own).copied()
     }
@@ -673,7 +699,7 @@ mod tests {
 
     /// **A winged body hears the owner's words** (#1878): a person's and a
     /// beast's where it has a gesture for them, nothing for a refusal, which
-    /// still decides its sentence, and nine of its own.
+    /// still decides its sentence, and more of its own.
     #[test]
     fn a_winged_body_answers_the_owners_words() {
         use WingedEmote::*;
@@ -696,6 +722,12 @@ mod tests {
             ("get up", Some(GetUp)),
             ("up", Some(GetUp)),
             ("perch, thanks", Some(Rest)),
+            ("peck", Some(Peck)),
+            ("Sing!", Some(Call)),
+            ("show off", Some(Display)),
+            ("show me", None),
+            ("one leg", Some(OneLeg)),
+            ("one more", None),
             // Nothing to play for a refusal, and it decides its sentence.
             ("no", None),
             ("no thanks", None),
@@ -712,19 +744,18 @@ mod tests {
     }
 
     /// **Every winged word plays a gesture its family builds** (#1878), by the
-    /// engine's own roster and its own resolver, on a rig of each family and
-    /// of a cross led by each: the owner's table, the rests a bird's perch, a
+    /// engine's own roster and its own resolver, on a rig of each family: the
+    /// owner's table, the rests a bird's perch, a
     /// bat's rest and a glider's curl, a roost a bird's own and a bat's or a
     /// glider's lying down its rest.
     #[test]
     fn every_winged_word_names_a_gesture_its_family_builds() {
         use crate::pds::avatar::RiggedKind;
+        use symbios_avatar::WingedFamily;
         use symbios_avatar::anim::gesture;
-        use symbios_avatar::anim::winged::rests;
-        use symbios_avatar::{Archetype, WingedFamily, WingedParams};
-        let families = [WingedFamily::Bird, WingedFamily::Bat, WingedFamily::Glider];
+        use symbios_avatar::anim::winged::{plumed, rests};
         for (family, roster, rest) in [
-            (WingedFamily::Bird, rests::BIRD, "Perch"),
+            (WingedFamily::Bird, plumed::ROSTER, "Perch"),
             (WingedFamily::Bat, rests::BAT, "Rest"),
             (WingedFamily::Glider, rests::GLIDER, "Curl"),
         ] {
@@ -741,32 +772,21 @@ mod tests {
                 rest
             };
             assert_eq!(lies, Some(roost), "{family:?}");
-            // On a rig of the family alone, and of a cross it leads.
-            let other = families[(families.iter().position(|f| *f == family).unwrap() + 1) % 3];
-            for blend in [0.0, 0.3] {
-                let mut params = WingedParams::default();
-                params.set_kind(family, Some(other), blend);
-                params.blend = blend;
-                let body = crate::pds::avatar::EngineAvatarRecord {
-                    archetype: Archetype::Winged(params),
-                    ..Default::default()
-                };
-                assert_eq!(RiggedKind::of_record(&body), RiggedKind::Winged(family));
-                let config = symbios_avatar::AvatarConfig {
-                    atlas: 16,
-                    ..Default::default()
-                };
-                let rig = symbios_avatar::Avatar::build_with(&body, &config)
-                    .expect("builds")
-                    .rig;
-                assert_eq!(gesture::roster(&rig), roster, "{family:?} at {blend}");
-                for emote in WingedEmote::ALL {
-                    if let Some(name) = emote.gesture_name(family) {
-                        assert!(
-                            gesture::for_body(&rig, name).is_some(),
-                            "{family:?} at {blend}: {name} does not build"
-                        );
-                    }
+            let body = crate::pds::avatar::locomotion::default_winged(family);
+            assert_eq!(RiggedKind::of_record(&body), RiggedKind::Winged(family));
+            let config = symbios_avatar::AvatarConfig {
+                atlas: 16,
+                ..Default::default()
+            };
+            let built = symbios_avatar::Avatar::build_with(&body, &config);
+            let rig = built.expect("builds").rig;
+            assert_eq!(gesture::roster(&rig), roster, "{family:?}");
+            for emote in WingedEmote::ALL {
+                if let Some(name) = emote.gesture_name(family) {
+                    assert!(
+                        gesture::for_body(&rig, name).is_some(),
+                        "{family:?}: {name} does not build"
+                    );
                 }
             }
         }

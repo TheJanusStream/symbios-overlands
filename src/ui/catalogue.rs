@@ -433,27 +433,39 @@ fn avatar_dir(mode: BrowseMode, avatars: &[&'static AvatarEntry]) -> Option<CatN
         crate::listing::avatars::FAMILY_ORDER
             .iter()
             .filter_map(|&family| {
-                let leaves: Vec<CatNode> = avatars
-                    .iter()
-                    .filter(|e| e.family() == family)
-                    .map(|e| {
-                        avatar_leaf(
-                            &format!("{id}/{}", crate::listing::avatars::family_group(family)),
-                            e,
-                        )
-                    })
-                    .collect();
-                if leaves.is_empty() {
-                    return None;
-                }
                 let group = crate::listing::avatars::family_group(family);
-                Some(mk_dir(format!("{id}/{group}"), group.to_string(), leaves))
+                let id = format!("{id}/{group}");
+                let own = avatars.iter().filter(|e| e.family() == family);
+                let leaves = by_kin(&id, own.copied());
+                (!leaves.is_empty()).then(|| mk_dir(id, group.to_string(), leaves))
             })
             .collect()
     } else {
         avatars.iter().map(|e| avatar_leaf(&id, e)).collect()
     };
     Some(mk_dir(id, label.to_string(), children))
+}
+
+/// The leaves of one family of avatars under `id`, the animals among them
+/// filed once more by what they are: dogs, cats, birds of prey (#2131).
+fn by_kin(id: &str, avatars: impl Iterator<Item = &'static AvatarEntry>) -> Vec<CatNode> {
+    let mut nodes = Vec::new();
+    let mut kins: Vec<(String, Vec<CatNode>)> = Vec::new();
+    for entry in avatars {
+        let Some(species) = entry.species() else {
+            nodes.push(avatar_leaf(id, entry));
+            continue;
+        };
+        let kin = crate::seeded::avatar::breed::capital(species.family.name());
+        let leaf = avatar_leaf(&format!("{id}/{kin}"), entry);
+        match kins.iter_mut().find(|(own, _)| *own == kin) {
+            Some((_, leaves)) => leaves.push(leaf),
+            None => kins.push((kin, vec![leaf])),
+        }
+    }
+    let kins = kins.into_iter();
+    nodes.extend(kins.map(|(kin, leaves)| mk_dir(format!("{id}/{kin}"), kin, leaves)));
+    nodes
 }
 
 /// The items' half of [`build_nodes`]: the browse tree over
@@ -2853,12 +2865,21 @@ mod tests {
             else {
                 panic!("the level under Avatars is the family");
             };
-            for leaf in children {
-                let CatNode::Leaf { id, .. } = leaf else {
-                    panic!("a family lists its entries");
+            for slug in all_slugs(children) {
+                let family = avatar(slug).family();
+                assert_eq!(crate::listing::avatars::family_group(family), label);
+            }
+            for kin in children {
+                let CatNode::Dir {
+                    label, children, ..
+                } = kin
+                else {
+                    continue;
                 };
-                let entry = avatar(leaf_slug(id).unwrap());
-                assert_eq!(crate::listing::avatars::family_group(entry.family()), label);
+                for slug in all_slugs(children) {
+                    let species = avatar(slug).species().expect("an animal");
+                    assert_eq!(species.family.name(), label.to_lowercase());
+                }
             }
         }
         let filed: HashSet<&str> = all_slugs(children).into_iter().collect();

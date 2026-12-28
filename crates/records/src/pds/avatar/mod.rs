@@ -278,6 +278,8 @@ pub async fn fetch_avatar_record(
         // needed one (#1144).
         let report = wardrobe::resolve_rigged_body(client, &pds, did, rig).await;
         record.saved = report.saved;
+        // On the collider of the body it is read as, for everybody alike.
+        locomotion::restore_body_shape(&mut record);
     }
     record.saved.note(
         super::SavedMark::key(AVATAR_COLLECTION, "self"),
@@ -321,6 +323,7 @@ async fn fallback_from_profile(
         // The body is marked, the overlands record is not: there is none,
         // and a save that finds one asks (#2068).
         record.saved = report.saved;
+        locomotion::restore_body_shape(&mut record);
     }
     Ok(Some(record))
 }

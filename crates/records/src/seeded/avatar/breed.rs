@@ -2,9 +2,10 @@
 //! family (#2128).
 
 use symbios_avatar::AnimalParams;
-use symbios_avatar::animal::species::{self, Family, Species};
+use symbios_avatar::animal::species::{self, Born, Covering, Species};
 use symbios_avatar::plan::{Cross, Rolls};
 
+use super::chassis::ChassisFamily;
 use crate::seeded::recipe::plain;
 
 /// A species, or a cross of two.
@@ -14,6 +15,20 @@ pub struct Breed {
     /// The other of a cross, and how far this one goes toward it, `0..=1`.
     cross: Option<(&'static Species, f32)>,
 }
+
+/// What the colour of an animal is the colour of: a brown `coat`, green `scales`.
+pub fn clad_in(covering: Covering) -> &'static str {
+    match covering {
+        // A hedgehog's, on the most of it.
+        Covering::Hair | Covering::Spines => "coat",
+        Covering::Feathers => "feathers",
+        Covering::Scales => "scales",
+        Covering::Skin => "skin",
+    }
+}
+
+/// How often one on foot has scales, or a salamander's skin.
+const SCALED: f64 = 0.2;
 
 impl PartialEq for Breed {
     fn eq(&self, other: &Self) -> bool {
@@ -67,11 +82,56 @@ impl Breed {
         }
     }
 
-    /// The one `rolls` draws, of `family` or of any.
-    pub fn drawn(family: Option<Family>, rolls: &Rolls) -> Self {
-        let mut params = AnimalParams::default();
-        params.reroll_kind(rolls, family);
+    /// The one `rolls` draws among those that `fly`, or among those on foot.
+    pub fn drawn(fly: bool, rolls: &Rolls) -> Self {
+        // The engine keeps the sorts apart, by what is there.
+        let sort = (fly, !fly && rolls.chance("breed.scaled", SCALED));
+        let any = species::ALL
+            .iter()
+            .find(|own| (own.family.flies(), own.family.is_scaled()) == sort);
+        let mut params = any.map_or_else(AnimalParams::default, AnimalParams::of);
+        params.reroll_kind(rolls, None);
         Self::of(&params)
+    }
+
+    /// Whether it is born to fly: the birds, the bats and the gliders. One on
+    /// four legs that has wings, a griffin, is a beast.
+    pub fn flies(&self) -> bool {
+        self.species.family.flies()
+    }
+
+    /// Whether it has fur that could be shorter or longer.
+    pub fn has_fur(&self) -> bool {
+        self.species.covering().has_fur()
+    }
+
+    /// Whether it may roll horns, wings and the like: a unicorn keeps to what it
+    /// is born with, and none grow on feathers or scales by themselves.
+    pub fn rolls_extras(&self) -> bool {
+        !self.flies() && !self.species.is_adorned()
+    }
+
+    /// Whether it can come stranger than it is: more of what it rolls, or
+    /// greater horns and wings where it is born with them.
+    pub fn grows_strange(&self) -> bool {
+        !self.flies() && (self.rolls_extras() || !self.born().is_empty())
+    }
+
+    /// The horns, the wings and whatever else its species is born with that is
+    /// no hair.
+    pub fn born(&self) -> Vec<&'static Born> {
+        let hair = ["mane", "brush", "whiskers"];
+        let its = self.species.born.iter();
+        its.filter(|own| !hair.contains(&own.kind)).collect()
+    }
+
+    /// The sort of avatar it is among the seeds.
+    pub fn chassis(&self) -> ChassisFamily {
+        if self.flies() {
+            ChassisFamily::Winged
+        } else {
+            ChassisFamily::Beast
+        }
     }
 
     /// `Wolf`, `Wolf and fox`.
@@ -120,6 +180,10 @@ impl Breed {
         let own = match plain(first).as_str() {
             "dog" => &species::RETRIEVER,
             "cat" => &species::HOUSE_CAT,
+            // The bird a plain record had was an owl.
+            "bird" => return Self::read("eagle owl", None),
+            "bat" => return Self::read("fruit bat", None),
+            "glider" => return Self::read("sugar glider", None),
             // A horse is one now.
             _ => return Self::read(first, None),
         };
@@ -157,7 +221,7 @@ mod tests {
                 assert_eq!(Breed::of(&breed.params()), breed);
             }
         }
-        assert_eq!(Breed::read("manticore", None), None);
+        assert_eq!(Breed::read("snark", None), None);
     }
 
     /// What a line said of an animal before there were species is still some.
@@ -168,10 +232,21 @@ mod tests {
             ("cat", &species::HOUSE_CAT),
             ("cat+horse", &species::HOUSE_CAT),
             ("horse+dog", &species::HORSE),
+            ("bird", species::named("eagle owl").expect("an eagle owl")),
+            ("bat", species::named("fruit bat").expect("a fruit bat")),
+            (
+                "bat+bird",
+                species::named("fruit bat").expect("a fruit bat"),
+            ),
+            ("glider", species::named("sugar glider").expect("a glider")),
+            (
+                "glider+bird",
+                species::named("sugar glider").expect("a glider"),
+            ),
         ] {
             let read = Breed::read(old, None).or_else(|| Breed::of_old(old));
             assert_eq!(read, Some(Breed::pure(new)), "{old}");
         }
-        assert_eq!(Breed::of_old("manticore"), None);
+        assert_eq!(Breed::of_old("snark"), None);
     }
 }

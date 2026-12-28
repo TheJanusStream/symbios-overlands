@@ -1179,22 +1179,19 @@ mod tests {
     /// What a page needs of a wing is on the rig: `Rig::wings` - each wing's
     /// joints, the tail fan's and the families the body is - is data a pose
     /// writes, so a motion on the far side spreads and folds wings the worker
-    /// grew. The grown parts are not: `Parts::wings` stays on the side that
-    /// built them, as `Parts::body` always has, so a consumer that reached for
-    /// either would read nothing in the browser and something natively. This
-    /// pins both halves through the worker's own codec, on a body that really
-    /// grew wings before the trip.
+    /// grew. The unmerged body stays on the side that built it, so a consumer
+    /// that reached for it would read nothing in the browser and something
+    /// natively. This pins both halves through the worker's own codec, on a
+    /// body that really grew wings before the trip.
     #[test]
     fn a_winged_avatar_build_round_trips_through_msgpack() {
         let mut record = symbios_avatar::AvatarRecord::new(
             "Winged",
-            symbios_avatar::Archetype::Winged(symbios_avatar::WingedParams::default()),
+            symbios_avatar::Archetype::Animal(symbios_avatar::AnimalParams::of(
+                symbios_avatar::animal::species::named("raven").expect("a raven"),
+            )),
         );
         record.reroll(11);
-        assert!(
-            matches!(record.archetype, symbios_avatar::Archetype::Winged(_)),
-            "a re-roll keeps the plan"
-        );
 
         let GenResult::Avatar(built) = GenJob::AvatarBuild {
             record: Box::new(record),
@@ -1215,7 +1212,6 @@ mod tests {
             !wings.joints.is_empty(),
             "wings with no joints of their own"
         );
-        assert!(built.parts.wings.is_some(), "the build grew no wing parts");
         assert!(built.parts.body.face_count() > 0, "the build has no body");
 
         let bytes =
@@ -1230,10 +1226,6 @@ mod tests {
             back.rig.wings.as_ref(),
             Some(&wings),
             "the wings a page poses arrived changed or not at all"
-        );
-        assert!(
-            back.parts.wings.is_none(),
-            "the grown wing parts crossed the boundary"
         );
         assert_eq!(
             (back.parts.body.vertex_count(), back.parts.body.face_count()),

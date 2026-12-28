@@ -159,13 +159,12 @@ fn craft_for(subject: &str) -> Option<CraftType> {
     }
 }
 
-/// What a seeded beast is, in words (#1808): its species, a cross's other
-/// parent and share, its size, and what it has out of a fable - what a survey
-/// picks a beast by.
-fn beast_line(seed: u64) -> String {
-    let record = crate::pds::avatar::wardrobe::engine_beast_for_seed(seed);
+/// What a seeded animal is, in words (#1808, #1882): its species, a cross's
+/// other parent and share, its size, and what it has out of a fable - what a
+/// survey picks one by.
+fn animal_line(record: &crate::pds::avatar::EngineAvatarRecord) -> String {
     let symbios_avatar::Archetype::Animal(params) = &record.archetype else {
-        return "not four-legged".to_string();
+        return "no animal".to_string();
     };
     let cross = params.crossed().map_or(String::new(), |(other, share)| {
         format!(" x {} at {share:.2}", other.name)
@@ -180,29 +179,6 @@ fn beast_line(seed: u64) -> String {
         params.dressed().name,
         params.animal().tall,
         worn.collect::<String>()
-    )
-}
-
-/// What a seeded winged body is, in words (#1882): its family, a cross's other
-/// parent and share and the family that leads it, a bird's owl's disc, and its
-/// size - what a survey picks a winged body by.
-fn winged_line(seed: u64) -> String {
-    let record = crate::pds::avatar::wardrobe::engine_winged_for_seed(seed);
-    let symbios_avatar::Archetype::Winged(params) = &record.archetype else {
-        return "not winged".to_string();
-    };
-    let leading = symbios_avatar::Kinship::of(params).leading;
-    let cross = params.hybrid.map_or(String::new(), |other| {
-        format!(" x {other:?} at {:.2}, {leading:?}-led", params.blend)
-    });
-    let disc = if leading == symbios_avatar::WingedFamily::Bird {
-        format!(", facial disc {:.2}", params.facial_disc)
-    } else {
-        String::new()
-    };
-    format!(
-        "{:?}{cross}{disc}, {:.2} m long",
-        params.family, params.size
     )
 }
 
@@ -227,10 +203,12 @@ pub(super) fn print_outfit(subject: &str) {
     // built yet, drawn as the <floor>" - for a pick nothing drew; that state
     // no longer exists and #1382 removed it with the seam.
     if character.chassis == ChassisFamily::Beast {
-        println!("  beast: {}", beast_line(character.seed));
+        let record = crate::pds::avatar::wardrobe::engine_beast_for_seed(character.seed);
+        println!("  beast: {}", animal_line(&record));
     }
     if character.chassis == ChassisFamily::Winged {
-        println!("  winged: {}", winged_line(character.seed));
+        let record = crate::pds::avatar::wardrobe::engine_winged_for_seed(character.seed);
+        println!("  winged: {}", animal_line(&record));
     }
     if let Some(craft) = craft_for(subject) {
         println!("  craft type: {}", craft.label());
