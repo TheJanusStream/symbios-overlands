@@ -1,3 +1,3 @@
 seed 3	square 384753 5816516 1000	52c703eb50a28398	9 generators	placements ff1bf097256b7e06	landing 3.44 8.31 22.5
-seed 4	square 392928 5822219 1000	f005a214b9f51502	15 generators	placements 055387ffef25e0c2	landing 9.00 0.00 90.0
-seed 12	square 394980 5809455 1000	b5cc67e6f4deccb9	13 generators	placements 383dfa2b88192086	landing -6.36 6.36 315.0
+seed 4	square 392928 5822219 1000	e07ede8d4df62945	15 generators	placements 055387ffef25e0c2	landing 9.00 0.00 90.0
+seed 12	square 394980 5809455 1000	b26e27b3887ff941	13 generators	placements 383dfa2b88192086	landing -6.36 6.36 315.0

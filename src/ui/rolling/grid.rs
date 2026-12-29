@@ -87,6 +87,16 @@ pub(crate) fn breadth_of(count: usize, shape: f32, room: egui::Vec2) -> f32 {
     columns as f32 * (wide + GAP) - GAP
 }
 
+/// How high `count` tiles stand in `wide`, with as many beside each other as
+/// are not narrower than `least`.
+pub(crate) fn height_of(count: usize, shape: f32, wide: f32, least: f32) -> f32 {
+    let columns = ((wide + GAP) / (least + GAP)) as usize;
+    let columns = columns.clamp(1, count.max(1));
+    let rows = count.div_ceil(columns) as f32;
+    let one = (wide - GAP * (columns as f32 - 1.0)) / columns as f32;
+    rows * (one * shape + NAME + GAP) - GAP
+}
+
 /// Where the arrows lead from `at`, of `count` tiles in `columns`.
 fn step(at: usize, count: usize, columns: usize, right: i32, down: i32) -> usize {
     let to = at as i32 + right + down * columns as i32;

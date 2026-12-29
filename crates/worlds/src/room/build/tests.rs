@@ -630,6 +630,33 @@ fn biome_signature_surface_swaps_expected_layer() {
     }
 }
 
+/// A fallen leaf is no longer than a foot (#2143): with the generator's own
+/// count of them to a tile of eleven metres they were as long as a person.
+#[test]
+fn fallen_leaves_are_smaller_than_a_shoe() {
+    use crate::RoomPalette;
+    use crate::pds::texture::SovereignTextureConfig as T;
+    use crate::seeded::{BiomeArchetype as B, SceneCharacter};
+
+    let palette = RoomPalette::from_scene(&SceneCharacter::for_seed(9), 9);
+    for biome in [B::Boreal, B::TemperateForest, B::Jungle] {
+        let mut ground = crate::pds::terrain::SovereignTerrainConfig::default();
+        apply_biome_signature_surface(biome, 9, &palette, &mut ground.material);
+        let across = ground.grid_size as f32 * ground.cell_scale.0;
+        let m = &ground.material;
+        let T::ForestFloor(litter) = &m.layers[0] else {
+            panic!("{biome:?} has no litter")
+        };
+        let tile = f64::from(across / m.tile_scale.0 / m.layer_repeats[0].0);
+        // The generator's largest leaf is a quarter longer than most.
+        let longest = tile / litter.litter_scale.0 * litter.leaf_length.0 * 1.25;
+        assert!(
+            (0.1..0.36).contains(&longest),
+            "{biome:?}: a leaf {longest:.2} m long"
+        );
+    }
+}
+
 /// Every biome that is not grassland should have *something* of its own
 /// on the splat stack - the gap this map exists to close.
 #[test]

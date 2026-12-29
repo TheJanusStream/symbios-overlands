@@ -14,6 +14,7 @@ use crate::seeded::{AvatarKind, AvatarLine, AvatarPart, AvatarRecipe, ChassisFam
 use crate::ui::layout::UiWindow;
 use crate::ui::new_world::step_button;
 use crate::ui::rolling::bar::{Bar, BarAct, bar};
+use crate::ui::rolling::columns::{self, Part};
 use crate::ui::rolling::count;
 use crate::ui::rolling::grid::{self, GridAct, Tile};
 use crate::ui::rolling::lines::{self, Choice, Die, Line, LineAct, Lock, LockWords, SliderAct};
@@ -24,6 +25,9 @@ pub(crate) const TITLE: &str = "New avatar";
 /// How high a small figure is for its width, and the large one.
 const UPRIGHT: f32 = SMALL.1 as f32 / SMALL.0 as f32;
 const LARGE_SHAPE: f32 = LARGE.1 as f32 / LARGE.0 as f32;
+
+/// How wide a small figure is at least on a narrow screen (points).
+const LEAST_TILE: f32 = 100.0;
 
 /// How much of a frame goes into finding what was chosen, and into gathering
 /// what there is to choose (ms).
@@ -337,78 +341,58 @@ fn draw(
     };
     layout::fill_above(ui, |ui| {
         let room = ui.available_size();
-        let narrow = room.x < 960.0;
-        let left = if narrow { 244.0 } else { 284.0 };
-        let gap = 12.0;
+        let narrow = columns::is_narrow(ui);
+        let high = if narrow {
+            // The first tiles are to be seen under it.
+            room.y * 0.5
+        } else {
+            (room.y - UNDER_THE_FIGURE).max(120.0)
+        };
+        let mut part = |ui: &mut egui::Ui, part: Part| match part {
+            Part::Tiles => {
+                let had = &state.pictures.had;
+                tiles(ui, grid, exploring, studio, &sitters, had, worn, busy, acts);
+            }
+            Part::Lines => {
+                // The edge of the first line's frame.
+                ui.add_space(2.0);
+                ui.spacing_mut().item_spacing.y = 4.0;
+                match page.made() {
+                    Candidate::Rolled(made) => {
+                        let coming = state.searching.as_ref();
+                        recipe(ui, made, &exploring.picks, offers, coming, acts);
+                    }
+                    Candidate::Own(_) => by_hand(ui),
+                }
+                own(ui, state.keeps_own, &mine, page.made(), acts);
+                if let Candidate::Rolled(made) = page.made() {
+                    text(ui, &mut state.text, made, clipboard, acts);
+                }
+            }
+            Part::Picked => {
+                let sitter = &sitters[page.picked];
+                let before = state.pictures.had[page.picked];
+                let viewed = &mut state.viewed;
+                let begun = state.pictures.may_begin();
+                picked(ui, page.made(), sitter, before, studio, viewed, begun, high);
+            }
+        };
+        if narrow {
+            let tiles = |wide| grid::height_of(page.tiles.len(), UPRIGHT, wide, LEAST_TILE);
+            return columns::below(ui, tiles, &mut part);
+        }
+        let left = if room.x < 960.0 { 244.0 } else { 284.0 };
         // Two fifths are the picked one's, who is looked at the longest, and
         // what the tiles cannot fill for the height of the window as well, as
         // far as the picture leaves room for its words.
-        let beside = room.x - left - 2.0 * gap;
+        let beside = room.x - left - 2.0 * columns::GAP;
         let least = (beside * 0.4).max(200.0);
         let for_tiles = egui::vec2(beside - least, room.y - 8.0);
         let tiles_take = grid::breadth_of(page.tiles.len(), UPRIGHT, for_tiles);
-        let high = (room.y - UNDER_THE_FIGURE).max(120.0);
         let right = (beside - tiles_take)
             .min(high / LARGE_SHAPE + 8.0)
             .max(least);
-        let all = ui.available_rect_before_wrap();
-        let split = [all.left() + left, all.right() - right];
-        let column = |from: f32, to: f32| {
-            egui::Rect::from_x_y_ranges(from..=to, all.top() + 3.0..=all.bottom())
-        };
-        let mut within = |rect: egui::Rect, draw: &mut dyn FnMut(&mut egui::Ui)| {
-            let mut child = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(rect)
-                    .layout(egui::Layout::top_down(egui::Align::Min)),
-            );
-            child.set_clip_rect(rect.expand(3.0).intersect(child.clip_rect()));
-            draw(&mut child);
-        };
-        // The last names clear of the line under them.
-        let mut middle = column(split[0] + gap, split[1] - gap);
-        middle.max.y -= 5.0;
-        within(middle, &mut |ui| {
-            let had = &state.pictures.had;
-            tiles(ui, grid, exploring, studio, &sitters, had, worn, busy, acts);
-        });
-        within(column(all.left(), split[0]), &mut |ui| {
-            egui::ScrollArea::vertical()
-                .id_salt("lines")
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    // Beside the bar that scrolls, not under it.
-                    ui.set_width(left - 8.0);
-                    // The edge of the first line's frame.
-                    ui.add_space(2.0);
-                    ui.spacing_mut().item_spacing.y = 4.0;
-                    match page.made() {
-                        Candidate::Rolled(made) => {
-                            let coming = state.searching.as_ref();
-                            recipe(ui, made, &exploring.picks, offers, coming, acts);
-                        }
-                        Candidate::Own(_) => by_hand(ui),
-                    }
-                    own(ui, state.keeps_own, &mine, page.made(), acts);
-                    if let Candidate::Rolled(made) = page.made() {
-                        text(ui, &mut state.text, made, clipboard, acts);
-                    }
-                });
-        });
-        within(column(split[1], all.right()), &mut |ui| {
-            egui::ScrollArea::vertical()
-                .id_salt("picked")
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    ui.set_width(right - 8.0);
-                    let sitter = &sitters[page.picked];
-                    let before = state.pictures.had[page.picked];
-                    let viewed = &mut state.viewed;
-                    let begun = state.pictures.may_begin();
-                    picked(ui, page.made(), sitter, before, studio, viewed, begun, high);
-                });
-        });
-        ui.advance_cursor_after_rect(all);
+        columns::beside(ui, [left, right], &mut part);
     });
     if state.opened {
         state.opened = false;
@@ -1045,6 +1029,54 @@ fn footer(
     let has_recipe = exploring.rolls.open().made().recipe().is_some();
     let stuck = exploring.picks.nothing_to_roll(&exploring.recipe());
     let brief = ui.available_width() < 900.0;
+    let narrow = columns::is_narrow(ui);
+    let ways = |ui: &mut egui::Ui, acts: &mut Vec<Act>| {
+        let theme = theme::current(ui.ctx());
+        let to_use = !busy && (!is_worn || trying);
+        let label = egui::RichText::new("Use this avatar");
+        let button = if to_use {
+            egui::Button::new(label.color(theme.accent_fill_text)).fill(theme.accent_fill)
+        } else {
+            egui::Button::new(label)
+        };
+        let used = ui
+            .add_enabled(to_use, button)
+            .on_hover_text("Be this one. It is saved when you save it in the Avatar window.")
+            .on_disabled_hover_text("You are this one already");
+        if used.clicked() {
+            acts.push(Act::Wear { for_good: true });
+        }
+        let tried = ui
+            .add_enabled(!busy && !is_worn, egui::Button::new("Try it on"))
+            .on_hover_text("Walk about in it. You can go on choosing after. (Enter)")
+            .on_disabled_hover_text("You have it on now");
+        if tried.clicked() {
+            acts.push(Act::Wear { for_good: false });
+        }
+        if trying {
+            let undo = ui.button("Undo");
+            if undo.on_hover_text("Be who you were before").clicked() {
+                acts.push(Act::Undo);
+            }
+        }
+        if !narrow {
+            ui.separator();
+        }
+        let more = ui
+            .add_enabled(has_recipe, egui::Button::new("More like this"))
+            .on_hover_text("Others that look like this from afar, each its own (M)")
+            .on_disabled_hover_text("Nothing says what this one is made of. Pick another one.");
+        if more.clicked() {
+            acts.push(Act::MoreLikeThis);
+        }
+        let again = ui
+            .add_enabled(!stuck, egui::Button::new("Roll again"))
+            .on_hover_text("New avatars with what you locked (R)")
+            .on_disabled_hover_text("Everything is locked. Open a lock to roll something new.");
+        if again.clicked() {
+            acts.push(Act::Roll);
+        }
+    };
     ui.horizontal(|ui| {
         let high = 40.0;
         ui.set_height(high);
@@ -1056,48 +1088,8 @@ fn footer(
             acts.push(Act::Forward);
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let theme = theme::current(ui.ctx());
-            let to_use = !busy && (!is_worn || trying);
-            let label = egui::RichText::new("Use this avatar");
-            let button = if to_use {
-                egui::Button::new(label.color(theme.accent_fill_text)).fill(theme.accent_fill)
-            } else {
-                egui::Button::new(label)
-            };
-            let used = ui
-                .add_enabled(to_use, button)
-                .on_hover_text("Be this one. It is saved when you save it in the Avatar window.")
-                .on_disabled_hover_text("You are this one already");
-            if used.clicked() {
-                acts.push(Act::Wear { for_good: true });
-            }
-            let tried = ui
-                .add_enabled(!busy && !is_worn, egui::Button::new("Try it on"))
-                .on_hover_text("Walk about in it. You can go on choosing after. (Enter)")
-                .on_disabled_hover_text("You have it on now");
-            if tried.clicked() {
-                acts.push(Act::Wear { for_good: false });
-            }
-            if trying {
-                let undo = ui.button("Undo");
-                if undo.on_hover_text("Be who you were before").clicked() {
-                    acts.push(Act::Undo);
-                }
-            }
-            ui.separator();
-            let more = ui
-                .add_enabled(has_recipe, egui::Button::new("More like this"))
-                .on_hover_text("Others that look like this from afar, each its own (M)")
-                .on_disabled_hover_text("Nothing says what this one is made of. Pick another one.");
-            if more.clicked() {
-                acts.push(Act::MoreLikeThis);
-            }
-            let again = ui
-                .add_enabled(!stuck, egui::Button::new("Roll again"))
-                .on_hover_text("New avatars with what you locked (R)")
-                .on_disabled_hover_text("Everything is locked. Open a lock to roll something new.");
-            if again.clicked() {
-                acts.push(Act::Roll);
+            if !narrow {
+                ways(ui, acts);
             }
             acts.extend(count::chooser(ui, count, "avatars", brief).map(Act::Show));
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -1105,6 +1097,10 @@ fn footer(
             });
         });
     });
+    if narrow {
+        columns::ways(ui, |ui| ways(ui, acts));
+        ui.add_space(4.0);
+    }
 }
 
 /// The earlier rolls, each by the head of the one that was picked.
@@ -1352,6 +1348,28 @@ mod tests {
                     let mut before = tiles[..at].iter();
                     assert!(!before.any(|other| other.intersects(*tile)));
                 }
+            }
+        }
+    }
+
+    /// On a phone and in a narrow window the parts stand one below the other,
+    /// each in its own place (#2142). The lines once lay under the picture,
+    /// and the tiles had no room at all.
+    #[test]
+    fn on_a_narrow_screen_each_part_has_its_place() {
+        for size in [
+            [300.0, 460.0],
+            [356.0, 690.0],
+            [480.0, 380.0],
+            [630.0, 900.0],
+        ] {
+            for count in [4, 9, 24] {
+                let mut state = opened(count);
+                let mut studio = FigureStudio::default();
+                columns::each_in_its_place(size, count, &mut |ui| {
+                    let clipboard = Default::default();
+                    draw(ui, &mut state, &mut studio, &clipboard, &mut Vec::new());
+                });
             }
         }
     }

@@ -28,6 +28,15 @@ const ICE_SCALE: f64 = 6.0;
 
 const ICE_CRACKS: f64 = 8.0;
 
+/// Fallen leaves: as many as the generator takes, and how many times to the
+/// ground's own tile they repeat, so that one is a hand long (#2143).
+const LITTER_LEAVES: f64 = 24.0;
+const LITTER_REPEATS: f32 = 3.0;
+
+/// How long and how wide a leaf lies in its cell, and a conifer's needles.
+const LEAF: (f64, f64) = (1.15, 0.5);
+const NEEDLE: (f64, f64) = (1.7, 0.14);
+
 /// Grid size of the derive-time proxy heightmap used for settlement
 /// siting (#905). At the default 512-cell / ~2 m terrain this is a
 /// ~10 m proxy cell - building-footprint scale, coarse enough that
@@ -492,9 +501,12 @@ pub(super) fn apply_biome_signature_surface(
     };
     // Litter over humus: fallen leaves keep the room's dry-vegetation tone,
     // ageing down toward its earth colours.
-    let forest_floor = |seed| {
+    let forest_floor = |seed, (length, width): (f64, f64)| {
         T::ForestFloor(SovereignForestFloorConfig {
             seed,
+            litter_scale: Fp64(LITTER_LEAVES),
+            leaf_length: Fp64(length),
+            leaf_width: Fp64(width),
             color_humus: Fp3(palette.dirt_moist),
             color_leaf: Fp3(palette.grass_dry),
             color_leaf_old: Fp3(palette.dirt_dry),
@@ -536,7 +548,8 @@ pub(super) fn apply_biome_signature_surface(
         }
         // Conifer needle litter under the snowline.
         BiomeArchetype::Boreal => {
-            material.layers[0] = forest_floor(sig);
+            material.layers[0] = forest_floor(sig, NEEDLE);
+            material.layer_repeats[0] = Fp(LITTER_REPEATS);
             material.layers[3] = snow(sig);
         }
         BiomeArchetype::Glacial => {
@@ -573,7 +586,8 @@ pub(super) fn apply_biome_signature_surface(
         }
         // Broadleaf litter carpets the floor under a closed canopy.
         BiomeArchetype::TemperateForest | BiomeArchetype::Jungle => {
-            material.layers[0] = forest_floor(sig);
+            material.layers[0] = forest_floor(sig, LEAF);
+            material.layer_repeats[0] = Fp(LITTER_REPEATS);
         }
         // Lush and Meadow are grassland: the grassy Ground stack is the
         // right answer for them, not a gap waiting to be filled.

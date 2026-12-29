@@ -12,6 +12,7 @@
 //! * [`grid`] - the candidates as tiles, picked by pointer or keyboard, and
 //!   the strip of earlier rolls;
 //! * [`count`] - how many of them there are at a time;
+//! * [`columns`] - where the parts stand, on a wide screen and on a narrow one;
 //! * [`lines`] - a line of what a candidate is made of, with its drop-down,
 //!   its die and its lock of two or three states, and the row of a slider;
 //! * [`bar`] - the slim bar while somebody tries a candidate out.
@@ -22,6 +23,7 @@
 //! one out does.
 
 pub(crate) mod bar;
+pub(crate) mod columns;
 pub(crate) mod count;
 pub(crate) mod grid;
 pub(crate) mod history;

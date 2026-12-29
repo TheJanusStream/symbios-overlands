@@ -9,6 +9,7 @@ use super::{Exploring, Here, NewWorld, Said, key};
 use crate::seeded::{Blueprint, Game};
 use crate::ui::layout::UiWindow;
 use crate::ui::rolling::bar::{Bar, BarAct, bar};
+use crate::ui::rolling::columns;
 use crate::ui::rolling::count;
 use crate::ui::rolling::grid::{self, GridAct, Tile};
 use crate::ui::rolling::lines::{self, Die, Line, LineAct, Lock, LockWords, SliderAct};
@@ -17,6 +18,9 @@ use crate::ui::{layout, theme};
 use crate::worlds::{Light, Shot, View};
 
 pub(crate) const TITLE: &str = "New world";
+
+/// How wide a tile is at least on a narrow screen (points).
+const LEAST_TILE: f32 = 150.0;
 
 /// The place of the picked world's large pictures, after the tiles'.
 const LARGE: usize = count::MOST;
@@ -291,9 +295,26 @@ fn draw(
     });
     layout::fill_above(ui, |ui| {
         let room = ui.available_size();
+        let count = exploring.rolls.open().tiles.len();
+        let mut part = |ui: &mut egui::Ui, part: columns::Part| match part {
+            columns::Part::Tiles => tiles(ui, grid, exploring, sketches, here, making, acts),
+            columns::Part::Lines => {
+                // The edge of the first line's frame.
+                ui.add_space(2.0);
+                let made = key(exploring.rolls.open().made());
+                let light = sketches.get(&made).and_then(|shown| shown.said.light);
+                recipe(ui, exploring, light, acts);
+                own(ui, state.keeps_own, here, acts);
+                text(ui, &mut state.text, exploring, clipboard, acts);
+            }
+            columns::Part::Picked => picked(ui, exploring, sketches, by_day),
+        };
+        if columns::is_narrow(ui) {
+            let tiles = |wide| grid::height_of(count, grid::SHAPE, wide, LEAST_TILE);
+            return columns::below(ui, tiles, &mut part);
+        }
         let narrow = room.x < 960.0;
         let left = if narrow { 236.0 } else { 268.0 };
-        let gap = 12.0;
         let least = if narrow {
             (room.x * 0.31).max(210.0)
         } else {
@@ -301,55 +322,10 @@ fn draw(
         };
         // What the tiles cannot fill for the height of the window is the
         // picked one's, as far as its picture leaves room for the rest of it.
-        let beside = room.x - left - 2.0 * gap;
-        let tiles_take = grid::breadth(
-            exploring.rolls.open().tiles.len(),
-            egui::vec2(beside - least, room.y),
-        );
+        let beside = room.x - left - 2.0 * columns::GAP;
+        let tiles_take = grid::breadth(count, egui::vec2(beside - least, room.y - 8.0));
         let right = (beside - tiles_take).min(room.y * 0.78).max(least);
-        let all = ui.available_rect_before_wrap();
-        let split = [all.left() + left, all.right() - right];
-        let column = |from: f32, to: f32| {
-            egui::Rect::from_x_y_ranges(from..=to, all.top() + 3.0..=all.bottom())
-        };
-        let mut within = |rect: egui::Rect, draw: &mut dyn FnMut(&mut egui::Ui)| {
-            let mut child = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(rect)
-                    .layout(egui::Layout::top_down(egui::Align::Min)),
-            );
-            child.set_clip_rect(rect.expand(3.0).intersect(child.clip_rect()));
-            draw(&mut child);
-        };
-        within(column(split[0] + gap, split[1] - gap), &mut |ui| {
-            tiles(ui, grid, exploring, sketches, here, making, acts);
-        });
-        within(column(all.left(), split[0]), &mut |ui| {
-            egui::ScrollArea::vertical()
-                .id_salt("lines")
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    // Beside the bar that scrolls, not under it.
-                    ui.set_width(left - 8.0);
-                    // The edge of the first line's frame.
-                    ui.add_space(2.0);
-                    let made = key(exploring.rolls.open().made());
-                    let light = sketches.get(&made).and_then(|shown| shown.said.light);
-                    recipe(ui, exploring, light, acts);
-                    own(ui, state.keeps_own, here, acts);
-                    text(ui, &mut state.text, exploring, clipboard, acts);
-                });
-        });
-        within(column(split[1], all.right()), &mut |ui| {
-            egui::ScrollArea::vertical()
-                .id_salt("picked")
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    ui.set_width(right - 8.0);
-                    picked(ui, exploring, sketches, by_day);
-                });
-        });
-        ui.advance_cursor_after_rect(all);
+        columns::beside(ui, [left, right], &mut part);
     });
     if state.opened {
         state.opened = false;
@@ -880,6 +856,56 @@ fn footer(
     let is_here = here.blueprint == Some(made);
     let stuck = exploring.picks.nothing_to_roll(&made);
     let brief = ui.available_width() < 900.0;
+    let narrow = columns::is_narrow(ui);
+    let ways = |ui: &mut egui::Ui, acts: &mut Vec<Act>| {
+        let theme = theme::current(ui.ctx());
+        let to_use = !making && (!is_here || walk.trying().is_some());
+        let label = egui::RichText::new("Use this world");
+        let button = if to_use {
+            egui::Button::new(label.color(theme.accent_fill_text)).fill(theme.accent_fill)
+        } else {
+            egui::Button::new(label)
+        };
+        let used = ui
+            .add_enabled(to_use, button)
+            .on_hover_text("Make it your world. It is saved when you save it in the World Editor.")
+            .on_disabled_hover_text("It is your world already");
+        if used.clicked() {
+            acts.push(Act::Walk { for_good: true });
+        }
+        let walked = ui
+            .add_enabled(!making && !is_here, egui::Button::new("Walk through it"))
+            .on_hover_text("Look round in it. You can go on choosing after. (Enter)")
+            .on_disabled_hover_text("You are in it now");
+        if walked.clicked() {
+            acts.push(Act::Walk { for_good: false });
+        }
+        if walk.trying().is_some() {
+            let undo = ui.button("Undo the walk");
+            if undo
+                .on_hover_text("Bring back your world as it was before")
+                .clicked()
+            {
+                acts.push(Act::Undo);
+            }
+        }
+        if !narrow {
+            ui.separator();
+        }
+        let more = ui.button("More like this").on_hover_text(
+            "Others with this land, place, style and climate, each laid out anew (M)",
+        );
+        if more.clicked() {
+            acts.push(Act::MoreLikeThis);
+        }
+        let again = ui
+            .add_enabled(!stuck, egui::Button::new("Roll again"))
+            .on_hover_text("New worlds with what you locked (R)")
+            .on_disabled_hover_text("Everything is locked. Open a lock to roll something new.");
+        if again.clicked() {
+            acts.push(Act::Roll);
+        }
+    };
     ui.horizontal(|ui| {
         let high = 40.0;
         ui.set_height(high);
@@ -891,52 +917,8 @@ fn footer(
             acts.push(Act::Forward);
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let theme = theme::current(ui.ctx());
-            let to_use = !making && (!is_here || walk.trying().is_some());
-            let label = egui::RichText::new("Use this world");
-            let button = if to_use {
-                egui::Button::new(label.color(theme.accent_fill_text)).fill(theme.accent_fill)
-            } else {
-                egui::Button::new(label)
-            };
-            let used = ui
-                .add_enabled(to_use, button)
-                .on_hover_text(
-                    "Make it your world. It is saved when you save it in the World Editor.",
-                )
-                .on_disabled_hover_text("It is your world already");
-            if used.clicked() {
-                acts.push(Act::Walk { for_good: true });
-            }
-            let walked = ui
-                .add_enabled(!making && !is_here, egui::Button::new("Walk through it"))
-                .on_hover_text("Look round in it. You can go on choosing after. (Enter)")
-                .on_disabled_hover_text("You are in it now");
-            if walked.clicked() {
-                acts.push(Act::Walk { for_good: false });
-            }
-            if walk.trying().is_some() {
-                let undo = ui.button("Undo the walk");
-                if undo
-                    .on_hover_text("Bring back your world as it was before")
-                    .clicked()
-                {
-                    acts.push(Act::Undo);
-                }
-            }
-            ui.separator();
-            let more = ui.button("More like this").on_hover_text(
-                "Others with this land, place, style and climate, each laid out anew (M)",
-            );
-            if more.clicked() {
-                acts.push(Act::MoreLikeThis);
-            }
-            let again = ui
-                .add_enabled(!stuck, egui::Button::new("Roll again"))
-                .on_hover_text("New worlds with what you locked (R)")
-                .on_disabled_hover_text("Everything is locked. Open a lock to roll something new.");
-            if again.clicked() {
-                acts.push(Act::Roll);
+            if !narrow {
+                ways(ui, acts);
             }
             acts.extend(count::chooser(ui, count, "worlds", brief).map(Act::Show));
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -967,6 +949,10 @@ fn footer(
             });
         });
     });
+    if narrow {
+        columns::ways(ui, |ui| ways(ui, acts));
+        ui.add_space(4.0);
+    }
 }
 
 /// An arrow back or forward through all that was shown. The window for new
@@ -1215,6 +1201,30 @@ mod tests {
                 }
                 assert!(tiles[0].width() <= wide, "{count} on {size}");
                 wide = tiles[0].width();
+            }
+        }
+    }
+
+    /// On a phone and in a narrow window the parts stand one below the other,
+    /// each in its own place (#2142).
+    #[test]
+    fn on_a_narrow_screen_each_part_has_its_place() {
+        AsyncComputeTaskPool::get_or_init(Default::default);
+        for size in [
+            [300.0, 460.0],
+            [356.0, 690.0],
+            [480.0, 380.0],
+            [630.0, 900.0],
+        ] {
+            for count in [4, 6, 24] {
+                let mut state = NewWorld {
+                    count,
+                    ..Default::default()
+                };
+                state.opens("did:plc:me", 1.0, None, None);
+                columns::each_in_its_place(size, count, &mut |ui| {
+                    draw(ui, &mut state, &Default::default(), &mut Vec::new());
+                });
             }
         }
     }
