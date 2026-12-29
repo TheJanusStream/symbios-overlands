@@ -224,12 +224,14 @@ fn toggle_with_badge(
     min_width: f32,
     tip: &str,
 ) -> bool {
-    let size = egui::vec2(min_width, ui.spacing().interact_size.y);
-    if ui
-        .add_sized(size, egui::Button::selectable(*flag, label))
-        .on_hover_text(tip)
-        .clicked()
-    {
+    let button = egui::Button::selectable(*flag, label);
+    // In the menu a phone's bar folds into nothing stands after it, and the
+    // label begins where the others do (#2147).
+    let drawn = match ui.layout().is_horizontal() {
+        true => ui.add_sized([min_width, ui.spacing().interact_size.y], button),
+        false => ui.add(button),
+    };
+    if drawn.on_hover_text(tip).clicked() {
         *flag = !*flag;
         return true;
     }
@@ -2234,6 +2236,40 @@ fn movement_rows(chassis: PilotedChassis) -> &'static [ControlRow] {
     }
 }
 
+/// The least width of a screen that has room for the sheet's two columns.
+const SHEET_TWO_COLUMNS: f32 = 760.0;
+
+/// What a sheet as wide as the screen leaves for its frame and its bar.
+const SHEET_SIDES: f32 = 36.0;
+
+/// Rows of the sheet: keys, and beside them what they do. On a screen too
+/// narrow for that, a phone's, what they do stands under them (#2147).
+fn key_rows(
+    ui: &mut egui::Ui,
+    id: &str,
+    is_narrow: bool,
+    rows: impl IntoIterator<Item = (&'static str, &'static str)>,
+) {
+    if is_narrow {
+        for (keys, action) in rows {
+            ui.label(egui::RichText::new(keys).monospace().strong());
+            ui.label(action);
+            ui.add_space(4.0);
+        }
+        return;
+    }
+    egui::Grid::new(id)
+        .num_columns(2)
+        .spacing([24.0, 4.0])
+        .show(ui, |ui| {
+            for (keys, action) in rows {
+                ui.monospace(keys);
+                ui.label(action);
+                ui.end_row();
+            }
+        });
+}
+
 /// Resolve the piloted chassis from the `LocalPlayer`'s preset markers (only
 /// one is ever present - the hot-swap strips the old before inserting the new).
 ///
@@ -2335,6 +2371,11 @@ pub fn controls_hint_ui(
         .resizable(false)
         .default_pos(pos)
         .constrain_to(free);
+    let is_narrow = free.width() < SHEET_TWO_COLUMNS;
+    let window = match is_narrow {
+        true => window.default_width(free.width() - SHEET_SIDES),
+        false => window,
+    };
     let response = window.show(ctx, |ui| {
         // …and the body scrolls, which is what actually bounds it:
         // `constrain_to` moves and caps the window, but a non-resizable
@@ -2346,44 +2387,22 @@ pub fn controls_hint_ui(
             .show(ui, |ui| {
                 ui.strong(format!("Piloting: {}", chassis.label()));
                 ui.add_space(4.0);
-                egui::Grid::new("controls-grid")
-                    .num_columns(2)
-                    .spacing([24.0, 4.0])
-                    .show(ui, |ui| {
-                        for row in movement_rows(chassis) {
-                            ui.monospace(row.keys);
-                            ui.label(row.action);
-                            ui.end_row();
-                        }
-                        let flies = chassis == PilotedChassis::OnFoot
-                            && live.as_deref().is_some_and(|live| {
-                                matches!(
-                                    &live.0.locomotion,
-                                    crate::pds::LocomotionConfig::Humanoid(p) if p.flies()
-                                )
-                            });
-                        if flies {
-                            for row in WING_ROWS {
-                                ui.monospace(row.keys);
-                                ui.label(row.action);
-                                ui.end_row();
-                            }
-                        }
-                        // Camera controls are the same on every chassis.
-                        for row in CAMERA_ROWS {
-                            ui.monospace(row.keys);
-                            ui.label(row.action);
-                            ui.end_row();
-                        }
-                        for row in GLOBAL_ROWS
-                            .iter()
-                            .filter(|row| global_row_shown(row, guest))
-                        {
-                            ui.monospace(global_row_keys(row, guest));
-                            ui.label(row.action);
-                            ui.end_row();
-                        }
+                let flies = chassis == PilotedChassis::OnFoot
+                    && live.as_deref().is_some_and(|live| {
+                        matches!(
+                            &live.0.locomotion,
+                            crate::pds::LocomotionConfig::Humanoid(p) if p.flies()
+                        )
                     });
+                let wings = if flies { WING_ROWS } else { &[] };
+                // Camera controls are the same on every chassis.
+                let own = movement_rows(chassis).iter().chain(wings);
+                let own = own.chain(CAMERA_ROWS).map(|row| (row.keys, row.action));
+                let global = GLOBAL_ROWS
+                    .iter()
+                    .filter(|row| global_row_shown(row, guest))
+                    .map(|row| (global_row_keys(row, guest), row.action));
+                key_rows(ui, "controls-grid", is_narrow, own.chain(global));
                 ui.add_space(6.0);
                 // A guest has no vehicle to change and no chat to emote in
                 // (#1968): their Avatar and Chat panels are refused.
@@ -2410,16 +2429,8 @@ pub fn controls_hint_ui(
                 // account, and `scene_reach` gives a guest no avatar reach.
                 if !guest {
                     ui.add_space(6.0);
-                    egui::Grid::new("controls-avatar-grid")
-                        .num_columns(2)
-                        .spacing([24.0, 4.0])
-                        .show(ui, |ui| {
-                            for row in AVATAR_ROWS {
-                                ui.monospace(row.keys);
-                                ui.label(row.action);
-                                ui.end_row();
-                            }
-                        });
+                    let rows = AVATAR_ROWS.iter().map(|row| (row.keys, row.action));
+                    key_rows(ui, "controls-avatar-grid", is_narrow, rows);
                 }
                 // Owner-only: the world-editing gestures (#851). Every one of
                 // these was previously undiscoverable - and right-click doubling
@@ -2429,16 +2440,8 @@ pub fn controls_hint_ui(
                     ui.separator();
                     ui.strong("You own this world - World Editor");
                     ui.add_space(4.0);
-                    egui::Grid::new("controls-editor-grid")
-                        .num_columns(2)
-                        .spacing([24.0, 4.0])
-                        .show(ui, |ui| {
-                            for row in EDITOR_ROWS {
-                                ui.monospace(row.keys);
-                                ui.label(row.action);
-                                ui.end_row();
-                            }
-                        });
+                    let rows = EDITOR_ROWS.iter().map(|row| (row.keys, row.action));
+                    key_rows(ui, "controls-editor-grid", is_narrow, rows);
                     ui.add_space(4.0);
                     ui.small(
                         "The World/Local toggle beside the editor's transform fields \
@@ -2636,6 +2639,49 @@ mod tests {
         for row in EDITOR_ROWS {
             assert!(!row.action.is_empty(), "{} row has empty action", row.keys);
         }
+    }
+
+    /// **The sheet says on a phone what each key does** (#2147): no row of it
+    /// is wider than the screen, whatever is piloted.
+    #[test]
+    fn the_sheet_fits_a_phone() {
+        use crate::ui::headless::Headless as _;
+        const PHONE: f32 = 360.0 - SHEET_SIDES;
+        let all = [
+            ON_FOOT_ROWS,
+            WING_ROWS,
+            BOAT_ROWS,
+            SKIFF_ROWS,
+            AIRSHIP_ROWS,
+            UNRECOGNISED_ROWS,
+            AIRPLANE_ROWS,
+            AVATAR_ROWS,
+            EDITOR_ROWS,
+            CAMERA_ROWS,
+            GLOBAL_ROWS,
+        ];
+        let drawn = |is_narrow: bool| {
+            let ctx = egui::Context::default();
+            let mut wide = 0.0;
+            for _ in 0..3 {
+                let _ = ctx.run_headless(egui::RawInput::default(), |root| {
+                    let from = root.max_rect().min;
+                    let rect = egui::Rect::from_min_size(from, egui::vec2(PHONE, 600.0));
+                    let mut ui = root.new_child(egui::UiBuilder::new().max_rect(rect));
+                    let rows = all.iter().copied().flatten();
+                    let rows = rows.map(|row| (row.keys, row.action));
+                    key_rows(&mut ui, "rows", is_narrow, rows);
+                    wide = ui.min_rect().width();
+                });
+            }
+            wide
+        };
+        assert!(drawn(true) <= PHONE + 1.0, "{} in {PHONE}", drawn(true));
+        // The control: beside each other they are what lay outside, and they
+        // fit the screens that get them.
+        let beside = drawn(false);
+        assert!(beside > PHONE, "{beside}");
+        assert!(beside + SHEET_SIDES <= SHEET_TWO_COLUMNS, "{beside}");
     }
 
     /// Every `KeyCode` `player::humanoid` reads, and the fragment
@@ -3131,7 +3177,7 @@ mod tests {
             .find("You own this world - World Editor")
             .expect("the owner heading");
         let rendered = src
-            .find("for row in AVATAR_ROWS")
+            .find("AVATAR_ROWS.iter().map(")
             .expect("the avatar rows are rendered");
         assert!(
             rendered < owner_heading,

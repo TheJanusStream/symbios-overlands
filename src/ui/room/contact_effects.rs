@@ -69,10 +69,8 @@ pub(super) fn draw_contact_effects_tab(
         *selected = None;
     }
 
-    egui::Panel::left("effects_list_panel")
+    crate::ui::layout::list_panel(ui, "effects_list_panel")
         .resizable(true)
-        .default_size(260.0)
-        .min_size(180.0)
         .show(ui, |ui| {
             // Add action ABOVE the list (#825), refused at the cap with the
             // reason (#1210): a 65th recipe used to be pushed, and the next

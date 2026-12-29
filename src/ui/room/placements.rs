@@ -358,10 +358,8 @@ pub(super) fn draw_placements_tab(
         *selected = None;
     }
 
-    egui::Panel::left("placements_list_panel")
+    crate::ui::layout::list_panel(ui, "placements_list_panel")
         .resizable(true)
-        .default_size(260.0)
-        .min_size(180.0)
         .show(ui, |ui| {
             // Add actions ABOVE the list (#825). Every add stands down at
             // the placement cap with the reason (#1210) - the 1025th used

@@ -459,8 +459,10 @@ fn anomaly_badge(ui: &mut egui::Ui, invariants: &InvariantRegistry, metric_id: &
             ),
         );
         // No room for words (#2145): the dot alone, rather than a row that
-        // pushes the window. The list above every tab has the sentence.
-        if ui.available_width() < BADGE_WORDS_WIDTH {
+        // pushes the window. The list above every tab has the sentence. What
+        // is left of the row, that is: in a row that wraps, the available
+        // width is the whole row's.
+        if ui.available_size_before_wrap().x < BADGE_WORDS_WIDTH {
             let dot = crate::ui::affordances::status_dot(ui, colour);
             crate::ui::affordances::hint(dot, &hover);
             return;
@@ -2651,6 +2653,25 @@ mod tests {
             let name = tab.label();
             assert!(drawn <= PHONE + 1.0, "{name} is {drawn} in {PHONE}");
         }
+    }
+
+    /// **At the end of a full row a badge is its dot** (#2147): its sentence
+    /// there was a column three letters wide and as tall as the window.
+    #[test]
+    fn a_badge_at_the_end_of_a_full_row_is_its_dot_alone() {
+        let mut reg = default_registry();
+        violate(&mut reg, "runtime.terrain_collider_missing", "0 colliders");
+        let row = |left: f32| {
+            drawn_height(300.0, 700.0, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.allocate_space(egui::vec2(300.0 - left, 10.0));
+                    anomaly_badge(ui, &reg, names::RUNTIME_COLLIDER_COUNT);
+                });
+            })
+        };
+        assert!(row(50.0) < 30.0, "{} tall", row(50.0));
+        // The control: with room the sentence is there, in lines.
+        assert!(row(150.0) > row(50.0), "{} tall", row(150.0));
     }
 
     /// #1273 f181. The Session tab was the one tab with no scroll area,

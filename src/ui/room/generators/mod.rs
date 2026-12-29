@@ -1004,10 +1004,8 @@ pub(crate) fn draw_generators_tab(
     // and the apply step's "Save to Inventory" write). The detail panel
     // never touches inventory anymore - its inventory-child picker moved
     // into the row context menu in issue #159.
-    egui::Panel::left("generators_tree_panel")
+    crate::ui::layout::list_panel(ui, "generators_tree_panel")
         .resizable(true)
-        .default_size(260.0)
-        .min_size(180.0)
         .show(ui, |ui| {
             tree::draw_tree_panel(
                 ui, source, panel, inventory, dirty, toasts, now, label, owner_did, filter,

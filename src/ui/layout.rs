@@ -273,6 +273,26 @@ const MARGIN: f32 = 10.0;
 /// measured against (`tests::the_inventory_list_keeps_the_catalogue_floor_beside_its_picture`).
 pub(crate) const LIST_MIN_WIDTH: f32 = 180.0;
 
+/// The least room a list and what is picked in it stand beside each other in.
+const LIST_BESIDE: f32 = LIST_MIN_WIDTH + 280.0;
+
+/// The panel a tab's list stands in: at the left of what is picked, and in a
+/// window with no room for that, a phone's, above it (#2146). Draw what is
+/// picked in a `CentralPanel` after it.
+pub(crate) fn list_panel(ui: &egui::Ui, id: &'static str) -> egui::Panel {
+    if ui.available_width() >= LIST_BESIDE {
+        return egui::Panel::left(id)
+            .default_size(260.0)
+            .min_size(LIST_MIN_WIDTH);
+    }
+    let tall = ui.available_height();
+    // An id of its own: a panel remembers its size by it, and one is a width
+    // and the other a height.
+    egui::Panel::top(egui::Id::new((id, "above")))
+        .default_size(tall * 0.45)
+        .size_range(tall * 0.2..=tall * 0.7)
+}
+
 /// The spacing egui 0.35 gives a `Separator`. Not a style field - it is
 /// hard-coded in `Style::separator_style` (`widget_style.rs`) - so it is
 /// restated here, and the measurement test above is what catches an egui
@@ -1373,6 +1393,39 @@ mod tests {
                 "{palette}: the list got {list:.1} beside the picture, under the \
                  {LIST_MIN_WIDTH} floor the Catalogue keeps"
             );
+        }
+    }
+
+    /// **What is picked in a list has room on a phone** (#2146): beside the
+    /// list where there is room, and else under it, both as wide as the tab.
+    #[test]
+    fn a_list_leaves_what_is_picked_room_on_a_phone() {
+        let drawn = |width: f32| {
+            let ctx = egui::Context::default();
+            let (mut list, mut picked) = (egui::Rect::NOTHING, egui::Rect::NOTHING);
+            for _ in 0..3 {
+                let size = egui::vec2(width, 360.0);
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    ..Default::default()
+                };
+                let _ = ctx.run_headless(input, |ui| {
+                    list_panel(ui, "list").resizable(true).show(ui, |ui| {
+                        list = ui.max_rect();
+                        ui.allocate_space(ui.available_size());
+                    });
+                    egui::CentralPanel::default().show(ui, |ui| picked = ui.max_rect());
+                });
+            }
+            (list, picked)
+        };
+        let (list, picked) = drawn(820.0);
+        assert!(list.right() <= picked.left(), "{list:?} {picked:?}");
+        assert!(picked.width() > 400.0, "{picked:?}");
+        let (list, picked) = drawn(372.0);
+        assert!(list.bottom() <= picked.top(), "{list:?} {picked:?}");
+        for part in [list, picked] {
+            assert!(part.width() > 340.0 && part.height() > 100.0, "{part:?}");
         }
     }
 
