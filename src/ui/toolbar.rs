@@ -394,8 +394,12 @@ enum Folds {
     First,
     /// Goes, and is in no menu: it is a name and does nothing (#2082).
     Goes,
-    /// Into the `…` menu, once nothing else is left to give way.
+    /// Into the `…` menu, once nothing of the above is left to give way.
     Last,
+    /// Into the `…` menu on a phone (#2141): who is here and what they say.
+    Phone,
+    /// Into the `…` menu on the narrowest one: who one is signed in as.
+    Narrowest,
     Never,
 }
 
@@ -433,15 +437,20 @@ const BAR: &[BarRow] = &[
     row(BarItem::OwnLand, For::Guest, Side::Right, Folds::Never),
     row(BarItem::Wireframe, For::Guest, Side::Right, Folds::Never),
     row(BarItem::Wordmark, For::Account, Side::Left, Folds::Goes),
-    row(BarItem::Chat, For::Account, Side::Left, Folds::Never),
-    row(BarItem::People, For::Account, Side::Left, Folds::Never),
+    row(BarItem::Chat, For::Account, Side::Left, Folds::Phone),
+    row(BarItem::People, For::Account, Side::Left, Folds::Phone),
     row(BarItem::Avatar, For::Account, Side::Left, Folds::Last),
     row(BarItem::Inventory, For::Account, Side::Left, Folds::Last),
     row(BarItem::Catalogue, For::Account, Side::Left, Folds::Last),
     row(BarItem::WorldEditor, For::Account, Side::Left, Folds::Last),
     // Whether the client is connected outranks who it is connected as.
     row(BarItem::Link, For::Account, Side::Right, Folds::Never),
-    row(BarItem::Account, For::Account, Side::Right, Folds::Never),
+    row(
+        BarItem::Account,
+        For::Account,
+        Side::Right,
+        Folds::Narrowest,
+    ),
     // That there is unsaved work must not hide inside a menu.
     row(BarItem::Save, For::Account, Side::Right, Folds::Never),
     row(BarItem::Sound, For::Account, Side::Right, Folds::First),
@@ -510,18 +519,21 @@ fn folding_width(ui: &egui::Ui, guest: bool, fold: Folds) -> f32 {
         .sum()
 }
 
-/// Width of what an account's bar always shows: who is here and what they
-/// say, the link's state, who one is signed in as, a session that has gone
-/// wrong, and unsaved work.
+/// Width of who is here and what they say.
+fn talk_width(ui: &egui::Ui) -> f32 {
+    CHAT_TOGGLE_WIDTH + PEOPLE_TOGGLE_WIDTH + 2.0 * ui.spacing().item_spacing.x
+}
+
+/// Width of what an account's bar shows on every screen but a phone's: who is
+/// here and what they say, the link's state, who one is signed in as, a
+/// session that has gone wrong, and unsaved work.
 fn standing_width(ui: &egui::Ui, account_chip: &str) -> f32 {
-    let gap = ui.spacing().item_spacing.x;
-    CHAT_TOGGLE_WIDTH
-        + PEOPLE_TOGGLE_WIDTH
+    talk_width(ui)
         + LINK_CHIP_WIDTH
         + ANOMALY_DOT_WIDTH
-        + 4.0 * gap
+        + 2.0 * ui.spacing().item_spacing.x
         + button_width(ui, account_chip)
-        + crate::ui::drafts::save_button_width(ui)
+        + crate::ui::drafts::save_button_widths(ui).0
 }
 
 /// The things of an account's bar that give way in `room` points, up to and
@@ -532,14 +544,19 @@ fn giving_way(ui: &egui::Ui, account_chip: &str, room: f32) -> Option<Folds> {
     let building = folding_width(ui, false, Folds::Last);
     let standing = standing_width(ui, account_chip);
     let folded = standing + button_width(ui, MORE);
+    let (save, save_short) = crate::ui::drafts::save_button_widths(ui);
     if standing + building + wordmark + folding_width(ui, false, Folds::First) <= room {
         None
     } else if folded + building + wordmark <= room {
         Some(Folds::First)
     } else if folded + building <= room {
         Some(Folds::Goes)
-    } else {
+    } else if folded <= room {
         Some(Folds::Last)
+    } else if folded - talk_width(ui) - (save - save_short) <= room {
+        Some(Folds::Phone)
+    } else {
+        Some(Folds::Narrowest)
     }
 }
 
@@ -1607,7 +1624,13 @@ pub fn toolbar_ui(
                 // "Connecting…" cannot shove the row about (#1213). Not on a
                 // guest's bar (#1968): a guest opens no connection by design.
                 BarItem::Link => link_chip(ui, link.phase()),
-                BarItem::Save => crate::ui::drafts::save_button(ui, &mut commands),
+                BarItem::Save => {
+                    // The anomaly's slot and the `…` menu come after it.
+                    let beside = ANOMALY_DOT_WIDTH
+                        + 2.0 * ui.spacing().item_spacing.x
+                        + button_width(ui, MORE);
+                    crate::ui::drafts::save_button(ui, &mut commands, beside);
+                }
                 BarItem::Account => {
                     // Account chip - next in the right-to-left layout. The only
                     // 2-click route to logout and location sharing (#835);
@@ -3249,6 +3272,99 @@ mod tests {
         assert_eq!(folded[0], (0, 1600.0, true, true));
         assert!(folded.iter().any(|(.., first, last)| !first && *last));
         assert!(folded.iter().any(|(.., last)| !last), "{folded:?}");
+    }
+
+    /// **On a phone every window is still to be had** (#2141): from a small
+    /// tablet's width down to the smallest phone's, signed in with a short
+    /// name and with the longest the chip prints, with and without unsaved
+    /// work, nothing lies over anything else or outside the screen, and what
+    /// is not on the bar is in the `…` menu. The bar's right half once took
+    /// the whole width, and the menu lay left of the screen's edge.
+    #[test]
+    fn an_accounts_bar_folds_on_a_phone_and_drops_nothing() {
+        let mut folded = Vec::new();
+        for handle in ["ada.example", "twenty-letter.example"] {
+            for unsaved in [0, 4, 128] {
+                for width in [520.0, 430.0, 390.0, 360.0, 320.0] {
+                    let mut bar = Bar::new(false);
+                    bar.ctx
+                        .set_fonts(crate::ui::fonts::build_font_definitions(None));
+                    bar.width = width;
+                    bar.world
+                        .resource_mut::<bevy_symbios_multiuser::auth::AtprotoSession>()
+                        .handle = String::from(handle);
+                    let _ = bar.frame(Vec::new());
+                    crate::ui::drafts::pretend_unsaved(&bar.ctx, unsaved);
+                    let _ = bar.frame(Vec::new());
+                    let (nodes, painted) = bar.frame(Vec::new());
+                    let at = format!("{handle} at {width}, {unsaved} unsaved");
+                    let mut there: Vec<(String, egui::accesskit::Rect)> = nodes
+                        .iter()
+                        .filter(|(_, node)| {
+                            matches!(
+                                node.role(),
+                                egui::accesskit::Role::Button | egui::accesskit::Role::Label
+                            )
+                        })
+                        .filter_map(|(_, node)| Some((node.label()?.to_owned(), node.bounds()?)))
+                        .collect();
+                    there.sort_by(|a, b| a.1.x0.total_cmp(&b.1.x0));
+                    for pair in there.windows(2) {
+                        assert!(pair[0].1.x1 <= pair[1].1.x0 + 0.5, "{at}: {pair:?}");
+                    }
+                    for (label, rect) in &there {
+                        assert!(
+                            rect.x0 >= 0.0 && rect.x1 <= f64::from(width),
+                            "{at}: {label} {rect:?}"
+                        );
+                    }
+                    assert_eq!(
+                        painted.iter().any(|text| text.starts_with("Save")),
+                        unsaved > 0,
+                        "{at}: {painted:?}"
+                    );
+                    let on_bar = |label: &str| there.iter().any(|(l, _)| l == label);
+                    let mut wanted = vec![
+                        "Chat",
+                        "People (1)",
+                        "Avatar",
+                        "Inventory",
+                        "Catalogue",
+                        "World Editor",
+                        "Controls",
+                        "Settings",
+                        "Diagnostics",
+                        "🔊 Sound on",
+                    ];
+                    let chip = account_chip_label(handle);
+                    wanted.push(&chip);
+                    folded.push((handle, unsaved, width, on_bar("Chat"), on_bar(&chip)));
+                    wanted.retain(|label| !on_bar(label));
+                    let (more, _) = bar.find(MORE).unwrap_or_else(|| panic!("{at}: no menu"));
+                    let _ = bar.frame(vec![click(more)]);
+                    for _ in 0..3 {
+                        let _ = bar.frame(Vec::new());
+                    }
+                    let (nodes, _) = bar.frame(Vec::new());
+                    for label in wanted {
+                        let listed = nodes.iter().any(|(_, node)| {
+                            node.role() != egui::accesskit::Role::TextRun
+                                && node.label().is_some_and(|name| name.starts_with(label))
+                        });
+                        assert!(listed, "{at}: {label} is nowhere");
+                    }
+                }
+            }
+        }
+        // Each step is really taken, and a common phone still says who one is.
+        let took = |chat: bool, name: bool| folded.iter().any(|&(.., c, n)| c == chat && n == name);
+        assert!(took(true, true), "{folded:?}");
+        assert!(took(false, true), "{folded:?}");
+        assert!(took(false, false), "{folded:?}");
+        assert!(
+            folded.contains(&("ada.example", 4, 390.0, false, true)),
+            "{folded:?}"
+        );
     }
 
     /// #1260 f248: no dead tab stop where nothing is drawn.

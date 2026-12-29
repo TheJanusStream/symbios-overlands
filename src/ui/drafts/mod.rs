@@ -69,7 +69,7 @@ use store::{Slot, Store, Texts, Unread};
 
 #[cfg(test)]
 pub(crate) use question::pretend_unsaved;
-pub use question::{DraftQuestion, draft_question_ui, save_button, save_button_width};
+pub use question::{DraftQuestion, draft_question_ui, save_button, save_button_widths};
 
 /// How long after the last change the record is looked at: long enough for a
 /// drag to end, short enough that the Save button seems to answer it.

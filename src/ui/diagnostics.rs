@@ -313,11 +313,6 @@ const METRIC_RULE_TABLE: &[(&str, &str, Watch)] = &[
         Watch::Live,
     ),
     (
-        names::RUNTIME_SHAPE_MESH_CACHE_LEN,
-        "runtime.shape_mesh_cache_growth",
-        Watch::Live,
-    ),
-    (
         names::RUNTIME_RESPAWN_COUNT,
         "runtime.respawn_thrashing",
         Watch::Live,

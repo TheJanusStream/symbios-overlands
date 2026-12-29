@@ -37,15 +37,16 @@ const HERE: &str = if cfg!(target_arch = "wasm32") {
 /// Saves every changed record, as each editor's own Save does.
 ///
 /// Drawn by the toolbar, wherever that has room for it; where it has little,
-/// as "Save 12".
-pub fn save_button(ui: &mut egui::Ui, commands: &mut Commands) {
+/// as "Save 12". `beside` is the room that what comes after it on the bar
+/// needs.
+pub fn save_button(ui: &mut egui::Ui, commands: &mut Commands, beside: f32) {
     let Some(state) = ButtonState::shown(ui) else {
         return;
     };
     let Some(mut label) = state.label() else {
         return;
     };
-    if width_of(ui, &label) + BESIDE > ui.available_width() {
+    if width_of(ui, &label) + beside > ui.available_width() {
         label = state.short_label();
     }
     let theme = crate::ui::theme::current(ui.ctx());
@@ -71,14 +72,14 @@ pub(crate) fn pretend_unsaved(ctx: &egui::Context, n: usize) {
     ctx.data_mut(|data| data.insert_temp(ButtonState::id(), state));
 }
 
-/// The room the "…" menu needs beside the button, where the bar has one.
-const BESIDE: f32 = 36.0;
-
-/// How wide [`save_button`] is in full, for the toolbar to reckon with.
-pub fn save_button_width(ui: &egui::Ui) -> f32 {
+/// How wide [`save_button`] is, in full and in short, for the toolbar to
+/// reckon with.
+pub fn save_button_widths(ui: &egui::Ui) -> (f32, f32) {
     ButtonState::shown(ui)
-        .and_then(|state| state.label())
-        .map_or(0.0, |label| width_of(ui, &label))
+        .and_then(|state| Some((state.label()?, state.short_label())))
+        .map_or((0.0, 0.0), |(full, short)| {
+            (width_of(ui, &full), width_of(ui, &short))
+        })
 }
 
 fn width_of(ui: &egui::Ui, label: &str) -> f32 {

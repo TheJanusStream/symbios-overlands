@@ -24,7 +24,6 @@ pub fn register_ecs_rules(reg: &mut InvariantRegistry) {
     reg.register(AssetHandleSpike);
     reg.register(AssetGrowthAcrossRebuilds);
     reg.register(MemoryRetentionAcrossRebuilds);
-    reg.register(ShapeMeshCacheGrowth);
     reg.register(RespawnThrashing);
     reg.register(OrphanAvatarVisual);
     reg.register(FrameTimeSpike);
@@ -402,38 +401,6 @@ impl Rule for MemoryRetentionAcrossRebuilds {
                 Verdict::Clear
             },
         )
-    }
-}
-
-// --- ShapeMeshCacheGrowth ---------------------------------------------------
-/// Upstream `ShapeMeshCache` growth over the window - the documented
-/// unbounded-growth leak. Tunable.
-const SHAPE_CACHE_GROWTH_LEAK: f64 = 500.0;
-
-struct ShapeMeshCacheGrowth;
-const SHAPE_MESH_CACHE_GROWTH: RuleHeader = RuleHeader {
-    id: "runtime.shape_mesh_cache_growth",
-    subsystem: Subsystem::Runtime,
-    severity: Severity::Warn,
-    debounce: DebouncePolicy::Interval(60.0),
-    description: "a shape cache keeps growing and is never trimmed, so memory will climb",
-    technical: Some("the upstream ShapeMeshCache is growing unbounded - a known leak"),
-    when_state: None,
-};
-impl Rule for ShapeMeshCacheGrowth {
-    fn header(&self) -> &RuleHeader {
-        &SHAPE_MESH_CACHE_GROWTH
-    }
-    fn has_live_body(&self) -> bool {
-        true
-    }
-    fn eval(&self, cx: &LiveCtx) -> Option<Verdict> {
-        let growth = gauge_window_growth(cx, names::RUNTIME_SHAPE_MESH_CACHE_LEN)?;
-        Some(if growth > SHAPE_CACHE_GROWTH_LEAK {
-            Verdict::violated(format!("ShapeMeshCache +{growth:.0} over the window"))
-        } else {
-            Verdict::Clear
-        })
     }
 }
 
@@ -1095,16 +1062,5 @@ mod tests {
             MemoryRetentionAcrossRebuilds.eval(&ctx(&m)),
             Some(Verdict::Clear)
         );
-    }
-
-    #[test]
-    fn shape_cache_growth_needs_a_window_and_a_big_delta() {
-        let mut m = MetricsRegistry::default();
-        // Single sample → no window → no verdict.
-        m.observe_gauge(names::RUNTIME_SHAPE_MESH_CACHE_LEN, 10.0);
-        assert!(ShapeMeshCacheGrowth.eval(&ctx(&m)).is_none());
-        // Grow far past the leak threshold across the window.
-        m.observe_gauge(names::RUNTIME_SHAPE_MESH_CACHE_LEN, 10_000.0);
-        assert!(ShapeMeshCacheGrowth.eval(&ctx(&m)).unwrap().is_violated());
     }
 }

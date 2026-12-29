@@ -1032,44 +1032,41 @@ pub fn catalogue_ui(
                 }
                 // ── Right: the detail panel ──
                 // Both sides live inside the `horizontal_top` above, so give
-                // the detail its own top-down region (mirroring the tree's
-                // `allocate_ui_with_layout`). Without it the ScrollArea
-                // inherits the left-to-right flow and the heading, description
-                // and property grid render as separate side-by-side columns -
-                // and the description, handed an unbounded width, never wraps
-                // and stretches the whole window. Claiming the remaining width
-                // top-down stacks them into one wrapping column.
-                let detail_w = ui.available_width();
-                ui.allocate_ui_with_layout(
-                    egui::vec2(detail_w, ui.available_height()),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        egui::ScrollArea::vertical()
-                            .id_salt("catalogue_detail_scroll")
-                            .auto_shrink([false, false])
-                            .show(ui, |ui| {
-                                let click = detail_panel(
-                                    ui,
-                                    place_blocked,
-                                    browser.selected.as_deref(),
-                                    preview.as_deref(),
-                                    live_inventory.as_mut(),
-                                    &mut wear,
-                                    &worlds,
-                                    session.as_deref(),
-                                    guest,
-                                    room_did.as_deref().map(|room| room.0.as_str()),
-                                    time.elapsed_secs_f64(),
-                                );
-                                match click {
-                                    Some(DetailClick::Load(entry)) => load_request = Some(entry),
-                                    Some(DetailClick::LookAt(entry)) => look_request = Some(entry),
-                                    Some(DetailClick::Place(slug)) => place_request = Some(slug),
-                                    None => {}
-                                }
-                            });
-                    },
-                );
+                // the detail its own top-down region, as the tree has one.
+                // Without it the ScrollArea inherits the left-to-right flow
+                // and the heading, description and property grid render as
+                // separate side-by-side columns - and the description, handed
+                // an unbounded width, never wraps and stretches the whole
+                // window. Claiming the remaining width top-down stacks them
+                // into one wrapping column, and holding it keeps a row that
+                // is too wide from stretching the window (#2139).
+                let detail = egui::vec2(ui.available_width(), ui.available_height());
+                crate::ui::layout::held(ui, detail, |ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt("catalogue_detail_scroll")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            let click = detail_panel(
+                                ui,
+                                place_blocked,
+                                browser.selected.as_deref(),
+                                preview.as_deref(),
+                                live_inventory.as_mut(),
+                                &mut wear,
+                                &worlds,
+                                session.as_deref(),
+                                guest,
+                                room_did.as_deref().map(|room| room.0.as_str()),
+                                time.elapsed_secs_f64(),
+                            );
+                            match click {
+                                Some(DetailClick::Load(entry)) => load_request = Some(entry),
+                                Some(DetailClick::LookAt(entry)) => look_request = Some(entry),
+                                Some(DetailClick::Place(slug)) => place_request = Some(slug),
+                                None => {}
+                            }
+                        });
+                });
             });
 
             // Load into my world asks first (#1841), with the Inventory's
@@ -1533,7 +1530,9 @@ fn inventory_row(
         name.clone()
     };
 
-    ui.horizontal(|ui| {
+    // Wrapped, here and in the two rows below: beside the pictures the pane
+    // is narrower than the two buttons (#2139).
+    ui.horizontal_wrapped(|ui| {
         if ui
             .button("Copy to inventory")
             .on_hover_text(format!("Add a copy to your inventory as \"{name}\""))
@@ -1765,7 +1764,7 @@ fn avatar_detail(
 
     let mut wear_clicked = false;
     let mut copy_clicked = false;
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         wear_clicked = ui
             .add_enabled(wear_blocked.is_none(), egui::Button::new("Wear"))
             .on_hover_text(
@@ -2094,7 +2093,7 @@ pub(crate) fn world_detail(
     ui.separator();
 
     let mut click = None;
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         if ui
             .add_enabled(
                 load_blocked.is_none(),
@@ -3612,6 +3611,122 @@ mod tests {
             before,
             "browsing marks neither the live world nor the editor changed"
         );
+    }
+
+    /// **Nothing picked makes the window wider** (#2139): the real window at
+    /// its first size, signed in, with every piece to wear, a piece that is
+    /// not worn, an avatar and a world picked one after the other, in
+    /// pictures and in the list. A row wider than the detail pane once made
+    /// it grow every frame until it was as wide as the screen, and still
+    /// left its last button cut off - so every button lies inside, too.
+    #[test]
+    fn nothing_picked_makes_the_window_wider() {
+        use crate::state::{LiveAvatarRecord, LiveInventoryRecord};
+        use crate::ui::toolbar::UiPanels;
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world_app = World::new();
+        world_app.init_resource::<bevy_egui::EguiUserTextures>();
+        let context = world_app
+            .spawn((
+                bevy_egui::EguiContext::default(),
+                bevy_egui::PrimaryEguiContext,
+            ))
+            .id();
+        let ctx = world_app
+            .get_mut::<bevy_egui::EguiContext>(context)
+            .expect("the context entity just spawned")
+            .get_mut()
+            .clone();
+        ctx.enable_accesskit();
+        world_app.insert_resource(UiPanels {
+            catalogue: true,
+            ..Default::default()
+        });
+        world_app.init_resource::<crate::ui::layout::WindowLayout>();
+        world_app.init_resource::<crate::ui::layout::LiveWindowRects>();
+        world_app.init_resource::<crate::ui::layout::PanelFreeRect>();
+        world_app.init_resource::<bevy::diagnostic::FrameCount>();
+        world_app.init_resource::<PendingGeneratorDrop>();
+        world_app.init_resource::<crate::ui::avatar::AvatarEditorState>();
+        world_app.init_resource::<crate::ui::undo::PendingUndoLabels>();
+        world_app.init_resource::<crate::notify::Toasts>();
+        world_app.insert_resource(Time::<()>::default());
+        world_app.insert_resource(crate::ui::room::placement_focus_tests::session(OWNER));
+        world_app.insert_resource(LiveInventoryRecord(crate::pds::InventoryRecord::default()));
+        world_app.insert_resource(LiveAvatarRecord(crate::guest::guest_avatar(OWNER)));
+        world_app.init_resource::<CatalogueBrowser>();
+
+        let mut draw = |picked: Option<&str>, list: bool| {
+            let mut browser = world_app.resource_mut::<CatalogueBrowser>();
+            browser.select_for_test(picked, 1.0);
+            browser.list = list;
+            let mut buttons = Vec::new();
+            for _ in 0..8 {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1280.0, 720.0),
+                    )),
+                    ..Default::default()
+                };
+                let output = ctx.run_headless(input, |_| {
+                    world_app
+                        .run_system_once(catalogue_ui)
+                        .expect("the catalogue window draws");
+                });
+                if let Some(update) = output.platform_output.accesskit_update {
+                    buttons = update
+                        .nodes
+                        .iter()
+                        .filter(|(_, node)| node.role() == egui::accesskit::Role::Button)
+                        .filter_map(|(_, node)| {
+                            Some((node.label()?.to_string(), node.bounds()?.x1 as f32))
+                        })
+                        .collect();
+                }
+            }
+            let [x, _, wide, _] = world_app
+                .resource::<crate::ui::layout::WindowLayout>()
+                .rects["catalogue"];
+            ((x, wide), buttons)
+        };
+
+        let mut things: Vec<&str> = entries()
+            .iter()
+            .filter(|entry| entry.wear_socket().is_some())
+            .map(|entry| entry.slug())
+            .collect();
+        assert!(things.len() > 5, "the premise: {things:?}");
+        things.extend(["avatar_animal_retriever", "worlds_berlin_mitte"]);
+        let plain = entries()
+            .iter()
+            .find(|entry| entry.wear_socket().is_none())
+            .expect("a piece that is not worn");
+        things.push(plain.slug());
+        for list in [false, true] {
+            let ((_, first), _) = draw(None, list);
+            for slug in &things {
+                let ((x, wide), buttons) = draw(Some(slug), list);
+                assert!(
+                    (wide - first).abs() < 1.0,
+                    "{slug}, list {list}: {wide} wide, and {first} with nothing picked"
+                );
+                assert!(
+                    buttons
+                        .iter()
+                        .any(|(label, _)| label == "Copy to inventory"),
+                    "{slug}, list {list}: the premise, its detail is drawn: {buttons:?}"
+                );
+                for (label, right) in &buttons {
+                    assert!(
+                        *right <= x + wide,
+                        "{slug}, list {list}: {label} ends at {right}, the window at {}",
+                        x + wide
+                    );
+                }
+            }
+        }
     }
 
     /// What the REAL `catalogue_ui` says after thirty frames with `slug`

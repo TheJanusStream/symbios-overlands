@@ -57,7 +57,8 @@ pub const RUNTIME_MATERIAL_HANDLE_COUNT: &str = "runtime.material_handle.count";
 pub const RUNTIME_IMAGE_HANDLE_COUNT: &str = "runtime.image_handle.count";
 /// Physics collider count - a double-count signals a duplicate terrain body.
 pub const RUNTIME_COLLIDER_COUNT: &str = "runtime.collider.count";
-/// Upstream `ShapeMeshCache` length - the documented unbounded-growth leak.
+/// Upstream `ShapeMeshCache` length. It is bounded, and a town fills it with
+/// hundreds of pieces as it arrives, so no rule watches it (#2140).
 pub const RUNTIME_SHAPE_MESH_CACHE_LEN: &str = "runtime.shape_mesh_cache.len";
 /// Content-addressed primitive mesh cache length (#918).
 ///

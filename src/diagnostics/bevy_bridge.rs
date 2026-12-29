@@ -3,8 +3,7 @@
 //! Registers Bevy's built-in diagnostic plugins (which the app did not use
 //! before) and scrapes them into the shared [`MetricsRegistry`] once per second,
 //! alongside a few game-specific gauges the built-ins don't cover (asset-handle
-//! counts, collider count, the upstream `ShapeMeshCache` length - the
-//! unbounded-growth leak watch).
+//! counts, collider count, the upstream `ShapeMeshCache` length).
 //!
 //! `SystemInformationDiagnosticsPlugin` is native-only; on wasm it is absent, so
 //! `scrape_wasm_memory` substitutes a `runtime.memory.wasm_bytes` gauge read
@@ -243,7 +242,7 @@ fn scrape_bevy_diagnostics(
 
     // Game-specific gauges the built-ins don't cover: asset-handle counts (leak
     // watch), collider count (a double signals a duplicate terrain body), and
-    // the upstream ShapeMeshCache length (the documented unbounded-growth leak).
+    // the upstream ShapeMeshCache length (bounded: a number to read, no leak).
     reg.observe_gauge(names::RUNTIME_MESH_HANDLE_COUNT, assets.meshes.len() as f64);
     reg.observe_gauge(
         names::RUNTIME_MATERIAL_HANDLE_COUNT,

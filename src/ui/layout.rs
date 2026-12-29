@@ -304,14 +304,33 @@ pub(crate) fn beside_pane<R>(
             )
             .inner;
         ui.separator();
-        ui.allocate_ui_with_layout(
-            egui::vec2(ui.available_width(), height),
-            egui::Layout::top_down(egui::Align::Min),
-            pane,
-        );
+        held(ui, egui::vec2(ui.available_width(), height), pane);
         out
     })
     .inner
+}
+
+/// A region of exactly `size`, top-down: what is drawn in it is cut at its
+/// edge and makes neither the region nor the window round it larger (#2139).
+///
+/// For a pane of fixed width beside a part that takes the rest. A row wider
+/// than such a pane used to widen the window by its overhang, the other part
+/// took the new width, and the window grew again every frame until it was as
+/// wide as the screen.
+pub(crate) fn held<R>(
+    ui: &mut egui::Ui,
+    size: egui::Vec2,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let (_, rect) = ui.allocate_space(size);
+    let mut region = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    // A point more, for the outline of a focused button at the edge.
+    region.shrink_clip_rect(rect.expand(1.0));
+    add(&mut region)
 }
 
 /// Horizontal placement of a [`SlotAnchor::CenterLeft`] window: this
