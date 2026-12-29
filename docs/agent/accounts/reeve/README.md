@@ -62,13 +62,14 @@ session.
   the Play Kit, and `A_1729` keeps the wrapper to it. Its saved sign-in was
   refused on 2026-12-21 (`invalid_grant`, "Token was not issued to this
   client"); `A login`, approved by the owner in the browser, renewed it.
-- **Ashmere is past the live-update ceiling** (1.81 MiB of compact JSON
-  against 900 KiB after session 2029): no live edit reaches the owner. Show a change by saving
-  it - their client fetches each save (#1499) - a mood trial too, saved on
-  their word with the old value kept to put back
-  ([region.md](../../region.md#the-records-budget)). `room set` answers
-  `live_sync.refused` here, and `status.editing.live_sync` weighs the world
-  (#1500).
+- **Ashmere's live edits reach the owner again** (#2144, 2026-12-29): it
+  weighed 1.81 MiB of compact JSON after session 2029, was cut to 0.87 by
+  2026-12-26, and the limit is 3 MiB now, where it was 900 KiB
+  ([region.md](../../region.md#the-records-budget)). That holds once the
+  world outside runs #2144: a page or an agent from before it reads nothing
+  past 900 KiB live and fetches the saves (#1499). `room set` says
+  `live_sync.refused` when an edit reached nobody, and
+  `status.editing.live_sync` weighs the world (#1500).
 - **The builders find their folder from their own place** (fixed in
   session 883); `deleg1/`, `deleg2/` and `briefs/` still name session 879's
   gone scratchpad.
@@ -876,8 +877,8 @@ binaries and pictures.
 - **#1499 and #1500, done in session 909 (2026-10-05)**: the owner chose
   the save notice - a visitor now fetches each save of a world past the
   ceiling, without re-entering - and the agent's answers say when a live
-  edit was refused (`live_sync`). Ashmere's live edits still reach nobody
-  until the record is back under 900 KiB.
+  edit was refused (`live_sync`). Ashmere's live edits reached nobody
+  until the record was back under 900 KiB; #2144 raised that to 3 MiB.
 - **Filed in session 885, all closed now**: #1506, colliders for grammar
   terminals (the owner's yes of 2026-09-29; built in session 913 as a
   Shape node's `solid_meshes`, so the grammar buildings can drop their

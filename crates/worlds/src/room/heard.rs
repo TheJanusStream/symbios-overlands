@@ -295,9 +295,9 @@ fn turned(rng: &mut ChaCha8Rng, at: [f32; 2]) -> Spot {
 }
 
 /// The most a world may weigh with its sounds in it, and with its player
-/// (bytes). All of a world is sent to its visitors in one piece, and past
-/// what that may be nobody sees its owner's changes any more: a few seeds in
-/// a thousand were heavy enough for their sounds to push them over. What
+/// (bytes). All of a world is sent to its visitors in one piece at every
+/// change, and past this it goes packed, and less often (#2144): a few seeds
+/// in a thousand were heavy enough for their sounds to push them over. What
 /// lies between is the owner's to build with.
 const WORLD_WITH_SOUNDS: usize = MAX_RELIABLE_PAYLOAD_BYTES - 50 * 1024;
 const WORLD_WITH_MUSIC: usize = MAX_RELIABLE_PAYLOAD_BYTES - 100 * 1024;

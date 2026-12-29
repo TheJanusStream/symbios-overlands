@@ -77,6 +77,7 @@ mod inbound;
 mod lifecycle;
 pub mod link;
 mod nobody_answers;
+pub(crate) mod pack;
 mod peer_cache;
 pub mod presence;
 pub(crate) mod room_refresh;
@@ -306,6 +307,7 @@ impl Plugin for NetworkPlugin {
                     broadcast::broadcast_first_person,
                     broadcast::broadcast_flight,
                     broadcast::tell_flight_on_hello,
+                    broadcast::tell_older_guests_of_a_packed_world,
                 )
                     .run_if(in_state(AppState::InGame)),
             );

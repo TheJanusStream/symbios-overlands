@@ -221,6 +221,40 @@ pub(super) fn tell_flight_on_hello(
     }
 }
 
+/// Tell a guest whose build reads no packed world (#2144) to fetch the saved
+/// one, as soon as its `Hello` says so, while ours goes packed: what it was
+/// pushed as it came it could not read, and one whose link dropped has missed
+/// every save since. Once per meeting, as [`tell_flight_on_hello`]; from then
+/// on it is told of each save.
+pub(super) fn tell_older_guests_of_a_packed_world(
+    peers: Query<&crate::state::RemotePeer>,
+    notices: Res<super::chunk::OversizeNotices>,
+    session: Option<Res<AtprotoSession>>,
+    room_did: Option<Res<CurrentRoomDid>>,
+    mut sender: SendMessage<OverlandsMessage>,
+    mut told: Local<Vec<PeerId>>,
+) {
+    told.retain(|id| peers.iter().any(|peer| peer.peer_id == *id));
+    let ours = session.zip(room_did).is_some_and(|(s, r)| s.did == r.0);
+    for peer in &peers {
+        let older = peer
+            .build
+            .as_ref()
+            .is_some_and(|build| build.protocol < crate::protocol::PACKED_WORLDS_SINCE);
+        if !older || told.contains(&peer.peer_id) {
+            continue;
+        }
+        told.push(peer.peer_id);
+        if ours && notices.packed(super::chunk::LIVE_WORLD) {
+            sender.to(
+                peer.peer_id,
+                OverlandsMessage::RoomRecordsPublished,
+                ChannelKind::Reliable,
+            );
+        }
+    }
+}
+
 /// Announce our world digest whenever it changes (#1146).
 ///
 /// Sent on the reliable channel, once per settled derivation rather than on a
@@ -345,10 +379,12 @@ pub(super) fn broadcast_room_state(
         return;
     }
     let now = time.elapsed_secs_f64();
-    let due = match *last_sent {
-        None => true,
-        Some(prev) => now - prev >= config::network::ROOM_BROADCAST_MIN_INTERVAL_SECS,
+    let spacing = if notices.packed(super::chunk::LIVE_WORLD) {
+        config::network::ROOM_BROADCAST_PACKED_INTERVAL_SECS
+    } else {
+        config::network::ROOM_BROADCAST_MIN_INTERVAL_SECS
     };
+    let due = last_sent.is_none_or(|prev| now - prev >= spacing);
     if !due {
         return;
     }
@@ -539,6 +575,83 @@ mod tests {
             .remove::<RigidBodyDisabled>();
         let free: usize = (0..10).map(|_| poses(&mut app)).sum();
         assert_eq!(free, 10, "free again at a walk, a pose every tick");
+    }
+
+    /// #2144: a guest whose build reads no packed world is told once, as its
+    /// `Hello` comes, to fetch the saved one - while the world goes packed,
+    /// and by its owner alone.
+    #[test]
+    fn an_older_guest_of_a_packed_world_is_told_to_fetch_it() {
+        use super::super::chunk::{LIVE_WORLD, OversizeNotices, SendOutcome, warn_once_on_refusal};
+        const OWNER: &str = "did:plc:owner";
+        let since = crate::protocol::PACKED_WORLDS_SINCE;
+        // How often each of three guests is told: an older one, one of this
+        // build, and one whose `Hello` comes late and is an older one's.
+        let told = |live: SendOutcome, room: &str| -> [usize; 3] {
+            let mut notices = OversizeNotices::default();
+            let mut toasts = crate::notify::Toasts::default();
+            warn_once_on_refusal(live, &mut notices, &mut toasts, LIVE_WORLD, 0.0);
+            let mut app = App::new();
+            app.add_message::<Broadcast<OverlandsMessage>>()
+                .add_message::<SendTo<OverlandsMessage>>()
+                .insert_resource(notices)
+                .insert_resource(
+                    crate::oauth::stand_in::stand_in_session(OWNER, "owner.example")
+                        .expect("a session"),
+                )
+                .insert_resource(CurrentRoomDid(String::from(room)))
+                .add_systems(Update, tell_older_guests_of_a_packed_world);
+            let build = |protocol| {
+                Some(crate::state::PeerBuild {
+                    protocol,
+                    build: String::new(),
+                })
+            };
+            let guests = [build(since - 1), build(since), None].map(|build| {
+                let n = app
+                    .world_mut()
+                    .query::<&crate::state::RemotePeer>()
+                    .iter(app.world())
+                    .count();
+                let id = format!("\"00000000-0000-0000-0000-{n:012}\"");
+                let guest = crate::state::RemotePeer {
+                    peer_id: serde_json::from_str(&id).expect("a well-formed uuid"),
+                    did: None,
+                    handle: None,
+                    muted: false,
+                    avatar: None,
+                    build,
+                    connected_at: 0.0,
+                };
+                (guest.peer_id, app.world_mut().spawn(guest).id())
+            });
+            let mut told = [0; 3];
+            for round in 0..4 {
+                if round == 2 {
+                    let mut late = app.world_mut().entity_mut(guests[2].1);
+                    late.get_mut::<crate::state::RemotePeer>()
+                        .expect("a guest")
+                        .build = build(since - 1);
+                }
+                app.update();
+                for sent in app
+                    .world_mut()
+                    .resource_mut::<Messages<SendTo<OverlandsMessage>>>()
+                    .drain()
+                {
+                    assert!(matches!(
+                        sent.payload,
+                        OverlandsMessage::RoomRecordsPublished
+                    ));
+                    let who = guests.iter().position(|(id, _)| *id == sent.target);
+                    told[who.expect("a guest")] += 1;
+                }
+            }
+            told
+        };
+        assert_eq!(told(SendOutcome::SentPacked, OWNER), [1, 0, 1]);
+        assert_eq!(told(SendOutcome::Sent, OWNER), [0; 3], "it read the push");
+        assert_eq!(told(SendOutcome::SentPacked, "did:plc:friend"), [0; 3]);
     }
 
     /// **The once-a-second repeat goes only to peers that read it** (#1746):

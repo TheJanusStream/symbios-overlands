@@ -982,7 +982,10 @@ pub fn avatar_ui(
             .collapsible(true)
             .show(ctx, |ui| {
                 // --- Tab bar ----------------------------------------------
-                ui.horizontal(|ui| {
+                // Folds into a second row on a narrow screen (#2145): on one
+                // line it is wider than a phone, and it pushed the window,
+                // and every line under it, out at the right.
+                ui.horizontal_wrapped(|ui| {
                     let tabs = [
                         (AvatarTab::Body, "Body"),
                         (AvatarTab::Attachments, "Wearables"),

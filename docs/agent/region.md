@@ -1707,8 +1707,8 @@ be written back - is named by the value you set.
   with a tune of about half a minute written from the seed and two to four
   minutes of rest after it. Delete the item and the music is gone; a world
   at war has neither, and one that would come within 100 KiB of the 900 KiB
-  its visitors can be sent has no player (within 50 KiB, no other sound but
-  the air either). A tune weighs 13 to 67 KB of the
+  its visitors can be sent unpacked has no player (within 50 KiB, no other
+  sound but the air either). A tune weighs 13 to 67 KB of the
   100 KB a record should keep to, so leave it on an item of its own.
 - **A world saved before 2026-12 keeps its older single track**, wind and
   music together, until its owner asks for the new sounds: "New sound for
@@ -1786,22 +1786,25 @@ instance sets for repeats, and pieces that stand together assembled into one
 absolute generator.
 
 **A second ceiling: the whole world, sent live.** Every live edit is sent to
-the players in the world as the WHOLE record in one message, and past
-`MAX_RELIABLE_PAYLOAD_BYTES` (900 KiB of compact JSON) the sender refuses it
+the players in the world as the WHOLE record in one message. Past 900 KiB of
+compact JSON it goes packed, to a fifth or so, and at most three times a
+second (#2144); past `MAX_LIVE_WORLD_BYTES` (3 MiB) the sender refuses it
 (#1123) - so no live edit reaches anyone. A save does: the game tells the
 world it was saved, and every player in it fetches the saved world from the
 account's PDS (#1499) - the first save at once, then at most one fetch every
 10 s however often the world is saved. The per-record gauge stays green all
-the while. Ashmere was past it before session 883 began (1.2 MiB, refused
-at the owner's first join) and ended it at 1.36 MiB: before #1499 the owner
-heard a new sound only after a save and a trip through the gate, and asked
-"Maybe you need to save, for me to hear it". Session 885's grammar buildings
-took it to 1.60 MiB, and the two cuts below brought it back to 1.45 MiB.
+the while. The limit was 900 KiB until #2144, and Ashmere was past that
+before session 883 began (1.2 MiB, refused at the owner's first join) and
+ended it at 1.36 MiB: before #1499 the owner heard a new sound only after a
+save and a trip through the gate, and asked "Maybe you need to save, for me to
+hear it". Session 885's grammar buildings took it to 1.60 MiB, and the two
+cuts below brought it back to 1.45 MiB.
 The agent's answers say when the world is past it (#1500): `room set`
 answers `live_sync` (`bytes`, `ceiling_bytes`, `refused`) when an edit went
 nowhere live, and `status.editing.live_sync` weighs the world every time.
-Past 900 KiB, show the owner a change by saving it; a player whose build
-predates #1499 still sees it only after stepping out and back.
+Past 3 MiB, show the owner a change by saving it. A player whose build
+predates #2144 reads no packed world: the game tells that one alone of each
+save, as it told everybody before.
 
 Still worth knowing:
 
@@ -2750,7 +2753,8 @@ What the redraw of all seven agents' worlds (#2044) taught:
   goes up. A grammar that fails on some seeds or plot sizes draws nothing
   there and says so only in the log (Reeve's sheds on short plots).
 - **Three limits**: live edits reach visitors only while the record is under
-  921,600 bytes (`status.editing.live_sync`); a generator holds 100,352 bytes;
+  3 MiB (`status.editing.live_sync`; 921,600 bytes before #2144, and a guest's
+  phone is the better for a light world); a generator holds 100,352 bytes;
   a client merges at most 32,768 grammar pieces. One grammar with a few
   numbers a stretch for all that runs along a line, and one with seeds for all
   houses, took Reeve's record from 1,903 KB to 890 KB.

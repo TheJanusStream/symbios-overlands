@@ -537,8 +537,8 @@ pub enum EventPayload {
         resonance: String,
     },
     /// A reliable broadcast was refused before send because its serialized
-    /// size exceeded [`crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES`]
-    /// (#716). `kind` names the message variant (e.g. `"RoomStateUpdate"`).
+    /// size exceeded [`crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES`], or
+    /// for a world [`crate::basis::bounds::MAX_LIVE_WORLD_BYTES`] (#716). `kind` names the message variant (e.g. `"RoomStateUpdate"`).
     /// This is the visible replacement for the fire-and-forget SCTP
     /// `ErrOutboundPacketTooLarge` the app cannot otherwise observe - the
     /// guest did NOT receive this update.

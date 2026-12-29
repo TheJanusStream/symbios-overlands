@@ -3,7 +3,7 @@
 ## What is live and what is kept
 
 - An edit to the world is live for everyone in it the moment it is made -
-  while the world's whole record is under 900 KiB of compact JSON. Past
+  while the world's whole record is under 3 MiB of compact JSON. Past
   that no world edit reaches anyone live, but a save does: everyone in the
   world fetches the saved world (#1499), so show a change by saving it.
   `room set` answers `live_sync` with `refused` when an edit went nowhere

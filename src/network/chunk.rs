@@ -18,6 +18,9 @@
 //! decodes the concatenation back into the original message and dispatches it
 //! as if it had arrived whole.
 //!
+//! A world past what the wire may carry is packed inside its message before
+//! that is split ([`super::pack`], #2144); anything else that large is refused.
+//!
 //! Two guards keep a hostile or dead peer from exhausting memory: partial
 //! reassemblies older than [`config::network::MAX_REASSEMBLY_AGE_SECS`] are
 //! evicted, and the total buffered bytes are capped at
@@ -307,10 +310,14 @@ impl ChunkSend<'_> {
 pub(crate) enum SendOutcome {
     /// Handed to the transport, whole or as fragments.
     Sent,
-    /// Past [`crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES`], so nothing was
-    /// handed to the transport at all. Carries the measured size because
-    /// "too big" is not actionable and "1.1 MiB against a 900 KiB limit" is.
-    Refused { bytes: usize },
+    /// Handed to it packed (#2144): a client from before
+    /// [`crate::protocol::PACKED_WORLDS_SINCE`] cannot read it.
+    SentPacked,
+    /// Past what such a message may weigh, so nothing was
+    /// handed to the transport at all. Carries the measured size and the limit
+    /// because "too big" is not actionable and "1.1 MiB against a 900 KiB
+    /// limit" is.
+    Refused { bytes: usize, limit: usize },
     /// The message could not be serialized, so there was nothing to send.
     /// A bug rather than a user condition, but it is still not `Sent`.
     NotSerialized,
@@ -318,7 +325,7 @@ pub(crate) enum SendOutcome {
 
 impl SendOutcome {
     pub(crate) fn is_sent(self) -> bool {
-        matches!(self, SendOutcome::Sent)
+        matches!(self, SendOutcome::Sent | SendOutcome::SentPacked)
     }
 }
 
@@ -333,7 +340,10 @@ impl SendOutcome {
 /// kind, so an owner who trims the world back under the ceiling and later
 /// crosses it again is told again - the news is the crossing.
 #[derive(Resource, Default)]
-pub struct OversizeNotices(std::collections::HashSet<&'static str>);
+pub struct OversizeNotices {
+    refused: std::collections::HashSet<&'static str>,
+    packed: std::collections::HashSet<&'static str>,
+}
 
 /// The latch key, and the noun, for the world's live updates
 /// (`RoomStateUpdate`) - the broadcaster's and the join push's alike.
@@ -343,7 +353,13 @@ impl OversizeNotices {
     /// Whether the last send of `subject` was refused: its live updates reach
     /// nobody until one fits again (#1499 reads it for the world).
     pub(crate) fn paused(&self, subject: &str) -> bool {
-        self.0.contains(subject)
+        self.refused.contains(subject)
+    }
+
+    /// Whether the last send of `subject` went packed: a client from before
+    /// [`crate::protocol::PACKED_WORLDS_SINCE`] has not read it.
+    pub(crate) fn packed(&self, subject: &str) -> bool {
+        self.packed.contains(subject)
     }
 }
 
@@ -360,30 +376,36 @@ pub(crate) fn warn_once_on_refusal(
     now: f64,
 ) -> SendOutcome {
     match outcome {
-        SendOutcome::Refused { bytes } => {
-            if notices.0.insert(subject) {
+        SendOutcome::Refused { bytes, limit } => {
+            notices.packed.remove(subject);
+            if notices.refused.insert(subject) {
                 toasts.warn(
                     format!(
                         "Live sync paused - your {subject} is {}, over the {} peer-sync \
                          limit. Everyone else sees your last saved version until you trim it.",
                         human_bytes(bytes),
-                        human_bytes(crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES),
+                        human_bytes(limit),
                     ),
                     now,
                 );
             }
         }
         SendOutcome::Sent => {
-            notices.0.remove(subject);
+            notices.refused.remove(subject);
+            notices.packed.remove(subject);
+        }
+        SendOutcome::SentPacked => {
+            notices.refused.remove(subject);
+            notices.packed.insert(subject);
         }
         SendOutcome::NotSerialized => {}
     }
     outcome
 }
 
-/// How many bytes `msg` would put on the wire - the exact quantity
-/// [`send_chunked`] measures against
-/// [`crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES`].
+/// How many bytes `msg` weighs, unpacked - the exact quantity
+/// [`send_chunked`] measures against what such a message may weigh: for a
+/// world [`crate::basis::bounds::MAX_LIVE_WORLD_BYTES`].
 ///
 /// Exposed so a readout can show the owner the number the refusal is
 /// actually decided on (#1123). The World Editor's existing gauge measures
@@ -420,7 +442,10 @@ fn emit_reliable(
 ///
 /// * Under [`config::network::RELIABLE_CHUNK_DATA_BYTES`] → sent whole (no
 ///   fragmentation overhead for the common case).
-/// * Over [`crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES`] → refused, counted
+/// * A world over [`crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES`] → packed
+///   ([`super::pack`], #2144), then split like any other.
+/// * Over that, but for a world, and a world over
+///   [`crate::basis::bounds::MAX_LIVE_WORLD_BYTES`] or too large even packed → refused, counted
 ///   ([`samplers::broadcast_oversize_dropped`]) and logged as an
 ///   [`EventPayload::OutboundMessageOversize`] error rather than handed to a
 ///   send that would silently fail. The recipient does not receive it - and
@@ -441,8 +466,9 @@ pub(crate) fn send_chunked(
     session_log: &mut SessionLog,
     dest: ChunkDest,
     now: f64,
-    msg: OverlandsMessage,
+    mut msg: OverlandsMessage,
 ) -> SendOutcome {
+    use crate::basis::bounds::{MAX_LIVE_WORLD_BYTES, MAX_RELIABLE_PAYLOAD_BYTES};
     let bytes = match msg.to_chunk_bytes() {
         Ok(b) => b,
         Err(e) => {
@@ -453,17 +479,34 @@ pub(crate) fn send_chunked(
             return SendOutcome::NotSerialized;
         }
     };
-    let len = bytes.len();
-    samplers::broadcast_payload_bytes(metrics, len);
+    samplers::broadcast_payload_bytes(metrics, bytes.len());
 
-    if len > crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES {
+    // A world too heavy for the wire goes packed (#2144), and as any other
+    // message from there on.
+    let mut limit = MAX_RELIABLE_PAYLOAD_BYTES;
+    let mut sent = SendOutcome::Sent;
+    let mut packed = None;
+    if bytes.len() > limit
+        && let OverlandsMessage::RoomStateUpdate { record_json } = &mut msg
+    {
+        if bytes.len() > MAX_LIVE_WORLD_BYTES {
+            limit = MAX_LIVE_WORLD_BYTES;
+        } else {
+            *record_json = super::pack::pack(record_json);
+            packed = msg.to_chunk_bytes().ok();
+            sent = SendOutcome::SentPacked;
+        }
+    }
+    let bytes = packed.unwrap_or(bytes);
+    let len = bytes.len();
+    if len > limit {
         samplers::broadcast_oversize_dropped(metrics);
         session_log.error(
             now,
             EventPayload::OutboundMessageOversize {
                 message_kind: variant_label(&msg).to_string(),
                 bytes: len as u64,
-                ceiling_bytes: crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES as u64,
+                ceiling_bytes: limit as u64,
             },
         );
         error!(
@@ -471,14 +514,14 @@ pub(crate) fn send_chunked(
              the recipient will not receive it. Reduce the amount of authored content.",
             variant_label(&msg),
             human_bytes(len),
-            human_bytes(crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES),
+            human_bytes(limit),
         );
-        return SendOutcome::Refused { bytes: len };
+        return SendOutcome::Refused { bytes: len, limit };
     }
 
     if len <= config::network::RELIABLE_CHUNK_DATA_BYTES {
         emit_reliable(sender, &dest, msg);
-        return SendOutcome::Sent;
+        return sent;
     }
 
     let chunk_size = config::network::RELIABLE_CHUNK_DATA_BYTES;
@@ -497,7 +540,7 @@ pub(crate) fn send_chunked(
             },
         );
     }
-    SendOutcome::Sent
+    sent
 }
 
 /// Stable human label for a message variant, for logs and the oversize event.
@@ -565,6 +608,12 @@ mod tests {
     /// observe the send for real - no relay, no socket. Counting the emitted
     /// messages is what separates "refused" from "sent and lost".
     fn drive_send(msg: OverlandsMessage) -> (SendOutcome, usize) {
+        let (outcome, sent) = drive_sent(msg);
+        (outcome, sent.len())
+    }
+
+    /// [`drive_send`], with the messages themselves.
+    fn drive_sent(msg: OverlandsMessage) -> (SendOutcome, Vec<OverlandsMessage>) {
         use bevy::ecs::system::RunSystemOnce;
         let mut app = App::new();
         app.add_message::<Broadcast<OverlandsMessage>>()
@@ -595,7 +644,8 @@ mod tests {
             .world()
             .resource::<Messages<Broadcast<OverlandsMessage>>>()
             .iter_current_update_messages()
-            .count();
+            .map(|sent| sent.payload.clone())
+            .collect();
         (outcome, emitted)
     }
 
@@ -607,18 +657,92 @@ mod tests {
     /// offer timer for a message that never left the machine.
     #[test]
     fn an_oversize_payload_is_refused_with_its_size_and_nothing_is_sent() {
-        let over = OverlandsMessage::RoomStateUpdate {
-            record_json: vec![7u8; crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES + 1],
+        use crate::basis::bounds::{MAX_LIVE_WORLD_BYTES, MAX_RELIABLE_PAYLOAD_BYTES};
+        let avatar = OverlandsMessage::AvatarStateUpdate {
+            record_json: vec![7u8; MAX_RELIABLE_PAYLOAD_BYTES + 1],
         };
-        let (outcome, emitted) = drive_send(over);
-        match outcome {
-            SendOutcome::Refused { bytes } => assert!(
-                bytes > crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES,
-                "the refusal carries the measured size, not just a flag"
-            ),
-            other => panic!("expected Refused, got {other:?}"),
+        let world = OverlandsMessage::RoomStateUpdate {
+            record_json: vec![7u8; MAX_LIVE_WORLD_BYTES + 1],
+        };
+        for (over, most) in [
+            (avatar, MAX_RELIABLE_PAYLOAD_BYTES),
+            (world, MAX_LIVE_WORLD_BYTES),
+        ] {
+            let (outcome, emitted) = drive_send(over);
+            match outcome {
+                SendOutcome::Refused { bytes, limit } => assert!(
+                    bytes > limit && limit == most,
+                    "the refusal carries the measured size and the limit: {bytes}, {limit}"
+                ),
+                other => panic!("expected Refused, got {other:?}"),
+            }
+            assert_eq!(emitted, 0, "nothing reached the transport");
         }
-        assert_eq!(emitted, 0, "nothing reached the transport");
+    }
+
+    /// Whatever reached the transport of `msg`, put together as a guest does.
+    fn received(msg: OverlandsMessage) -> (SendOutcome, Option<OverlandsMessage>) {
+        let (outcome, sent) = drive_sent(msg);
+        let mut guest = ChunkReassembly::default();
+        let mut whole = None;
+        for message in sent {
+            whole = match message {
+                OverlandsMessage::ChunkedPayload {
+                    msg_id,
+                    seq,
+                    total,
+                    data,
+                } => whole.or(guest.ingest(test_peer(1), msg_id, seq, total, data, 0.0)),
+                // Light enough, packed, to go in one piece.
+                message => Some(message),
+            };
+        }
+        (outcome, whole)
+    }
+
+    /// #2144: a new world with a few pieces of the Catalogue on it is past
+    /// what the wire carries, and still reaches its visitors, whole: in
+    /// fragments, or where all its pieces are alike even in one message.
+    #[test]
+    fn a_world_past_the_wire_ceiling_arrives_packed() {
+        a_heavy_world_arrives(0.0);
+        a_heavy_world_arrives(0.137);
+    }
+
+    /// Send a world with pieces on it whose parts stand `apart` metres from
+    /// each other, no two alike.
+    fn a_heavy_world_arrives(apart: f32) {
+        use crate::basis::bounds::{MAX_LIVE_WORLD_BYTES, MAX_RELIABLE_PAYLOAD_BYTES};
+        let mut world = crate::worlds::build_room_for_did("did:plc:heavyworld");
+        let mut n = 0;
+        let message = loop {
+            let mut piece = crate::pds::Generator::default_cuboid();
+            piece.children = vec![crate::pds::Generator::default_cuboid(); 300];
+            for (i, part) in piece.children.iter_mut().enumerate() {
+                let along = (n * 300 + i) as f32 * apart;
+                part.transform.translation.0 = [along, along.sin(), along.cos()];
+            }
+            let message = OverlandsMessage::room_state_update(&world).expect("it serialises");
+            if wire_payload_bytes(&message).expect("it weighs") > MAX_RELIABLE_PAYLOAD_BYTES {
+                break message;
+            }
+            world.generators.insert(format!("piece_{n}"), piece);
+            n += 1;
+        };
+        assert!(wire_payload_bytes(&message).expect("it weighs") < MAX_LIVE_WORLD_BYTES);
+        let (outcome, whole) = received(message);
+        assert_eq!(outcome, SendOutcome::SentPacked);
+        assert!(outcome.is_sent());
+        let Some(OverlandsMessage::RoomStateUpdate { record_json }) = whole else {
+            panic!("expected the world, got {whole:?}")
+        };
+        let read = OverlandsMessage::decode_room_state(&record_json).expect("a world");
+        // Weighed as written: a record keeps a length to a tenth of a millimetre.
+        // Its maps have no order of their own.
+        let written = |world| serde_json::to_value(world).expect("it serialises");
+        assert!(written(&read) == written(&world), "another world arrived");
+        // What is held until its sender is known is what the wire carried.
+        assert!(record_json.len() < MAX_RELIABLE_PAYLOAD_BYTES / 3);
     }
 
     /// The other two paths report `Sent`, and a chunked send emits every
@@ -650,7 +774,10 @@ mod tests {
     fn the_owner_is_warned_once_per_crossing() {
         let mut notices = OversizeNotices::default();
         let mut toasts = crate::notify::Toasts::default();
-        let refused = SendOutcome::Refused { bytes: 1_000_000 };
+        let refused = SendOutcome::Refused {
+            bytes: 1_000_000,
+            limit: crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES,
+        };
 
         warn_once_on_refusal(refused, &mut notices, &mut toasts, "world", 0.0);
         warn_once_on_refusal(refused, &mut notices, &mut toasts, "world", 0.1);
@@ -690,7 +817,10 @@ mod tests {
     fn the_latch_says_whether_the_worlds_live_updates_are_paused() {
         let mut notices = OversizeNotices::default();
         let mut toasts = crate::notify::Toasts::default();
-        let refused = SendOutcome::Refused { bytes: 1_000_000 };
+        let refused = SendOutcome::Refused {
+            bytes: 1_000_000,
+            limit: crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES,
+        };
         assert!(!notices.paused(LIVE_WORLD), "nothing refused yet");
 
         warn_once_on_refusal(refused, &mut notices, &mut toasts, LIVE_WORLD, 0.0);
@@ -708,6 +838,15 @@ mod tests {
             !notices.paused(LIVE_WORLD),
             "a send that went through ends it"
         );
+        assert!(!notices.packed(LIVE_WORLD));
+
+        // Packed it went through too, but not to everybody (#2144).
+        warn_once_on_refusal(refused, &mut notices, &mut toasts, LIVE_WORLD, 2.0);
+        let packed = SendOutcome::SentPacked;
+        warn_once_on_refusal(packed, &mut notices, &mut toasts, LIVE_WORLD, 3.0);
+        assert!(!notices.paused(LIVE_WORLD) && notices.packed(LIVE_WORLD));
+        warn_once_on_refusal(refused, &mut notices, &mut toasts, LIVE_WORLD, 4.0);
+        assert!(notices.paused(LIVE_WORLD) && !notices.packed(LIVE_WORLD));
     }
 
     /// A serialize failure is not a send. It is a bug rather than a user

@@ -135,6 +135,7 @@ futures-lite = "2"
 fast-surface-nets = "0.2"
 ndshape = "0.3"
 bincode = "1.3"
+miniz_oxide = "0.9.1"
 tokio = { version = "1", features = ["rt", "macros"] }
 # 0.43.1, not 0.43.0: that release broke egui's shader on wasm. No default
 # features (#1576): its `bevy_ui` default would pull Bevy UI back in.
@@ -261,6 +262,9 @@ serde_json.workspace = true
 # 1.3 to match the encoding `bevy_symbios_multiuser` already uses on the wire,
 # so a chunked payload's measured size equals its true transmitted size.
 bincode.workspace = true
+# Packs a world too heavy to be sent to its visitors as it is (#2144). Pure Rust, and
+# in the page already: the png decoder brings it.
+miniz_oxide.workspace = true
 rand_chacha.workspace = true
 # Pure-Rust libm (#1132). The seeded derivation path must produce the same
 # bits on a native peer and a browser peer, and `f32::cos`/`sin`/`powf` link

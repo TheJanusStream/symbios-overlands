@@ -665,10 +665,10 @@ pub(super) mod harness {
     /// `did`'s seeded world grown past the live ceiling (#1500): generators
     /// of a thousand cuboids each - inside every sanitiser limit, so an edit
     /// keeps them - until the live update weighs more than
-    /// `MAX_RELIABLE_PAYLOAD_BYTES`. Measured, not assumed, so a test built
+    /// `MAX_LIVE_WORLD_BYTES`. Measured, not assumed, so a test built
     /// on it cannot pass on a world that fits.
     pub fn past_the_live_ceiling(did: &str) -> RoomRecord {
-        use crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES;
+        use crate::basis::bounds::MAX_LIVE_WORLD_BYTES;
         let mut record = crate::worlds::build_room_for_did(did);
         let mut heavy = crate::pds::Generator::default_cuboid();
         heavy.children = vec![crate::pds::Generator::default_cuboid(); 1000];
@@ -678,7 +678,7 @@ pub(super) mod harness {
                 .expect("the world serialises")
         };
         let mut n = 0;
-        while weight(&record) <= MAX_RELIABLE_PAYLOAD_BYTES {
+        while weight(&record) <= MAX_LIVE_WORLD_BYTES {
             record
                 .generators
                 .insert(format!("heavy_{n}"), heavy.clone());
@@ -689,10 +689,7 @@ pub(super) mod harness {
             );
         }
         record.sanitize();
-        assert!(
-            weight(&record) > MAX_RELIABLE_PAYLOAD_BYTES,
-            "and stays past it"
-        );
+        assert!(weight(&record) > MAX_LIVE_WORLD_BYTES, "and stays past it");
         record
     }
 

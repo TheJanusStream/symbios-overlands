@@ -162,6 +162,7 @@ pub fn poll_publish_tasks(
     // refused - which this latch records.
     mut network: bevy_symbios_multiuser::prelude::SendMessage<crate::protocol::OverlandsMessage>,
     live_sync: Res<crate::network::chunk::OversizeNotices>,
+    peers: Query<&crate::state::RemotePeer>,
 ) {
     for (entity, mut task) in publish_tasks.iter_mut() {
         let spawned_at = task.spawned_at;
@@ -210,7 +211,7 @@ pub fn poll_publish_tasks(
                 // recovery marker - "the stored copy was never read" - is
                 // retired HERE, where success is known (#1199).
                 commands.remove_resource::<crate::state::RoomRecordRecovery>();
-                announce_save(&mut network, &live_sync);
+                announce_save(&mut network, &live_sync, &peers);
                 publish_feedback.status = PublishStatus::Success { at_secs: now };
                 crate::ui::editable::report_publish_success(
                     RecordKind::Room,
@@ -306,7 +307,7 @@ pub fn poll_publish_tasks(
                 // the click that asked for it (#1199). A failed reset keeps
                 // its banner and its button.
                 commands.remove_resource::<crate::state::RoomRecordRecovery>();
-                announce_save(&mut network, &live_sync);
+                announce_save(&mut network, &live_sync, &peers);
                 publish_feedback.status = PublishStatus::Success { at_secs: now };
                 crate::ui::editable::report_publish_success(
                     RecordKind::Room,
@@ -379,15 +380,25 @@ fn note_attempt(stored: Option<&mut ResMut<StoredRoomRecord>>, published: &RoomR
 /// the live updates go out, a guest holds the owner's live state, which can
 /// be NEWER than the save landing now - an edit made while the save was in
 /// flight - so nothing is sent: fetching the save would roll that edit back.
+/// Only a guest whose build cannot read them is told, while they go packed
+/// (#2144).
 fn announce_save(
     network: &mut bevy_symbios_multiuser::prelude::SendMessage<crate::protocol::OverlandsMessage>,
     live_sync: &crate::network::chunk::OversizeNotices,
+    peers: &Query<&crate::state::RemotePeer>,
 ) {
-    if live_sync.paused(crate::network::chunk::LIVE_WORLD) {
-        network.broadcast(
-            crate::protocol::OverlandsMessage::RoomRecordsPublished,
-            bevy_symbios_multiuser::prelude::ChannelKind::Reliable,
-        );
+    use crate::network::chunk::LIVE_WORLD;
+    use crate::protocol::{OverlandsMessage::RoomRecordsPublished, PACKED_WORLDS_SINCE};
+    use bevy_symbios_multiuser::prelude::ChannelKind::Reliable;
+    if live_sync.paused(LIVE_WORLD) {
+        network.broadcast(RoomRecordsPublished, Reliable);
+    } else if live_sync.packed(LIVE_WORLD) {
+        for peer in peers {
+            let build = peer.build.as_ref();
+            if build.is_some_and(|build| build.protocol < PACKED_WORLDS_SINCE) {
+                network.to(peer.peer_id, RoomRecordsPublished, Reliable);
+            }
+        }
     }
 }
 
@@ -431,9 +442,12 @@ mod tests {
         assert!(stale_result("t", "did:plc:a", Some("did:plc:b")));
     }
 
-    /// Whether a save landing tells the room, with the world's live updates
-    /// refused (`paused`) or going out.
-    fn a_save_lands(paused: bool) -> bool {
+    /// The guest whose build is from before worlds went packed.
+    const OLD: u8 = 1;
+
+    /// Whether a save landing tells the whole room, and which guests alone,
+    /// with the world's live updates having gone as `live` says.
+    fn a_save_lands(live: SendOutcome) -> (bool, Vec<u8>) {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins);
         app.init_resource::<SessionLog>()
@@ -445,15 +459,25 @@ mod tests {
             .add_message::<SendTo<OverlandsMessage>>()
             .add_systems(Update, poll_publish_tasks);
         let mut live_sync = OversizeNotices::default();
-        if paused {
-            warn_once_on_refusal(
-                SendOutcome::Refused { bytes: 1_000_000 },
-                &mut live_sync,
-                &mut crate::notify::Toasts::default(),
-                LIVE_WORLD,
-                0.0,
-            );
-        }
+        let mut toasts = crate::notify::Toasts::default();
+        warn_once_on_refusal(live, &mut live_sync, &mut toasts, LIVE_WORLD, 0.0);
+        let since = crate::protocol::PACKED_WORLDS_SINCE;
+        let guests = [(OLD, Some(since - 1)), (2, Some(since)), (3, None)];
+        let guests = guests.map(|(n, protocol)| crate::state::RemotePeer {
+            peer_id: serde_json::from_str(&format!("\"00000000-0000-0000-0000-0000000000{n:02}\""))
+                .expect("a well-formed uuid"),
+            did: None,
+            handle: None,
+            muted: false,
+            avatar: None,
+            build: protocol.map(|protocol| crate::state::PeerBuild {
+                protocol,
+                build: String::new(),
+            }),
+            connected_at: 0.0,
+        });
+        let ids = guests.each_ref().map(|guest| guest.peer_id);
+        app.world_mut().spawn_batch(guests);
         let record = crate::worlds::build_room_for_did("did:plc:savedworld");
         app.insert_resource(live_sync)
             .insert_resource(crate::state::LiveRoomRecord(record.clone()))
@@ -465,14 +489,28 @@ mod tests {
             record_bytes: Some(1),
             published: record,
         });
-        let mut told = false;
+        let mut told = (false, Vec::new());
         for _ in 0..2_000 {
             app.update();
-            told |= app
+            told.0 |= app
                 .world_mut()
                 .resource_mut::<Messages<Broadcast<OverlandsMessage>>>()
                 .drain()
                 .any(|sent| matches!(sent.payload, OverlandsMessage::RoomRecordsPublished));
+            let mut alone = app
+                .world_mut()
+                .resource_mut::<Messages<SendTo<OverlandsMessage>>>();
+            told.1.extend(
+                alone
+                    .drain()
+                    .filter(|sent| matches!(sent.payload, OverlandsMessage::RoomRecordsPublished))
+                    .map(|sent| {
+                        1 + ids
+                            .iter()
+                            .position(|id| *id == sent.target)
+                            .expect("a guest") as u8
+                    }),
+            );
             let mut tasks = app.world_mut().query::<&PublishRoomTask>();
             if tasks.iter(app.world()).next().is_none() {
                 return told;
@@ -486,13 +524,24 @@ mod tests {
     /// save - and one landing while they go out tells nobody: a guest then
     /// holds the owner's live state, which can be newer than the save (an
     /// edit made while it was in flight), and fetching the save would roll
-    /// that edit back.
+    /// that edit back. Going out packed (#2144) they pass by a guest whose
+    /// build is from before that, and only that one is told.
     #[test]
     fn a_save_tells_the_room_only_while_its_live_updates_are_refused() {
-        assert!(a_save_lands(true), "past the ceiling the save is news");
-        assert!(
-            !a_save_lands(false),
+        let refused = SendOutcome::Refused {
+            bytes: 4_000_000,
+            limit: crate::basis::bounds::MAX_LIVE_WORLD_BYTES,
+        };
+        assert_eq!(
+            a_save_lands(refused),
+            (true, vec![]),
+            "past the ceiling the save is news"
+        );
+        assert_eq!(
+            a_save_lands(SendOutcome::Sent),
+            (false, vec![]),
             "while the live updates go out, the guests already hold it or newer"
         );
+        assert_eq!(a_save_lands(SendOutcome::SentPacked), (false, vec![OLD]));
     }
 }

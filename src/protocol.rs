@@ -71,7 +71,8 @@ pub enum OverlandsMessage {
     /// serde::Deserializer::deserialize_any method" every time the owner
     /// edited a room setting, and never receive the update. JSON has no
     /// such limitation, so we pay one allocation to wrap the record in a
-    /// byte buffer that bincode can shuttle verbatim.
+    /// byte buffer that bincode can shuttle verbatim. Too heavy for the wire
+    /// as text, it is packed in there ([`crate::network::pack`], #2144).
     RoomStateUpdate { record_json: Vec<u8> },
     /// Hot update for the sender's own avatar. The payload is a
     /// JSON-serialised [`AvatarRecord`] - same rationale as
@@ -240,7 +241,7 @@ pub enum OverlandsMessage {
     /// have of the world is the copy saved on the owner's PDS: fetch it
     /// (#1499). The room counterpart of [`Self::AvatarRecordsPublished`], for
     /// the case [`Self::RoomStateUpdate`] cannot carry - a world past
-    /// [`crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES`] is refused at
+    /// [`crate::basis::bounds::MAX_LIVE_WORLD_BYTES`] is refused at
     /// the sender, so its live edits reach nobody, and until this notice a
     /// guest saw a save only after leaving the world and coming back.
     ///
@@ -578,8 +579,10 @@ where
 /// [`OverlandsMessage::ItemOffer`] carry a whole avatar or a world (#1844) -
 /// no layout moved, the payload grew two members, and the bump is the
 /// capability [`WHOLE_GIFTS_SINCE`] gates on; 7 appended
-/// [`OverlandsMessage::Flight`] (#1861).
-pub const PROTOCOL_VERSION: u16 = 7;
+/// [`OverlandsMessage::Flight`] (#1861); 8 lets the record in an
+/// [`OverlandsMessage::RoomStateUpdate`] be packed (#2144) - no layout moved,
+/// and the bump is the capability [`PACKED_WORLDS_SINCE`] names.
+pub const PROTOCOL_VERSION: u16 = 8;
 
 /// The first [`PROTOCOL_VERSION`] whose builds read
 /// [`OverlandsMessage::FirstPerson`] (#1746). An older one drops it with a
@@ -598,6 +601,12 @@ pub const WHOLE_GIFTS_SINCE: u16 = 6;
 /// [`OverlandsMessage::Flight`] (#1861): its repeat goes only to peers whose
 /// `Hello` said this or later, as [`FIRST_PERSON_SINCE`]'s does.
 pub const FLIGHT_SINCE: u16 = 7;
+
+/// The first [`PROTOCOL_VERSION`] whose builds read a world's update that was
+/// packed for its weight (#2144). An older one drops it with a decode warning
+/// in its log, so it is told of each save of such a world instead
+/// ([`OverlandsMessage::RoomRecordsPublished`]).
+pub const PACKED_WORLDS_SINCE: u16 = 8;
 
 /// This build's human-readable identity for [`OverlandsMessage::Hello`]:
 /// crate version plus the short git sha ([`crate::build_info`]). Only ever
@@ -664,8 +673,10 @@ impl OverlandsMessage {
     /// Attempt to decode a [`RoomRecord`] from a `RoomStateUpdate` payload.
     /// Returns `None` if the bytes are not valid JSON or the schema drifted
     /// incompatibly - the caller should log and ignore rather than crash.
+    /// It unpacks what came packed (#2144), so ask it only once the sender is
+    /// known to own the world.
     pub fn decode_room_state(bytes: &[u8]) -> Option<RoomRecord> {
-        match serde_json::from_slice(bytes) {
+        match serde_json::from_slice(&crate::network::pack::unpack(bytes)?) {
             Ok(r) => Some(r),
             Err(e) => {
                 bevy::log::warn!("RoomRecord decode error: {}", e);
@@ -1533,16 +1544,18 @@ mod tests {
     /// live in one place: when [`WIRE_LAYOUT`] above fails, this constant is
     /// what has to move with it. 6 moved no layout (#1844): it names a
     /// capability inside a JSON payload, which [`WHOLE_GIFTS_SINCE`] gates on.
-    /// 7 appended [`OverlandsMessage::Flight`] (#1861).
+    /// 7 appended [`OverlandsMessage::Flight`] (#1861). 8 moved none either
+    /// (#2144): it says that a build reads packed worlds.
     #[test]
     fn the_protocol_version_matches_the_pinned_layout() {
         assert_eq!(
-            PROTOCOL_VERSION, 7,
+            PROTOCOL_VERSION, 8,
             "PROTOCOL_VERSION changed: WIRE_LAYOUT must have changed in the \
              same commit, or a capability a sender gates on, or the bump \
              describes nothing"
         );
         assert_eq!(WHOLE_GIFTS_SINCE, 6, "the capability 6 introduced");
         assert_eq!(FLIGHT_SINCE, 7, "the message 7 appended");
+        assert_eq!(PACKED_WORLDS_SINCE, 8, "the capability 8 introduced");
     }
 }

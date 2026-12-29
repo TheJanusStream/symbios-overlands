@@ -287,10 +287,12 @@ pub const NET_RELAY_TOKEN_REFRESH_FAILURES: &str = "net.relay.token_refresh_fail
 /// Serialized size (bytes) of the most recent reliable broadcast that went
 /// through the chunking path (room/avatar state). The outbound analogue of the
 /// `record.size.*` publish gauges - reveals how close a live edit is to the
-/// 64 KiB WebRTC message ceiling / the 900 KiB refuse-to-send ceiling (#716).
+/// 64 KiB WebRTC message ceiling / the 900 KiB past which a world goes packed
+/// (#2144) and anything else is refused (#716).
 pub const NET_BROADCAST_PAYLOAD_BYTES: &str = "net.broadcast.payload_bytes";
 /// Reliable broadcasts refused because their serialized size exceeded
-/// [`crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES`]. A non-zero value
+/// [`crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES`], a world's
+/// [`crate::basis::bounds::MAX_LIVE_WORLD_BYTES`]. A non-zero value
 /// means a live edit was dropped before send (the guest never saw it) - the
 /// visible signal for what used to be an invisible fire-and-forget SCTP error.
 pub const NET_BROADCAST_OVERSIZE_DROPPED_COUNT: &str = "net.broadcast.oversize_dropped_count";

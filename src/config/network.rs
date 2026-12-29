@@ -301,6 +301,11 @@ pub const MAX_REASSEMBLY_AGE_SECS: f64 = 10.0;
 /// per-frame.
 pub const ROOM_BROADCAST_MIN_INTERVAL_SECS: f64 = 0.15;
 
+/// The same for a world so heavy that its update goes packed (#2144): on the
+/// wire it is lighter than many another, but it is up to three times as much
+/// for every guest to read and build.
+pub const ROOM_BROADCAST_PACKED_INTERVAL_SECS: f64 = 0.3;
+
 /// The fewest seconds between the starts of two fetches of the room a
 /// guest stands in, after its owner's save notices (#1499). A notice is
 /// a message the owner sends at will, and each fetch is the whole world,

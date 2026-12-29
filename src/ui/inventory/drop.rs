@@ -774,7 +774,10 @@ mod gift_outcome_tests {
     /// the machine - then blamed on the recipient when it "expires".
     #[test]
     fn a_refused_offer_is_not_registered_logged_or_congratulated() {
-        let (offers, log, toasts) = book(SendOutcome::Refused { bytes: 1_000_000 });
+        let (offers, log, toasts) = book(SendOutcome::Refused {
+            bytes: 1_000_000,
+            limit: crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES,
+        });
 
         assert!(
             offers.by_id.is_empty(),

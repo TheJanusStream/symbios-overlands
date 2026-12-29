@@ -101,13 +101,21 @@ pub const MAX_ROOM_GENERATOR_PAGES: usize = 4;
 /// the orphans a torn publish can leave beside them.
 pub const MAX_ROOM_COPY_PAGES: usize = 16;
 
-/// Absolute ceiling on a single reliable payload's serialized size. Past
-/// this the broadcast is refused (logged + counted) rather than chunked -
+/// Absolute ceiling on what a single reliable payload puts on the wire. Past
+/// this the broadcast is refused (logged + counted) rather than chunked, but
+/// for a world's update, which is packed first ([`MAX_LIVE_WORLD_BYTES`]) -
 /// mirrors [`crate::pds::record_size::HARD_RECORD_CEILING_BYTES`] (a record
 /// this large cannot be published anyway) and stays under the multiuser
 /// crate's private 1 MiB bincode limit that would otherwise reject the
 /// reassembled message on decode.
 pub const MAX_RELIABLE_PAYLOAD_BYTES: usize = 900 * 1024;
+
+/// The most a world's live update may weigh before it is packed (#2144).
+/// Past [`MAX_RELIABLE_PAYLOAD_BYTES`] it is sent packed, and a world packs to
+/// a quarter or less, so this is what bounds it: what a visitor's client must
+/// hold and read at every change. A new world weighs 700 to 880 KiB, and two
+/// pieces of the Catalogue on it used to end its live updates.
+pub const MAX_LIVE_WORLD_BYTES: usize = 3 * 1024 * 1024;
 
 // ---------------------------------------------------------------------------
 // Invariants: what the docs above promise, held at compile time. See

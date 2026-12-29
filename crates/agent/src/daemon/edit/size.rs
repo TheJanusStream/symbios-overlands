@@ -10,7 +10,7 @@
 
 use serde_json::{Value, json};
 
-use crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES;
+use crate::basis::bounds::MAX_LIVE_WORLD_BYTES;
 use crate::pds::record_size::{HARD_RECORD_CEILING_BYTES, SOFT_RECORD_BUDGET_BYTES, SizeReadout};
 use crate::pds::{AvatarRecord, InventoryRecord, RoomRecord};
 use crate::protocol::OverlandsMessage;
@@ -20,7 +20,7 @@ use crate::protocol::OverlandsMessage;
 ///
 /// A second ceiling, beside the per-record budget the readouts above weigh:
 /// every live edit goes to the people in the world as the WHOLE record in one
-/// message, and past [`MAX_RELIABLE_PAYLOAD_BYTES`] the game refuses to send
+/// message, and past [`MAX_LIVE_WORLD_BYTES`] the game refuses to send
 /// it (#1123) - in its log and a toast in its own window, where an agent
 /// looks for neither. So an agent that offered the owner a change "live"
 /// in Ashmere (1.3 MiB) was offering one nobody could see. `refused` says so
@@ -34,10 +34,10 @@ pub(super) fn live_sync(record: &RoomRecord) -> Value {
         .and_then(|message| crate::network::chunk::wire_payload_bytes(&message));
     let mut answer = json!({
         "bytes": bytes,
-        "ceiling_bytes": MAX_RELIABLE_PAYLOAD_BYTES,
+        "ceiling_bytes": MAX_LIVE_WORLD_BYTES,
     });
     match bytes {
-        Some(bytes) if bytes <= MAX_RELIABLE_PAYLOAD_BYTES => {}
+        Some(bytes) if bytes <= MAX_LIVE_WORLD_BYTES => {}
         Some(_) => {
             answer["refused"] = json!(
                 "past the ceiling: no live edit reaches anyone in the world. A \
@@ -172,7 +172,7 @@ mod tests {
         assert!(
             light["bytes"]
                 .as_u64()
-                .is_some_and(|bytes| bytes as usize <= MAX_RELIABLE_PAYLOAD_BYTES),
+                .is_some_and(|bytes| bytes as usize <= MAX_LIVE_WORLD_BYTES),
             "{light}"
         );
 
@@ -182,10 +182,10 @@ mod tests {
         assert!(
             heavy["bytes"]
                 .as_u64()
-                .is_some_and(|bytes| bytes as usize > MAX_RELIABLE_PAYLOAD_BYTES),
+                .is_some_and(|bytes| bytes as usize > MAX_LIVE_WORLD_BYTES),
             "{heavy}"
         );
-        assert_eq!(heavy["ceiling_bytes"], MAX_RELIABLE_PAYLOAD_BYTES);
+        assert_eq!(heavy["ceiling_bytes"], MAX_LIVE_WORLD_BYTES);
         assert!(
             heavy["refused"]
                 .as_str()

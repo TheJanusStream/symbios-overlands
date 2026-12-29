@@ -961,8 +961,8 @@ pub fn announce_compile_truncation(
 }
 
 /// Live-sync gauge (#1123): what the whole-room peer broadcast weighs
-/// against the reliable-payload ceiling, beside the per-record PDS budget
-/// the row above shows.
+/// against the most such an update may ([`crate::basis::bounds::MAX_LIVE_WORLD_BYTES`],
+/// #2144), beside the per-record PDS budget the row above shows.
 ///
 /// Two gauges because there are two limits and they move independently. A
 /// room split across a slim manifest and many small children can sit deep
@@ -976,7 +976,7 @@ pub fn announce_compile_truncation(
 /// cost every owner for a case that costs a few of them. It warns from 75%
 /// and names the consequence at the ceiling.
 fn live_sync_gauge(ui: &mut egui::Ui, bytes: Option<usize>) {
-    use crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES as CEILING;
+    use crate::basis::bounds::MAX_LIVE_WORLD_BYTES as CEILING;
     let Some(bytes) = bytes else {
         return;
     };
@@ -1359,8 +1359,8 @@ pub fn room_admin_ui(
                     ui.add_space(6.0);
                 }
 
-                // Tab bar
-                ui.horizontal(|ui| {
+                // Tab bar, folding on a narrow screen like the avatar's (#2145)
+                ui.horizontal_wrapped(|ui| {
                     // Unparsed Raw JSON edits are marked on the tab itself
                     // (#1212), the one place they are visible from another
                     // tab.

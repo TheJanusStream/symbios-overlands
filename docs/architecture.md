@@ -82,7 +82,9 @@ fails the whole save, and measuring at plan time is what lets the owner be told
 which record is too big instead of watching an opaque rejection. The peer path is chunked rather than refused: a reliable
 payload over ~48 KiB is split under WebRTC's 64 KiB SCTP whole-message ceiling
 and reassembled on the far side, with the same 900 KiB backstop above which the
-broadcast is dropped and counted. A world past that backstop reaches its
+broadcast is dropped and counted. A world's update alone goes on past it: it is
+packed first ([`network::pack`](../src/network/pack.rs), #2144), and refused past
+3 MiB. A world past that reaches its
 signed-in visitors by its saves instead: while its live updates are refused,
 the owner's client announces each save (`RoomRecordsPublished`) - and tells a
 newcomer whose join push was refused - and a signed-in visitor fetches the

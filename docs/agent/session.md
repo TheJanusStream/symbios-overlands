@@ -291,7 +291,7 @@ mode:
   Keep a trial out of every other save with `rec.py save ... --hold
   POINTER`: it takes ONE pointer, so hold a trial of several fields by
   their parent (`/environment`) - [region.md](region.md), "Water, sky and
-  light". A world past the live ceiling (900 KiB of compact JSON:
+  light". A world past the live ceiling (3 MiB of compact JSON:
   [region.md](region.md), "The record's budget"; `status.editing.live_sync`
   says when it is) sends no live trial to anyone: say so, and save the trial
   on the owner's word with the old value kept to put back - their client

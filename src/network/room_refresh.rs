@@ -5,12 +5,13 @@
 //!
 //! A room's live edits reach its guests as
 //! [`crate::protocol::OverlandsMessage::RoomStateUpdate`], the whole record in
-//! one message, and past [`crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES`] the
+//! one message, and past [`crate::basis::bounds::MAX_LIVE_WORLD_BYTES`] the
 //! owner's client refuses to send it (#1123). Nothing else ever told a guest
 //! the world had moved: a guest saw a save only after leaving and coming
 //! back. Ashmere, an agent's manor at 1.3 MiB, had every live edit refused
 //! for a whole session, and its visitor heard a saved sound change only
-//! after re-entering.
+//! after re-entering. (The limit was 900 KiB then; since #2144 a world that
+//! heavy is sent packed, and only a guest with an older build is told so.)
 //!
 //! So the owner says so ([`crate::protocol::OverlandsMessage::RoomRecordsPublished`]):
 //! to the room when a save lands while the world's live updates are refused

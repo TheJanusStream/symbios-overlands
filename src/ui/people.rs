@@ -1398,16 +1398,16 @@ mod gate_tests {
         let unannounced = on_build(None, 0.0);
         let five = on_build(Some(5), 0.0);
         let six = on_build(Some(6), 0.0);
-        let seven = on_build(Some(7), 0.0);
+        let today = on_build(Some(crate::protocol::PROTOCOL_VERSION), 0.0);
         assert_eq!(pending.compatibility(NOW), PeerCompatibility::Pending);
         assert_eq!(
             unannounced.compatibility(NOW),
             PeerCompatibility::Unannounced
         );
         assert_eq!(five.compatibility(NOW), PeerCompatibility::Mismatched(5));
-        // A build a version behind, on 6 since #1861's 7, still takes one.
+        // A build that is behind, but not behind the gifts, still takes one.
         assert_eq!(six.compatibility(NOW), PeerCompatibility::Mismatched(6));
-        assert_eq!(seven.compatibility(NOW), PeerCompatibility::Compatible);
+        assert_eq!(today.compatibility(NOW), PeerCompatibility::Compatible);
 
         for whole in [GiftKind::Avatar, GiftKind::World] {
             let still = gift_block_reason(&pending, true, whole, NOW).expect("waits");
@@ -1418,7 +1418,7 @@ mod gate_tests {
                 assert!(why.contains("whole avatar or world"), "{why}");
             }
             assert_eq!(gift_block_reason(&six, true, whole, NOW), None);
-            assert_eq!(gift_block_reason(&seven, true, whole, NOW), None, "newer");
+            assert_eq!(gift_block_reason(&today, true, whole, NOW), None, "newer");
         }
         for peer in [&pending, &unannounced, &five, &six] {
             assert_eq!(gift_block_reason(peer, true, THING, NOW), None);

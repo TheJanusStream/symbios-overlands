@@ -140,6 +140,18 @@ fn rule_hover(invariants: &InvariantRegistry, id: RuleId, trailer: &str) -> Stri
     }
 }
 
+/// A dot and what it means beside it, in as many lines as the width takes
+/// (#2145). On one line a sentence is wider than a phone, and a row wider
+/// than its window pushes the window out of the screen.
+fn dot_and_words(ui: &mut egui::Ui, color: egui::Color32, words: impl FnOnce(&mut egui::Ui)) {
+    ui.horizontal_top(|ui| {
+        crate::ui::affordances::status_dot(ui, color);
+        // A column of its own: the second line starts under the first one's
+        // words and not under the dot.
+        ui.vertical(|ui| ui.horizontal_wrapped(words));
+    });
+}
+
 /// Render the anomaly badge strip (Pillar D-6): a persistent red banner while
 /// any `Critical` invariant is active, then one severity-coloured badge per
 /// currently-violated rule with its last detail, worst-severity first. Reads the
@@ -207,8 +219,7 @@ fn render_anomaly_section(
             .show(ui, |ui| {
                 for (id, sev, detail, fires, description, last_fired) in &badges {
                     let color = th.status.severity(*sev);
-                    ui.horizontal(|ui| {
-                        crate::ui::affordances::status_dot(ui, color);
+                    dot_and_words(ui, color, |ui| {
                         // Human description up front (#837); the raw rule id and
                         // when it last fired live in the hover for debugging.
                         // Body, not `.small()` (#1259 f243): this line is what a
@@ -408,6 +419,10 @@ fn rules_for_metric(metric: &str) -> impl Iterator<Item = (&'static str, Watch)>
         .map(|(_, rule, watch)| (*rule, *watch))
 }
 
+/// The least width a row's badge has its sentence in: a dot and some twenty
+/// letters to a line.
+const BADGE_WORDS_WIDTH: f32 = 110.0;
+
 /// A per-metric anomaly pill (Pillar C-6): when a rule that badges `metric_id`
 /// (via [`METRIC_RULE_TABLE`]) is currently live-violated, draw a severity-
 /// coloured `●` beside the row, hovering the rule's precise statement + when it
@@ -434,7 +449,22 @@ fn anomaly_badge(ui: &mut egui::Ui, invariants: &InvariantRegistry, metric_id: &
     }
     if let Some((rule_id, sev, st)) = worst {
         let colour = severity_color(ui, sev);
-        crate::ui::affordances::status_dot(ui, colour);
+        let hover = rule_hover(
+            invariants,
+            rule_id,
+            &format!(
+                "last fired {}: {}",
+                crate::format_elapsed_ts(st.last_fired_secs),
+                st.last_detail
+            ),
+        );
+        // No room for words (#2145): the dot alone, rather than a row that
+        // pushes the window. The list above every tab has the sentence.
+        if ui.available_width() < BADGE_WORDS_WIDTH {
+            let dot = crate::ui::affordances::status_dot(ui, colour);
+            crate::ui::affordances::hint(dot, &hover);
+            return;
+        }
         // The rule's human description BESIDE the dot (#1260 f240). The
         // pill was a painted circle whose whole meaning lived in a
         // pointer tooltip: no text in any input mode, and egui opens a
@@ -444,18 +474,10 @@ fn anomaly_badge(ui: &mut egui::Ui, invariants: &InvariantRegistry, metric_id: &
         let description = invariants.rule_description(rule_id).unwrap_or(rule_id);
         // `last_fired_secs` is a session timestamp, not an age - format it
         // like the event log's stamps instead of reading as "Ns ago" (#837).
-        crate::ui::affordances::hint(
-            ui.label(egui::RichText::new(description).small().color(colour)),
-            &rule_hover(
-                invariants,
-                rule_id,
-                &format!(
-                    "last fired {}: {}",
-                    crate::format_elapsed_ts(st.last_fired_secs),
-                    st.last_detail
-                ),
-            ),
-        );
+        dot_and_words(ui, colour, |ui| {
+            let words = ui.label(egui::RichText::new(description).small().color(colour));
+            crate::ui::affordances::hint(words, &hover);
+        });
         return;
     }
     // Nothing active. If every rule on this row is one that cannot light
@@ -465,10 +487,11 @@ fn anomaly_badge(ui: &mut egui::Ui, invariants: &InvariantRegistry, metric_id: &
         && let Some((label, why)) = watches[0].marker()
     {
         let th = crate::ui::theme::current(ui.ctx());
-        crate::ui::affordances::hint(
-            ui.label(egui::RichText::new(label).small().color(th.text_faint)),
-            why,
-        );
+        // In a column of its own, where it breaks into lines (#2145).
+        ui.vertical(|ui| {
+            let words = ui.label(egui::RichText::new(label).small().color(th.text_faint));
+            crate::ui::affordances::hint(words, why);
+        });
     }
 }
 
@@ -629,7 +652,7 @@ fn fmt_bytes(bytes: f64) -> String {
 /// gauge has no sample yet.
 fn memory_readout(ui: &mut egui::Ui, metrics: &MetricsRegistry, invariants: &InvariantRegistry) {
     let (label, name) = (MEMORY_ROW_LABEL, MEMORY_ROW_METRIC);
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         match metrics.gauge_latest(name) {
             Some(bytes) => {
                 ui.monospace(format!("{label}: {}", fmt_bytes(bytes)));
@@ -696,7 +719,7 @@ fn render_overview_tab(
         FRAME_GRIDLINES_MS,
         "",
     );
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         let fps = metrics
             .gauge_latest(OVERVIEW_FPS_METRIC)
             .map(|f| format!("{f:.0}"))
@@ -838,6 +861,9 @@ fn row_note(metric: &str) -> Option<&'static str> {
     }
 }
 
+/// The least width inside a card that a distribution stands on one line in.
+const ONE_LINE_WIDTH: f32 = 400.0;
+
 /// One subsystem health card: a titled `egui::Frame` wrapping a 3-column grid of
 /// `(label, value, anomaly badge)` rows. `rows` is `(label, value, metric_id)` -
 /// the metric id keys the badge via [`METRIC_RULE_TABLE`] (C-6); a metric with no
@@ -855,6 +881,9 @@ fn health_card(
         .corner_radius(4.0)
         .show(ui, |ui| {
             ui.label(egui::RichText::new(title).strong());
+            // On a phone p90 stands under p50 (#2145): beside each other they
+            // and the longest label are wider than the screen.
+            let is_narrow = ui.available_width() < ONE_LINE_WIDTH;
             // Titles are unique within a tab (only one tab renders per frame), so
             // the title doubles as the grid id.
             egui::Grid::new(title)
@@ -866,11 +895,17 @@ fn health_card(
                         // Histogram rows render p50/p90 inline (#837 - the
                         // full five-stat line wrapped in the 280px window);
                         // min/max/mean/n move to the hover.
-                        let cell = ui.monospace(value.as_str());
                         if let Some(d) = metrics.hist_distro(metric) {
-                            cell.on_hover_text(distro_hover(&d));
-                        } else if let Some(note) = row_note(metric) {
-                            cell.on_hover_text(note);
+                            let shown = match is_narrow {
+                                true => value.replace("  ", "\n"),
+                                false => value.clone(),
+                            };
+                            ui.monospace(shown).on_hover_text(distro_hover(&d));
+                        } else {
+                            let cell = ui.monospace(value.as_str());
+                            if let Some(note) = row_note(metric) {
+                                cell.on_hover_text(note);
+                            }
                         }
                         anomaly_badge(ui, invariants, metric);
                         ui.end_row();
@@ -1700,7 +1735,9 @@ fn render_session_tab(
         .map(|(i, _)| i)
         .collect();
     let row_height = ui.text_style_height(&egui::TextStyle::Small) + ui.spacing().item_spacing.y;
-    egui::ScrollArea::vertical()
+    // Both ways: a row is one line, which `show_rows` counts on, and a line
+    // longer than the window pushed the window wider (#2145).
+    egui::ScrollArea::both()
         .id_salt("diag_log")
         .auto_shrink([false; 2])
         .stick_to_bottom(true)
@@ -2567,6 +2604,53 @@ mod tests {
             h1 * ids.len() as f32 > ANOMALY_STRIP_MAX_HEIGHT * 3.0,
             "the un-capped strip would not have overflowed anyway"
         );
+    }
+
+    /// **No tab is wider than a phone, however much is wrong** (#2145). A row
+    /// wider than its window is a window wider than its screen, with the end
+    /// of every line and the bar that scrolls outside it.
+    #[test]
+    fn no_tab_pushes_the_window_out_of_a_phone() {
+        let mut all = default_registry();
+        let ids: Vec<&'static str> = default_registry()
+            .rules()
+            .iter()
+            .map(|r| r.header().id)
+            .collect();
+        for id in &ids {
+            violate(&mut all, id, "relay 3 peers, 0 channels, 12.4 s");
+        }
+        let mut metrics = MetricsRegistry::default();
+        for name in rendered_metrics() {
+            metrics.observe_gauge(name, 123_456.0);
+            for ms in [12.5, 250.0, 1250.0] {
+                metrics.observe_hist(name, ms);
+            }
+        }
+        // What the window has inside on a screen 360 wide, the narrowest
+        // phone that is common.
+        const PHONE: f32 = 342.0;
+        let wide = |width: f32, body: &mut dyn FnMut(&mut egui::Ui)| {
+            let mut out = 0.0;
+            drawn_height(width, 700.0, |ui| {
+                body(ui);
+                out = ui.min_rect().width();
+            });
+            out
+        };
+        for width in [280.0, PHONE] {
+            let strip = wide(width, &mut |ui| render_anomaly_section(ui, &all, None));
+            assert!(strip <= width + 1.0, "the list is {strip} in {width}");
+            let overview = wide(width, &mut |ui| render_overview_tab(ui, &metrics, &all));
+            assert!(overview <= width + 1.0, "Overview is {overview} in {width}");
+        }
+        for tab in [DiagTab::Runtime, DiagTab::Network, DiagTab::Offload] {
+            let drawn = wide(PHONE, &mut |ui| {
+                render_health_tab(ui, tab, &metrics, &all, &mut false);
+            });
+            let name = tab.label();
+            assert!(drawn <= PHONE + 1.0, "{name} is {drawn} in {PHONE}");
+        }
     }
 
     /// #1273 f181. The Session tab was the one tab with no scroll area,
