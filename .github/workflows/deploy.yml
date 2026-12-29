@@ -385,6 +385,9 @@ jobs:
           # them it would be 88,946,780 / 15,755,964 B, over the second budget.
           # The raw budget lowered to about 5 % above, the second one to 6 %:
           # rounded to a whole MB it is the size the phone card names.
+          #             84,341,643 B raw / 13,276,089 B packed later that day,
+          # on symbios-avatar 0.32.2 and with the human figure out too (#2138).
+          # Budgets left as they were.
           check ./dist/symbios-overlands_bg.wasm 90200000 14600000
           # app, WebGPU (#1670): 73,899,365 B raw / 18,156,125 B gzip on
           # 2026-10-16, measured locally with this file's own build: Bevy's

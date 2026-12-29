@@ -47,7 +47,9 @@
 use bevy::prelude::*;
 use bevy_symbios_avatar::{AvatarBody as BuiltBody, AvatarJoints};
 
-pub(crate) use gen_jobs::{HatLine, hat_line};
+pub(crate) use gen_jobs::HatLine;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use gen_jobs::hat_line;
 
 use super::rigged::RiggedRoot;
 use super::visuals::{AvatarSpawnDeps, spawn_attachment_tree};
@@ -472,6 +474,22 @@ type Carrier = fn(&symbios_avatar::Avatar, symbios_avatar::Socket) -> Option<usi
 /// ([`super::beast_seat::seat`], [`super::winged_seat::seat`]).
 type Seat = fn(&symbios_avatar::Avatar, symbios_avatar::Socket, usize, u32) -> Option<Transform>;
 
+/// The head measure of a body that brought none with it.
+///
+/// None on a page, whose bodies leave their surface in the worker: there is
+/// nothing left to measure. It is said here and not left to [`hat_line`] to
+/// find out, since calling that links the engine's human figure, 0.5 MB, into a
+/// page that has no other use for it (#2138).
+#[cfg(not(target_arch = "wasm32"))]
+fn measured_here(avatar: &symbios_avatar::Avatar) -> Option<HatLine> {
+    hat_line(avatar)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn measured_here(_: &symbios_avatar::Avatar) -> Option<HatLine> {
+    None
+}
+
 /// Which joint carries each wearable attachment, and at what local
 /// transform. Pure - the whole placement decision, kept apart from the ECS
 /// so it can be tested against a real build without a world.
@@ -548,8 +566,8 @@ pub fn placements<'a>(
         let transform = if attachment.record.offset.is_identity() {
             let fitted = (attachment.record.fit_band_mm != 0)
                 .then(|| {
-                    let hat =
-                        (*measured.get_or_insert_with(|| carried.or_else(|| hat_line(avatar))))?;
+                    let hat = (*measured
+                        .get_or_insert_with(|| carried.or_else(|| measured_here(avatar))))?;
                     let scale = fit_scale(hat.size, attachment.record.fit_band_mm)?;
                     Some(fitted_seat(&hat, avatar, socket, joint, scale))
                 })

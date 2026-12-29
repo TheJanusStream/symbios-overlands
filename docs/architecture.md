@@ -445,12 +445,12 @@ be a dropped frame or several. It is also the only job whose result is not
 plain bytes - a built body crosses the worker boundary **drawable, not
 rebuildable**, under `symbios-avatar`'s `serde-avatar` feature.
 
-The page never builds a body itself, so the avatar engine's builder, its wardrobe
-and its hide are in the worker alone (#2057): the game adds
-`bevy_symbios_avatar::AvatarDrawPlugin`, the half that draws, and calls no
+The page never builds a body itself, so the avatar engine's builder, its human
+figure, its wardrobe and its hide are in the worker alone (#2057, #2138): the game
+adds `bevy_symbios_avatar::AvatarDrawPlugin`, the half that draws, and calls no
 `GenJob::run`, which would link every job into whoever calls it. What the page may
-do itself where no worker answers is `GenJob::run_land`. The human figure (0.5 MB)
-is still in both: what the page asks the engine about extras leads to it.
+do itself where no worker answers is `GenJob::run_land`. A head is measured by the
+worker for the same reason, never on the page.
 
 The worker links only the Bevy-free `symbios-*` cores, so its `.wasm` stays
 small - which is why the repo is a small Cargo workspace
