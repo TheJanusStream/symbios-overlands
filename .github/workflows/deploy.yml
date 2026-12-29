@@ -378,7 +378,14 @@ jobs:
           # worlds made anew (#2115): 98.7 % and 98.2 % of the budgets. The page
           # takes the packed copy from here on (#2126), so the second budget is
           # that one's. Both set to about 5 % above.
-          check ./dist/symbios-overlands_bg.wasm 91100000 15200000
+          #             85,888,582 B raw / 13,777,823 B packed on 2026-12-29,
+          # measured locally the same way, on symbios-avatar 0.32 (#2057): the
+          # page is no longer linked with the engine's builder of bodies, nor
+          # with its wardrobe and hide, which are in the worker below. With
+          # them it would be 88,946,780 / 15,755,964 B, over the second budget.
+          # The raw budget lowered to about 5 % above, the second one to 6 %:
+          # rounded to a whole MB it is the size the phone card names.
+          check ./dist/symbios-overlands_bg.wasm 90200000 14600000
           # app, WebGPU (#1670): 73,899,365 B raw / 18,156,125 B gzip on
           # 2026-10-16, measured locally with this file's own build: Bevy's
           # `webgpu` feature in place of `webgl2` costs 95,280 B raw /
@@ -399,7 +406,9 @@ jobs:
           #             86,870,222 B raw / 23,304,761 B gzip on 2026-12-27,
           # measured locally: 98.7 % and 98.3 % of the budgets. Set with the
           # WebGL2 app's, the second one for the packed copy (#2126).
-          check ./dist/symbios-overlands-webgpu_bg.wasm 91200000 15200000
+          #             Not measured on 2026-12-29 (#2057): lowered with the
+          # WebGL2 app's, which it stood 107 KB raw above.
+          check ./dist/symbios-overlands-webgpu_bg.wasm 90300000 14600000
           # gen-worker:  3.25 MB raw /  0.68 MB gzip on 2026-08-29
           #              3.57 MB raw /  0.80 MB gzip on 2026-09-22, after the
           # outfit textures (#1403). Measured locally, that commit added
@@ -464,7 +473,13 @@ jobs:
           # of the raw one. Animals are made anew here, and their hide
           # (assets/hide.bin, 162 KB) comes as data that hardly packs, 0.12 MB
           # of the gzip. Both raised to about 5 % above.
-          check ./dist/gen-worker_bg.wasm 7515000 2812000
+          #             8,370,086 B raw / 3,704,577 B gzip on 2026-12-29,
+          # measured locally the same way, on symbios-avatar 0.32.0 (#2135):
+          # 12.8 % raw / 34.0 % gzip over the 7,419,796 / 2,764,142 B of 0.31.
+          # The wardrobe has 60 garments in place of 26 (assets/wear.bin, 1.53
+          # MB), data that does not pack any further. The page above no longer
+          # carries it (#2057). Both raised to about 5 % above.
+          check ./dist/gen-worker_bg.wasm 8790000 3890000
           exit $fail
 
       - name: Setup Pages

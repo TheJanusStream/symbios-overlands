@@ -472,7 +472,7 @@ fn the_dials_make_somebody_strange_and_a_cartoon() {
 /// A person whose style is chosen wears it, and the clothes go with the rest.
 #[test]
 fn a_chosen_style_is_worn() {
-    let mut everyday = 0;
+    let (mut everyday, mut of_their_own) = (0, 0);
     for style in ThemeArchetype::ALL {
         for n in 0..12 {
             let own = AvatarRecipe::for_seed(seed_of(ChassisFamily::Humanoid, 300 + n * 25));
@@ -498,6 +498,26 @@ fn a_chosen_style_is_worn() {
                     assert!(fabled || worn[0] == "dress", "{style:?} {n}: {worn:?}");
                 }
                 Cyberpunk | SpaceOutpost => assert!(distant, "{style:?} {n}: {worn:?}"),
+                // What came with the second wardrobe.
+                FeudalJapan => assert!(
+                    matches!(worn[1].as_str(), "kimono" | "gi"),
+                    "{style:?} {n}: {worn:?}"
+                ),
+                Pirate => assert_eq!(worn[0], "pirate", "{style:?} {n}: {worn:?}"),
+                WildWest | Steampunk | GothicHorror | Mesoamerican | Roadside => {
+                    of_their_own += usize::from(worn.iter().any(|worn| {
+                        matches!(
+                            worn.as_str(),
+                            "poncho"
+                                | "cowboy"
+                                | "corset"
+                                | "tailcoat"
+                                | "gown"
+                                | "denim"
+                                | "biker"
+                        )
+                    }));
+                }
                 Suburban | ModernCity => {
                     assert!(!fabled && !distant, "{style:?} {n}: {worn:?}");
                     everyday += 1;
@@ -507,6 +527,7 @@ fn a_chosen_style_is_worn() {
         }
     }
     assert_eq!(everyday, 24);
+    assert!(of_their_own >= 15, "only {of_their_own} of 60");
 }
 
 /// What goes together: over a thousand rolls beside a held hair, frames and

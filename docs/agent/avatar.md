@@ -278,18 +278,29 @@ wrong and the offsets need tuning".
   cut, root and tip colours, and a skin layer (stubble); a chin and flank
   skin density of 0.8/0.7 darkened the whole lower face, 0.52/0.26 read as
   a close shave.
-- **An outfit has four slots** (engine 0.27): `top`, `over`, `trousers` and
-  `shoes`, each `{"style", "colour", "accent", "length", "texture"}`. The
-  styles, with `none` for an empty slot:
-  - `top`: tee, top, sweater, tank, tunic, dress (a dress leaves no room for
-    trousers)
-  - `over`: jacket, shirt, coat, overcoat, hoodie, waistcoat, robe, cloak,
-    breastplate, suit
-  - `trousers`: jeans, slims, cargo, skirt, longskirt
-  - `shoes`: sneakers, boots, tallboots, sandals, techboots
+- **An outfit has six slots** (engine 0.32): `top`, `over`, `trousers`,
+  `shoes`, `hands` and `neck`, each `{"style", "colour", "accent", "length",
+  "fit", "texture"}`. The styles, with `none` for an empty slot:
+  - `top`: tee, top, sweater, tank, turtleneck, polo, blouse, dress, sundress;
+    tunic, gown, pirate (under a dress, a sundress and a gown no
+    trousers are drawn)
+  - `over`: jacket, shirt, coat, overcoat, hoodie, waistcoat, biker, denim,
+    trench, blazer, parka, cardigan, puffer; robe, cloak, breastplate, suit,
+    kimono, poncho, mail, tailcoat, gi, corset, sari (under a kimono and a sari
+    no skirt is drawn)
+  - `trousers`: jeans, slims, cargo, skirt, longskirt, wide, dungarees,
+    pleated; kilt
+  - `shoes`: sneakers, boots, tallboots, sandals, loafers, heels, cowboy;
+    techboots, greaves
+  - `hands`: gloves, mittens; gauntlets
+  - `neck`: scarf, tie, bow. A tie and a bow bring their own white collar and
+    are drawn on a tee alone, and not under a hoodie, a suit or a breastplate.
 
-  `length` is a sleeve, a leg or a coat's hem. Skirts, robes, coats and cloaks
-  move with the legs by themselves, so **look here first and hang a sculpted
+  What stands after a semicolon is for feasts, other times and other places.
+  `length` is a sleeve, a leg or a coat's hem; `fit` runs from -1000, skin-tight,
+  by 0, as it was sewn, to 1000, far too large (shoes have none). Skirts, robes,
+  coats, ponchos and cloaks move with the legs by themselves, and lie in the lap of
+  whoever sits, so **look here first and hang a sculpted
   worn item only for what no style gives**: a coat, a hood or a pair of boots
   built from worn parts cannot bend as these do. A `style` this build does not
   know is kept and drawn as the slot's first.

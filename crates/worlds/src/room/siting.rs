@@ -66,7 +66,7 @@ impl TerrainProbe {
             shapes,
             sea: Some(self.water_y),
         };
-        let gen_jobs::GenResult::Heightmap(shaped) = job.run() else {
+        let gen_jobs::GenResult::Heightmap(shaped) = job.run_land() else {
             unreachable!("a shaping job yields a heightmap");
         };
         Self::new(&shaped, self.water_y)

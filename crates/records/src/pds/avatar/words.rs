@@ -138,7 +138,7 @@ pub(super) fn colour(rgb: [f32; 3]) -> &'static str {
     }
     if spread < 0.10 * high.max(0.5) {
         return match high {
-            h if h > 0.84 => "white",
+            h if h > 0.80 => "white",
             h if h > 0.30 => "grey",
             _ => "dark grey",
         };
@@ -159,18 +159,19 @@ pub(super) fn colour(rgb: [f32; 3]) -> &'static str {
             _ if high > 0.7 && spread < 0.55 * high => "pink",
             _ => "red",
         },
-        h if h < 1.15 => match (high, pale) {
+        h if h < 1.05 => match (high, pale) {
             (v, true) if v > 0.75 => "cream",
             (v, true) if v > 0.55 => "sand",
             (v, false) if v > 0.45 && h > 0.62 && v < 0.75 => "mustard",
-            (v, _) if v < 0.66 => "brown",
+            // A strong one is rust long before it is bright.
+            (v, _) if v < 0.66 && (v < 0.5 || spread < 0.65 * v) => "brown",
             _ if h > 0.55 => "yellow",
             _ => "orange",
         },
         h if h < 1.5 => {
             if dark {
                 "olive"
-            } else if h < 1.3 {
+            } else if h < 1.3 && !pale {
                 "yellow"
             } else {
                 "green"
@@ -184,7 +185,7 @@ pub(super) fn colour(rgb: [f32; 3]) -> &'static str {
             }
         }
         h if h < 3.35 => "teal",
-        h if h < 4.35 => {
+        h if h < 4.2 => {
             if dark {
                 "navy"
             } else if pale && high > 0.6 {
@@ -254,10 +255,24 @@ fn of_person(body: &EngineAvatarRecord) -> String {
     }
     match body.outfit.over.style.as_str() {
         "robe" => return "Robe".to_string(),
-        "breastplate" => return "Knight".to_string(),
+        "breastplate" | "mail" => return "Knight".to_string(),
         "suit" => return "Space suit".to_string(),
         "cloak" => return "Cloak".to_string(),
+        "kimono" => return "Kimono".to_string(),
+        "gi" => return "Judo suit".to_string(),
+        "sari" => return "Sari".to_string(),
+        "poncho" => return "Poncho".to_string(),
+        "tailcoat" => return "Tailcoat".to_string(),
+        "corset" => return "Corset".to_string(),
         _ => {}
+    }
+    match body.outfit.top.style.as_str() {
+        "gown" => return "Ball gown".to_string(),
+        "pirate" => return "Pirate".to_string(),
+        _ => {}
+    }
+    if body.outfit.trousers.style == "kilt" {
+        return "Kilt".to_string();
     }
     if body.composites.age >= 62 {
         return match body.composites.femininity {
@@ -293,7 +308,8 @@ fn garment(body: &EngineAvatarRecord) -> String {
 /// The name of the garment that is seen first, and what it is dyed.
 pub(super) fn garment_seen(body: &EngineAvatarRecord) -> (&str, [f32; 3]) {
     let [top, over, ..] = body.outfit.slots();
-    let worn = if over.style == symbios_avatar::dress::NONE || top.style == "dress" {
+    let whole = matches!(top.style.as_str(), "dress" | "sundress" | "gown");
+    let worn = if over.style == symbios_avatar::dress::NONE || whole {
         top
     } else {
         over
@@ -304,6 +320,15 @@ pub(super) fn garment_seen(body: &EngineAvatarRecord) -> (&str, [f32; 3]) {
         "sweater" => "jumper",
         "tank" => "tank top",
         "suit" => "space suit",
+        "polo" => "polo shirt",
+        "gown" => "ball gown",
+        "pirate" => "pirate shirt",
+        "biker" => "leather jacket",
+        "denim" => "denim jacket",
+        "trench" => "trench coat",
+        "puffer" => "puffer jacket",
+        "mail" => "mail shirt",
+        "gi" => "judo jacket",
         other => other,
     };
     (name, worn.colour)
@@ -514,4 +539,31 @@ fn drive_in_words(craft: CraftType, drive: &LocomotionConfig) -> String {
         _ => "fast",
     };
     format!("{verb}: {pace}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::colour;
+
+    /// The cloths of the engine's wardrobe, as a person would call them.
+    #[test]
+    fn a_colour_is_called_what_people_call_it() {
+        for (rgb, name) in [
+            ([0.84, 0.82, 0.77], "white"),
+            ([0.74, 0.75, 0.77], "grey"),
+            ([0.80, 0.77, 0.70], "cream"),
+            ([0.60, 0.45, 0.29], "brown"),
+            ([0.44, 0.27, 0.17], "brown"),
+            ([0.64, 0.33, 0.14], "orange"),
+            ([0.80, 0.63, 0.28], "yellow"),
+            ([0.62, 0.66, 0.52], "green"),
+            ([0.33, 0.36, 0.19], "olive"),
+            ([0.13, 0.16, 0.25], "navy"),
+            ([0.60, 0.70, 0.79], "pale blue"),
+            ([0.58, 0.54, 0.68], "purple"),
+            ([0.09, 0.09, 0.10], "black"),
+        ] {
+            assert_eq!(colour(rgb), name, "{rgb:?}");
+        }
+    }
 }

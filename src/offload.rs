@@ -15,11 +15,14 @@
 //! the Bevy-free [`gen_jobs`] crate, never the engine.
 //!
 //! **It is no longer small.** Adding `GenJob::AvatarBuild` (#1061) linked the
-//! whole avatar engine into it: measured at 839 KB gzipped (3.9 MB raw)
-//! against ~16 KB before. That is one lazy fetch, cached, and it buys the
-//! browser build the only off-main-thread body build available to it - but it
-//! is a real boot cost for a session that never renders a rigged avatar, and
-//! splitting the roster across two worker artifacts is filed as #1063.
+//! whole avatar engine into it: 839 KB gzipped (3.9 MB raw) then, against
+//! ~16 KB before, and 3.7 MB gzipped (8.4 MB raw) on 2026-12-29, most of it the
+//! figure, the wardrobe and the hide the engine carries as data. That is one
+//! lazy fetch, cached, and it buys the browser build the only off-main-thread
+//! body build available to it - but it is a real boot cost for a session that
+//! never renders a rigged avatar, and splitting the roster across two worker
+//! artifacts is filed as #1063. The page itself is not linked with the builder
+//! (#2057): only native may call [`gen_jobs::GenJob::run`].
 //!
 //! ## The determinism claim, stated accurately (#1132)
 //!

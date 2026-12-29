@@ -437,6 +437,8 @@ pub fn root_beside(seed: u64, chosen: Chosen<'_>) -> u64 {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Dressed {
     Everyday,
+    /// For a feast, or as people dress elsewhere: a gown, a kimono, a poncho.
+    Feast,
     /// A tunic, armour, a cloak; a robe.
     Fabled,
     /// A suit with lights on it.
@@ -457,7 +459,11 @@ impl Dressed {
                 0.045
             },
         ) {
-            return Self::Everyday;
+            return if rolls.chance("outfit.feast", 0.10) {
+                Self::Feast
+            } else {
+                Self::Everyday
+            };
         }
         match rolls.pick("outfit.fabulous", &[44.0, 26.0, 30.0]) {
             2 => Self::Distant,
@@ -465,43 +471,75 @@ impl Dressed {
         }
     }
 
-    /// As what people of `style` go.
-    fn in_style(style: ThemeArchetype) -> Self {
+    /// As what people of `style` go: each of these, as often as it is rolled.
+    fn in_style(style: ThemeArchetype) -> &'static [Self] {
         use ThemeArchetype::*;
         match style {
-            AncientClassical | Medieval | Nordic | FeudalJapan | Mesoamerican | Fantasy
-            | GothicHorror => Self::Fabled,
-            Cyberpunk | SpaceOutpost | AlienOrganic | AlienMonolithic | Solarpunk => Self::Distant,
-            _ => Self::Everyday,
+            AncientClassical | Medieval | Nordic | Fantasy => &[Self::Fabled],
+            FeudalJapan | Mesoamerican | GothicHorror | Pirate => &[Self::Feast, Self::Fabled],
+            Cyberpunk | SpaceOutpost | AlienOrganic | AlienMonolithic | Solarpunk => {
+                &[Self::Distant]
+            }
+            Steampunk | WildWest => &[Self::Everyday, Self::Feast],
+            _ => &[Self::Everyday],
         }
     }
 }
 
-/// Whether everyday clothes are what somebody of `style` would put on. The two
-/// other kinds go by [`Dressed`] alone.
+/// Whether these clothes are what somebody of `style` would put on.
 fn suits(outfit: &OutfitParams, style: ThemeArchetype) -> bool {
     use ThemeArchetype::*;
-    let [top, over, legs, shoes] = outfit.slots().map(|worn| worn.style.as_str());
+    let [top, over, legs, shoes, ..] = outfit.slots().map(|worn| worn.style.as_str());
     let bare = over == NONE;
-    let boots = matches!(shoes, "boots" | "tallboots");
+    let boots = matches!(shoes, "boots" | "tallboots" | "cowboy");
     match style {
-        ModernCity | CivicCampus => matches!(over, "jacket" | "coat" | "overcoat" | "waistcoat"),
-        Suburban => matches!(over, "hoodie" | "shirt") || (bare && top == "sweater"),
-        RuralFarmland => boots && (over == "shirt" || legs == "longskirt" || legs == "cargo"),
-        IndustrialPark => boots && matches!(legs, "cargo" | "jeans") && over != "coat",
+        AncientClassical => matches!(top, "tunic" | "dress") && !matches!(over, "mail" | "kimono"),
+        Medieval | Nordic | Fantasy => over != "kimono" && top != "pirate",
+        FeudalJapan => matches!(over, "kimono" | "gi"),
+        Mesoamerican => over == "poncho" || (top == "tunic" && matches!(over, NONE | "cloak")),
+        GothicHorror => matches!(over, "tailcoat" | "corset" | "cloak" | "robe") || top == "gown",
+        Pirate => top == "pirate",
+        ModernCity => matches!(
+            over,
+            "jacket" | "coat" | "overcoat" | "waistcoat" | "blazer" | "trench" | "biker" | "puffer"
+        ),
+        CivicCampus => matches!(
+            over,
+            "jacket" | "coat" | "overcoat" | "waistcoat" | "blazer" | "trench" | "cardigan"
+        ),
+        Suburban => {
+            matches!(over, "hoodie" | "shirt" | "cardigan" | "denim")
+                || (bare && matches!(top, "sweater" | "polo" | "turtleneck"))
+        }
+        RuralFarmland => {
+            legs == "dungarees"
+                || (boots && (over == "shirt" || matches!(legs, "longskirt" | "cargo")))
+        }
+        IndustrialPark => {
+            boots
+                && matches!(legs, "cargo" | "jeans" | "dungarees")
+                && !matches!(over, "coat" | "trench" | "blazer" | "cardigan")
+        }
         CoastalResort => {
-            bare && (matches!(top, "tank" | "dress")
+            bare && (matches!(top, "tank" | "dress" | "sundress")
                 || shoes == "sandals"
                 || outfit.trousers.length < 0.5)
         }
-        Roadside => over == "jacket" && legs == "jeans",
+        Roadside => matches!(over, "jacket" | "denim" | "biker") && legs == "jeans",
         SportsRec => {
-            shoes == "sneakers" && (over == "hoodie" || (bare && matches!(top, "tank" | "tee")))
+            shoes == "sneakers"
+                && (over == "hoodie" || (bare && matches!(top, "tank" | "tee" | "polo")))
         }
-        Steampunk => matches!(over, "waistcoat" | "overcoat" | "coat") && boots,
+        Steampunk => {
+            matches!(over, "corset" | "tailcoat")
+                || (matches!(over, "waistcoat" | "overcoat" | "coat") && boots)
+        }
         PostApoc => boots && legs == "cargo",
-        WildWest => boots && matches!(over, "waistcoat" | "shirt" | "overcoat"),
-        Pirate => boots && matches!(over, "waistcoat" | "coat" | "overcoat"),
+        WildWest => {
+            over == "poncho"
+                || (shoes == "cowboy" && matches!(over, NONE | "denim"))
+                || (boots && matches!(over, "waistcoat" | "shirt" | "overcoat"))
+        }
         _ => true,
     }
 }
@@ -516,13 +554,11 @@ const CLOTHES_LOOKED_AT: usize = 60;
 /// found.
 pub fn clothes_for(style: ThemeArchetype, root: u64, chosen: Chosen<'_>) -> u64 {
     let beside = Beside::new(chosen, |part| part == AvatarPart::Clothes);
-    let kind = Dressed::in_style(style);
+    let kinds = Dressed::in_style(style);
     (0..CLOTHES_TRIES)
         .map(|k| nth(root, k))
-        .filter(|&root| Dressed::of(root) == kind && beside.misfit(root) == 0.0)
+        .filter(|&root| kinds.contains(&Dressed::of(root)) && beside.misfit(root) == 0.0)
         .take(CLOTHES_LOOKED_AT)
-        .find(|&root| {
-            kind != Dressed::Everyday || suits(&engine_default_for_seed(root).outfit, style)
-        })
+        .find(|&root| suits(&engine_default_for_seed(root).outfit, style))
         .unwrap_or(root)
 }

@@ -646,12 +646,14 @@ const HYDRAULIC_WATER_LEVEL: f32 = 0.0;
 
 impl GenJob {
     /// Execute the job purely on the current thread.
+    ///
+    /// Not from code a page runs: whoever calls this is linked with every job
+    /// there is, the avatar engine and the 2.2 MB of figure, wardrobe and hide
+    /// it carries among them (#2057). A page hands its jobs to its worker; what
+    /// it does itself where no worker answers is [`run_land`](Self::run_land).
     pub fn run(self) -> GenResult {
         match self {
-            GenJob::Heightmap(p) => GenResult::Heightmap(run_heightmap(p)),
-            GenJob::ShapeLand { land, shapes, sea } => {
-                GenResult::Heightmap(shape_land(land, &shapes, sea))
-            }
+            GenJob::Heightmap(_) | GenJob::ShapeLand { .. } => self.run_land(),
             GenJob::AudioBake(j) => GenResult::Audio(j.run()),
             GenJob::TextureBake { job, width, height } => {
                 GenResult::Texture(job.generate(width, height))
@@ -694,6 +696,21 @@ impl GenJob {
                     hat_line: measured,
                 }
             }
+        }
+    }
+}
+
+impl GenJob {
+    /// Execute a job of the land on the current thread, and nothing else: any
+    /// other job is [`GenResult::Unanswered`]. Linked without the other jobs,
+    /// so a page may call it.
+    pub fn run_land(self) -> GenResult {
+        match self {
+            GenJob::Heightmap(p) => GenResult::Heightmap(run_heightmap(p)),
+            GenJob::ShapeLand { land, shapes, sea } => {
+                GenResult::Heightmap(shape_land(land, &shapes, sea))
+            }
+            _ => GenResult::Unanswered,
         }
     }
 }

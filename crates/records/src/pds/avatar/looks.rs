@@ -133,9 +133,13 @@ const ORDER: &[(&str, &[&str])] = &[
             "Jeans",
             "Slim trousers",
             "Work trousers",
+            "Wide trousers",
+            "Dungarees",
             "Shorts",
             "Skirt",
+            "Pleated skirt",
             "Long skirt",
+            "Kilt",
         ],
     ),
     (EXTRAS, KINS),
@@ -150,22 +154,44 @@ const ORDER: &[(&str, &[&str])] = &[
     (BEAK, &["Short beak", "Usual beak", "Long beak"]),
 ];
 
+/// What is worn every day first, then what is for feasts, other times and
+/// other places.
 const GARMENTS: &[&str] = &[
     "T-shirt",
     "Long-sleeved top",
     "Top",
     "Tank top",
+    "Polo shirt",
+    "Blouse",
     "Jumper",
+    "Turtleneck",
     "Shirt",
+    "Cardigan",
     "Hoodie",
     "Jacket",
+    "Denim jacket",
+    "Leather jacket",
+    "Puffer jacket",
+    "Blazer",
+    "Waistcoat",
     "Coat",
     "Overcoat",
-    "Waistcoat",
+    "Trench coat",
+    "Parka",
     "Dress",
+    "Sundress",
+    "Ball gown",
+    "Tailcoat",
+    "Corset",
+    "Kimono",
+    "Judo jacket",
+    "Sari",
+    "Poncho",
+    "Pirate shirt",
     "Tunic",
     "Cloak",
     "Robe",
+    "Mail shirt",
     "Breastplate",
     "Space suit",
 ];
@@ -424,21 +450,26 @@ fn on_person(body: &EngineAvatarRecord, shape: &HumanoidParams, part: AvatarPart
             let legs = &body.outfit.trousers;
             let legs = match legs.style.as_str() {
                 "skirt" => Some("Skirt"),
+                "pleated" => Some("Pleated skirt"),
                 "longskirt" => Some("Long skirt"),
-                "jeans" | "slims" | "cargo" if legs.length < 0.5 => Some("Shorts"),
+                "kilt" => Some("Kilt"),
+                "dungarees" => Some("Dungarees"),
+                "jeans" | "slims" | "cargo" | "wide" if legs.length < 0.5 => Some("Shorts"),
                 "jeans" => Some("Jeans"),
                 "slims" => Some("Slim trousers"),
                 "cargo" => Some("Work trousers"),
+                "wide" => Some("Wide trousers"),
                 _ => None,
             };
+            // Under what reaches down all round nobody sees them.
+            let hidden = matches!(
+                garment,
+                "robe" | "dress" | "sundress" | "ball gown" | "kimono" | "sari"
+            );
             Look::listed(GARMENT, garment)
                 .into_iter()
                 .chain([Look::new(COLOUR, dyed(dye))])
-                // Under a robe or a dress nobody sees them.
-                .chain(
-                    legs.filter(|_| !matches!(garment, "robe" | "dress"))
-                        .map(|legs| Look::new(LEGS, legs)),
-                )
+                .chain(legs.filter(|_| !hidden).map(|legs| Look::new(LEGS, legs)))
                 .collect()
         }
         AvatarPart::Extras => {
@@ -985,6 +1016,39 @@ mod tests {
         }
         let extras = offers.for_part(AvatarPart::Extras);
         assert_eq!(extras.len(), KINS.len(), "a kin was not met: {extras:?}");
+        let clothes = offers.for_part(AvatarPart::Clothes);
+        for garment in GARMENTS {
+            let met = clothes.contains(&Look::new(GARMENT, garment));
+            assert!(met, "no {garment} was met: {clothes:?}");
+        }
+    }
+
+    /// Whatever the engine has to wear can be asked for by a name.
+    #[test]
+    fn every_garment_of_the_engine_is_on_the_list() {
+        use symbios_avatar::dress::{NONE, OVERS, TOPS, TROUSERS};
+        let mut body = crate::pds::avatar::wardrobe::engine_default_for_seed(3);
+        let mut worn = |top: &str, over: &str, legs: &str| {
+            for (garment, style) in [
+                (&mut body.outfit.top, top),
+                (&mut body.outfit.over, over),
+                (&mut body.outfit.trousers, legs),
+            ] {
+                garment.style = style.to_owned();
+                garment.length = 1.0;
+            }
+            on(&body, AvatarPart::Clothes)
+        };
+        let has = |looks: &[Look], of: &str| looks.iter().any(|look| look.of == of);
+        for top in TOPS.into_iter().filter(|top| *top != NONE) {
+            assert!(has(&worn(top, NONE, "jeans"), GARMENT), "{top}");
+        }
+        for over in OVERS.into_iter().filter(|over| *over != NONE) {
+            assert!(has(&worn("tee", over, "jeans"), GARMENT), "{over}");
+        }
+        for legs in TROUSERS.into_iter().filter(|legs| *legs != NONE) {
+            assert!(has(&worn("tee", NONE, legs), LEGS), "{legs}");
+        }
     }
 
     /// Choosing another colour keeps the cut, as far as heads have both.

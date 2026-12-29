@@ -65,7 +65,7 @@ impl Shaping {
         if !self.moves_the_land() {
             return land.clone();
         }
-        match self.job(land).run() {
+        match self.job(land).run_land() {
             GenResult::Heightmap(shaped) => super::heightmap::heightmap_from_data(shaped),
             _ => unreachable!("a shaping job yields a heightmap"),
         }

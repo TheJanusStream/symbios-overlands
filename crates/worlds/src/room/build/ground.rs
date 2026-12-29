@@ -52,7 +52,7 @@ pub(crate) fn settlement_probe(
 ) -> crate::TerrainProbe {
     match rough(terrain_cfg, water_y, LAND_GRID) {
         Rough::Bare(ground) => crate::TerrainProbe::new(&ground, water_y),
-        Rough::ToShape(job) => shaped(job.run(), water_y),
+        Rough::ToShape(job) => shaped(job.run_land(), water_y),
     }
 }
 

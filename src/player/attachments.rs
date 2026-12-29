@@ -2188,36 +2188,72 @@ pub(super) mod tests {
         );
     }
 
+    /// How far out the outermost drawn thing lies on the line through `at`
+    /// along `out`, from `at`: below zero where all of it is behind.
+    fn outermost_on_the_line(avatar: &symbios_avatar::Avatar, at: Vec3, out: Vec3) -> Option<f32> {
+        // A body's halves meet in the middle, where a line may miss both.
+        let at = at + Vec3::X * 0.0004;
+        let mut far: Option<f32> = None;
+        for drawn in &avatar.meshes {
+            let points = &drawn.mesh.positions;
+            for face in &drawn.mesh.faces {
+                for next in 2..face.len() {
+                    let [a, b, c] =
+                        [face[0], face[next - 1], face[next]].map(|point| points[point as usize]);
+                    let (ab, ac) = (b - a, c - a);
+                    let across = out.cross(ac);
+                    let steep = ab.dot(across);
+                    if steep.abs() < 1e-12 {
+                        continue;
+                    }
+                    let from = at - a;
+                    let v = from.dot(across) / steep;
+                    let w = out.dot(from.cross(ab)) / steep;
+                    if v >= 0.0 && w >= 0.0 && v + w <= 1.0 {
+                        let hit = ac.dot(from.cross(ab)) / steep;
+                        far = Some(far.map_or(hit, |far| far.max(hit)));
+                    }
+                }
+            }
+        }
+        far
+    }
+
     #[test]
     fn a_seated_prop_stands_clear_of_the_measured_body() {
         // The whole reason seat() is used over the raw anchor: a chest prop
         // whose default placement is inside the ribcage is invisible, and
         // nobody's first attach should need the gizmo to find.
-        let avatar = built();
-        for socket in [
-            symbios_avatar::Socket::Chest,
-            symbios_avatar::Socket::Back,
-            symbios_avatar::Socket::Waist,
-        ] {
-            let attachment = worn(AttachmentRecord::new(Generator::default(), socket));
-            let placed = placements(&avatar, None, std::slice::from_ref(&attachment));
-            let (joint, transform, _) = placed.first().expect("wearable");
-            let world = avatar.rig.joints[*joint].position + transform.translation;
-            // Over the nearest of the skin and the clothes, seen from the
-            // body's middle at that height.
-            let nearest = avatar
-                .meshes
-                .iter()
-                .flat_map(|drawn| &drawn.mesh.positions)
-                .copied()
-                .min_by(|a, b| a.distance(world).total_cmp(&b.distance(world)))
-                .expect("a drawn body");
-            let out = Vec3::new(world.x, 0.0, world.z).normalize_or_zero();
-            let clearance = (world - nearest).dot(out);
-            assert!(
-                (SEAT_MARGIN * 0.25..SEAT_MARGIN * 3.0).contains(&clearance),
-                "{socket:?} seated {clearance} m off the body"
-            );
+        for body in 0..9 {
+            // The first of them in a wide parka, the last in a poncho.
+            let avatar = symbios_avatar::Avatar::build_with(
+                &engine_default_for_did(&format!("did:plc:attachment-test-{body}")),
+                &symbios_avatar::AvatarConfig {
+                    atlas: 64,
+                    ..Default::default()
+                },
+            )
+            .expect("a seeded body builds");
+            for socket in [
+                symbios_avatar::Socket::Chest,
+                symbios_avatar::Socket::Back,
+                symbios_avatar::Socket::Waist,
+            ] {
+                let attachment = worn(AttachmentRecord::new(Generator::default(), socket));
+                let placed = placements(&avatar, None, std::slice::from_ref(&attachment));
+                let (joint, transform, _) = placed.first().expect("wearable");
+                let world = avatar.rig.joints[*joint].position + transform.translation;
+                // Over what lies straight under it, the skin or the clothes. Not
+                // over the nearest point: in the opening of a blazer that is the
+                // buttoned edge below, which stands further out than the shirt.
+                let out = Vec3::new(world.x, 0.0, world.z).normalize_or_zero();
+                let clearance = -outermost_on_the_line(&avatar, world, out)
+                    .unwrap_or_else(|| panic!("body {body}: nothing lies under {socket:?}"));
+                assert!(
+                    (SEAT_MARGIN * 0.25..SEAT_MARGIN * 3.0).contains(&clearance),
+                    "body {body}: {socket:?} seated {clearance} m off the body"
+                );
+            }
         }
     }
 }

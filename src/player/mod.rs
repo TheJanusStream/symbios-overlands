@@ -498,7 +498,13 @@ impl Plugin for PlayerPlugin {
         // either (#1067): every motion source is the engine's procedural
         // layer, so nothing is fetched, embedded or indexed before a body can
         // move.
-        app.add_plugins(bevy_symbios_avatar::AvatarPlugin)
+        //
+        // Only the half that draws (#2057): every body here is built by a
+        // `GenJob::AvatarBuild`, which a page runs in its worker, so nobody
+        // spawns a `SpawnAvatar`. The other half would link the engine's whole
+        // builder and the 1.7 MB of wardrobe and hide it carries into a page
+        // that never opens them.
+        app.add_plugins(bevy_symbios_avatar::AvatarDrawPlugin)
             // AFTER the plugin, which `init_resource`s its own 12 m default:
             // `init_resource` keeps whatever is already there, so inserting
             // this first would be silently thrown away. The two constants are
@@ -1201,7 +1207,7 @@ mod hair_lod_tests {
     /// The app runs on THIS lens's hair switch, not the adapter's default -
     /// and the insert has to come after the plugin to do it (#1358).
     ///
-    /// `AvatarPlugin` `init_resource`s its own `HairLod`, and `init_resource`
+    /// `AvatarDrawPlugin` `init_resource`s its own `HairLod`, and `init_resource`
     /// keeps whatever is already there. So an insert moved above the plugin
     /// line is not an error, a warning or a panic: it is thrown away, every
     /// body silently goes back to switching at 12 m, and the only way to see
@@ -1213,7 +1219,7 @@ mod hair_lod_tests {
         use bevy_symbios_avatar::{HAIR_SWITCH as ADAPTER_SWITCH, HairLod};
 
         let mut app = App::new();
-        app.add_plugins(bevy_symbios_avatar::AvatarPlugin)
+        app.add_plugins(bevy_symbios_avatar::AvatarDrawPlugin)
             .insert_resource(HairLod {
                 switch: crate::config::camera::HAIR_SWITCH,
                 margin: crate::config::camera::HAIR_MARGIN,
@@ -1238,7 +1244,7 @@ mod hair_lod_tests {
                 switch: crate::config::camera::HAIR_SWITCH,
                 margin: crate::config::camera::HAIR_MARGIN,
             })
-            .add_plugins(bevy_symbios_avatar::AvatarPlugin);
+            .add_plugins(bevy_symbios_avatar::AvatarDrawPlugin);
         assert_eq!(
             backwards.world().resource::<HairLod>().switch,
             crate::config::camera::HAIR_SWITCH,

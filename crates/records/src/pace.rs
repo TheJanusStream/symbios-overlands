@@ -85,8 +85,8 @@ impl Pace {
         self
     }
 
-    /// `job` done, beside the frames where there is such a place and here
-    /// where there is none or it does not answer. The same either way.
+    /// `job` of the land done, beside the frames where there is such a place
+    /// and here where there is none or it does not answer. The same either way.
     pub async fn run(&mut self, job: GenJob) -> GenResult {
         #[cfg(target_arch = "wasm32")]
         if let Some(beside) = self.beside {
@@ -98,7 +98,7 @@ impl Pace {
             }
         }
         self.rest().await;
-        job.run()
+        job.run_land()
     }
 
     /// Between two steps: let a frame go by if it is time to.
