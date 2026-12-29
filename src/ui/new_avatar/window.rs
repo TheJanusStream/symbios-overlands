@@ -6,7 +6,7 @@ use bevy_egui::{EguiContexts, egui};
 
 use super::picks::{self, Pick, Picks};
 use super::wear::{Ask, Mine, Wearing};
-use super::{Candidate, Exploring, FIGURES, NewAvatar, Pictures, Searching, Viewed};
+use super::{Candidate, Exploring, NewAvatar, Pictures, Searching, Viewed};
 use crate::figure_studio::{Figure, FigureStudio, LARGE, Look as LookFrom, SMALL, Sitter, Ticket};
 use crate::pds::avatar::looks::{self, Look, Offers, Search};
 use crate::seeded::avatar::breed::capital;
@@ -14,6 +14,7 @@ use crate::seeded::{AvatarKind, AvatarLine, AvatarPart, AvatarRecipe, ChassisFam
 use crate::ui::layout::UiWindow;
 use crate::ui::new_world::step_button;
 use crate::ui::rolling::bar::{Bar, BarAct, bar};
+use crate::ui::rolling::count;
 use crate::ui::rolling::grid::{self, GridAct, Tile};
 use crate::ui::rolling::lines::{self, Choice, Die, Line, LineAct, Lock, LockWords, SliderAct};
 use crate::ui::{layout, theme};
@@ -47,6 +48,7 @@ enum Act {
     Back,
     Forward,
     Page(usize),
+    Show(usize),
     Wear { for_good: bool },
     Undo,
     Leave,
@@ -61,7 +63,7 @@ pub fn new_avatar_ui(
     studio: Option<ResMut<FigureStudio>>,
     session: Option<Res<bevy_symbios_multiuser::auth::AtprotoSession>>,
     live: Option<Res<crate::state::LiveAvatarRecord>>,
-    settings: Option<Res<crate::state::LocalSettings>>,
+    mut settings: Option<ResMut<crate::state::LocalSettings>>,
     clipboard: Res<crate::boot_params::ClipboardQueue>,
     mut toasts: ResMut<crate::notify::Toasts>,
     time: Res<Time>,
@@ -102,11 +104,13 @@ pub fn new_avatar_ui(
         state.pictures.open_for = 0;
         // From then on [`super::follow_new_avatar`] keeps it.
         let salt = crate::seeded::fnv1a_64(&session.did);
-        if let Some(settings) = settings {
-            state.worn.remember(&settings);
+        if let Some(settings) = &settings {
+            state.worn.remember(settings);
+            state.count = count::nearest(settings.new_avatars_shown);
         }
         state.worn.read(&live.0, salt);
         state.explore(&session.did, now);
+        state.fill();
     }
     *was_open = true;
     go_on(state, time.delta_secs());
@@ -131,6 +135,9 @@ pub fn new_avatar_ui(
         chrome.remember(UiWindow::NewAvatar, response.response.rect);
     }
     for act in acts {
+        if let (Act::Show(count), Some(settings)) = (&act, &mut settings) {
+            settings.new_avatars_shown = *count as u8;
+        }
         done(state, act, now, &studio, &mut panels, &mut toasts);
     }
     if panels.new_avatar && !open {
@@ -312,7 +319,15 @@ fn draw(
     let is_worn = worn == Some(page.made());
     layout::footer(ui, "ways", |ui| {
         ui.add_space(4.0);
-        footer(ui, exploring, studio, is_worn, &state.wear, acts);
+        footer(
+            ui,
+            exploring,
+            state.count,
+            studio,
+            is_worn,
+            &state.wear,
+            acts,
+        );
     });
     let busy = state.wear.making().is_some();
     let mine = state.mine_for(page.made()).clone();
@@ -330,8 +345,8 @@ fn draw(
         // far as the picture leaves room for its words.
         let beside = room.x - left - 2.0 * gap;
         let least = (beside * 0.4).max(200.0);
-        let tiles_take =
-            grid::breadth_of(FIGURES, UPRIGHT, egui::vec2(beside - least, room.y - 8.0));
+        let for_tiles = egui::vec2(beside - least, room.y - 8.0);
+        let tiles_take = grid::breadth_of(page.tiles.len(), UPRIGHT, for_tiles);
         let high = (room.y - UNDER_THE_FIGURE).max(120.0);
         let right = (beside - tiles_take)
             .min(high / LARGE_SHAPE + 8.0)
@@ -401,7 +416,7 @@ fn draw(
         ui.memory_mut(|memory| memory.request_focus(tile));
     }
     let nobodys = ui.memory(|memory| memory.focused().is_none());
-    if grid::has_keyboard(ui.ctx(), grid, FIGURES) {
+    if grid::has_keyboard(ui.ctx(), grid, count::MOST) {
         keys(ui, exploring, acts);
     } else if nobodys && !acts.is_empty() {
         // A press on a button took it: the keys go on where they were.
@@ -412,17 +427,6 @@ fn draw(
 
 /// What is heard while a tile has the keyboard.
 fn keys(ui: &egui::Ui, exploring: &Exploring, acts: &mut Vec<Act>) {
-    let numbers = [
-        egui::Key::Num1,
-        egui::Key::Num2,
-        egui::Key::Num3,
-        egui::Key::Num4,
-        egui::Key::Num5,
-        egui::Key::Num6,
-        egui::Key::Num7,
-        egui::Key::Num8,
-        egui::Key::Num9,
-    ];
     ui.input(|input| {
         if input.modifiers.any() {
             return;
@@ -436,11 +440,7 @@ fn keys(ui: &egui::Ui, exploring: &Exploring, acts: &mut Vec<Act>) {
         } else if input.key_pressed(egui::Key::Backspace) {
             acts.push(Act::Back);
         }
-        for (tile, key) in numbers.into_iter().enumerate() {
-            if input.key_pressed(key) {
-                acts.push(Act::Pick(tile));
-            }
-        }
+        acts.extend(grid::by_number(input).map(Act::Pick));
     });
 }
 
@@ -523,7 +523,7 @@ fn tiles(
     exploring: &Exploring,
     studio: &FigureStudio,
     sitters: &[Sitter],
-    had: &[Option<Ticket>; FIGURES],
+    had: &[Option<Ticket>],
     worn: Option<&Candidate>,
     busy: bool,
     acts: &mut Vec<Act>,
@@ -1034,6 +1034,7 @@ fn text(
 fn footer(
     ui: &mut egui::Ui,
     exploring: &Exploring,
+    count: usize,
     studio: &FigureStudio,
     is_worn: bool,
     wear: &Wearing,
@@ -1043,6 +1044,7 @@ fn footer(
     let trying = wear.trying().is_some();
     let has_recipe = exploring.rolls.open().made().recipe().is_some();
     let stuck = exploring.picks.nothing_to_roll(&exploring.recipe());
+    let brief = ui.available_width() < 900.0;
     ui.horizontal(|ui| {
         let high = 40.0;
         ui.set_height(high);
@@ -1085,18 +1087,19 @@ fn footer(
             ui.separator();
             let more = ui
                 .add_enabled(has_recipe, egui::Button::new("More like this"))
-                .on_hover_text("Nine that look like this from afar, each its own (M)")
+                .on_hover_text("Others that look like this from afar, each its own (M)")
                 .on_disabled_hover_text("Nothing says what this one is made of. Pick another one.");
             if more.clicked() {
                 acts.push(Act::MoreLikeThis);
             }
             let again = ui
                 .add_enabled(!stuck, egui::Button::new("Roll again"))
-                .on_hover_text("Nine new avatars with what you locked (R)")
+                .on_hover_text("New avatars with what you locked (R)")
                 .on_disabled_hover_text("Everything is locked. Open a lock to roll something new.");
             if again.clicked() {
                 acts.push(Act::Roll);
             }
+            acts.extend(count::chooser(ui, count, "avatars", brief).map(Act::Show));
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 strip(ui, exploring, studio, row, acts);
             });
@@ -1233,12 +1236,14 @@ fn done(
         Act::Text(made) => rolls.change(Candidate::Rolled(made)),
         Act::Roll | Act::MoreLikeThis => {
             let alike = matches!(act, Act::MoreLikeThis);
-            let rolled = picks.roll(&made, alike, dice);
-            rolls.roll(rolled.into_iter().map(Candidate::Rolled).collect());
+            let rolled = picks.roll(&made, alike, state.count, dice);
+            let rolled = rolled.into_iter().map(Candidate::Rolled).collect();
+            rolls.roll(rolled, alike);
         }
         Act::Back => rolls.back(),
         Act::Forward => rolls.forward(),
         Act::Page(page) => rolls.go(page),
+        Act::Show(count) => state.count = count,
         Act::Wear { for_good } => return wear(state, for_good, studio, panels, toasts, now),
         Act::Undo => {
             state.asked = Some(Ask::Undo);
@@ -1250,6 +1255,7 @@ fn done(
         }
     }
     exploring.look_at_picked();
+    state.fill();
 }
 
 /// Put the picked one on: to try it, or for good.
@@ -1291,5 +1297,116 @@ fn wear(
     });
     if for_good {
         back_to_the_editor(state, panels);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::LocalSettings;
+    use crate::ui::headless::Headless;
+    use crate::ui::toolbar::UiPanels;
+
+    const DID: &str = "did:plc:me";
+
+    fn opened(count: usize) -> NewAvatar {
+        let mut state = NewAvatar { count, ..default() };
+        state.explore(DID, 1.0);
+        state.fill();
+        state
+    }
+
+    /// Whatever number of them somebody likes to see, all are there, clear of
+    /// the footer, in a small window as in a large one.
+    #[test]
+    fn every_number_of_figures_has_its_room() {
+        for size in [[660.0, 380.0], [1000.0, 640.0], [1500.0, 940.0]] {
+            let size = egui::Vec2::from(size);
+            for count in count::COUNTS {
+                let mut state = opened(count);
+                let ctx = egui::Context::default();
+                let mut studio = FigureStudio::default();
+                let mut grid = egui::Id::NULL;
+                // The footer has its height after a few frames.
+                for _ in 0..5 {
+                    let input = egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                        ..Default::default()
+                    };
+                    let _ = ctx.run_headless(input, |ui| {
+                        grid = ui.id().with("avatars");
+                        let clipboard = Default::default();
+                        draw(ui, &mut state, &mut studio, &clipboard, &mut Vec::new());
+                    });
+                }
+                let tile = |at| Some(ctx.read_response(grid::tile_id(grid, at))?.rect);
+                let tiles: Vec<egui::Rect> = (0..count::MOST).map_while(tile).collect();
+                assert_eq!(tiles.len(), count, "on {size}");
+                let within =
+                    egui::Rect::from_min_size(egui::Pos2::ZERO, size - egui::vec2(0.0, 40.0));
+                for (at, tile) in tiles.iter().enumerate() {
+                    assert!(
+                        within.contains_rect(*tile),
+                        "{at} of {count} on {size}: {tile}"
+                    );
+                    let mut before = tiles[..at].iter();
+                    assert!(!before.any(|other| other.intersects(*tile)));
+                }
+            }
+        }
+    }
+
+    /// Fewer keep the one that is picked, more bring back what was there, and
+    /// a roll has as many; what somebody wears that no recipe says stays the
+    /// first.
+    #[test]
+    fn as_many_figures_as_one_likes() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.init_resource::<UiPanels>();
+        let ran = world.run_system_once(likes_another_number);
+        ran.expect("it runs");
+    }
+
+    fn likes_another_number(mut panels: ResMut<UiPanels>) {
+        let mut toasts = crate::notify::Toasts::default();
+        let studio = FigureStudio::default();
+        assert_eq!(
+            count::nearest(LocalSettings::NEW_AVATARS_SHOWN),
+            super::super::FIGURES
+        );
+        let mut state = opened(16);
+        let mut act = |state: &mut NewAvatar, act: Act| {
+            done(state, act, 1.0, &studio, &mut panels, &mut toasts);
+            state
+                .exploring
+                .as_ref()
+                .expect("there")
+                .rolls
+                .open()
+                .clone()
+        };
+        let all = act(&mut state, Act::Pick(15));
+        assert_eq!((all.tiles.len(), all.picked), (16, 15));
+        let few = act(&mut state, Act::Show(6));
+        assert_eq!(few.tiles.len(), 6);
+        assert!(few.made() == all.made());
+        let again = act(&mut state, Act::Show(16));
+        assert!(all.tiles.iter().all(|one| again.tiles.contains(one)));
+        let more = act(&mut state, Act::Show(24));
+        assert!(more.tiles[..16] == again.tiles && more.tiles.len() == 24);
+        let kinds = |tiles: &[Candidate]| {
+            let mut kinds: Vec<_> = tiles
+                .iter()
+                .filter_map(|one| Some(one.recipe()?.kind.chassis() as u8))
+                .collect();
+            kinds.sort_unstable();
+            kinds.dedup();
+            kinds.len()
+        };
+        assert!(kinds(&more.tiles) >= 6, "{}", kinds(&more.tiles));
+        assert_eq!(act(&mut state, Act::Roll).tiles.len(), 24);
+        act(&mut state, Act::Show(4));
+        assert_eq!(act(&mut state, Act::Back).tiles.len(), 4);
     }
 }

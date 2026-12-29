@@ -1,6 +1,6 @@
-//! The window for new worlds (#2119): six of them at a time as small models,
-//! what each is made of as lines to choose, roll or lock, and a walk through
-//! any of them.
+//! The window for new worlds (#2119): some of them at a time as small models,
+//! as many as one likes to see (#2136), what each is made of as lines to
+//! choose, roll or lock, and a walk through any of them.
 //!
 //! Its owner opens it from the World Editor, in a world of their own.
 //! Opening changes nothing. The world they pick becomes theirs live and
@@ -29,10 +29,16 @@ pub use window::new_world_ui;
 pub(crate) use window::step_button;
 
 use crate::seeded::Blueprint;
+use crate::state::LocalSettings;
 use crate::ui::rolling::Dice;
+use crate::ui::rolling::count;
 use crate::ui::rolling::history::Rolls;
 use crate::ui::rolling::sketches::{Key, Sketches};
 use picks::Picks;
+
+/// How many worlds a roll has for somebody who never chose another number, and
+/// for the agent client, which reads them.
+const TILES: usize = LocalSettings::NEW_WORLDS_SHOWN as usize;
 
 /// What a sketch says of a world besides its pictures.
 #[derive(Clone, Debug)]
@@ -57,6 +63,10 @@ struct Exploring {
 #[derive(Resource)]
 pub struct NewWorld {
     exploring: Option<Exploring>,
+    /// How many are shown at a time.
+    count: usize,
+    /// The world the window is to open on, where it is not theirs.
+    on: Option<Blueprint>,
     sketches: Sketches<Said>,
     /// Whether what the owner placed themselves comes along.
     keeps_own: bool,
@@ -67,7 +77,8 @@ pub struct NewWorld {
     /// They see it in a first visit's good light
     /// ([`crate::visit_light`]), whatever hour is its own.
     by_day: bool,
-    /// The window opened this frame: its picked tile gets the keyboard.
+    /// The window opened this frame, or its tiles moved: the picked one gets
+    /// the keyboard.
     opened: bool,
     /// The World Editor was open before, and comes back after.
     from_editor: bool,
@@ -80,6 +91,8 @@ impl Default for NewWorld {
     fn default() -> Self {
         Self {
             exploring: None,
+            count: TILES,
+            on: None,
             sketches: Sketches::default(),
             keeps_own: true,
             text: None,
@@ -130,12 +143,49 @@ impl NewWorld {
     pub(crate) fn open_on(
         &mut self,
         blueprint: Blueprint,
-        did: &str,
-        now: f64,
         panels: &mut crate::ui::toolbar::UiPanels,
     ) {
-        self.explore(did, now, Some(blueprint));
+        self.on = Some(blueprint);
         self.open(panels);
+    }
+
+    /// The window comes up for `did`, who stands in `live`.
+    fn opens(
+        &mut self,
+        did: &str,
+        now: f64,
+        live: Option<&crate::pds::RoomRecord>,
+        settings: Option<&LocalSettings>,
+    ) {
+        self.opened = true;
+        // From then on [`follow_new_world`] keeps it.
+        if let Some(live) = live {
+            self.here = Here::of(live, did);
+        }
+        if let Some(settings) = settings {
+            self.count = count::nearest(settings.new_worlds_shown);
+        }
+        let on = self.on.take();
+        self.explore(did, now, on);
+        self.fill();
+    }
+
+    /// The open page has as many worlds as are to be shown: more are rolled
+    /// with what is locked, and like the others where those are all alike.
+    fn fill(&mut self) {
+        let Some(Exploring {
+            rolls, picks, dice, ..
+        }) = &mut self.exploring
+        else {
+            return;
+        };
+        let moved = rolls.show(self.count, |page, missing| {
+            picks.more(page.made(), page.is_alike(), &page.tiles, missing, dice)
+        });
+        if moved {
+            self.sketches.clear(0..count::MOST);
+            self.opened = true;
+        }
     }
 
     /// Make sure there is something to show `did`: what was rolled before, or
@@ -152,9 +202,8 @@ impl NewWorld {
         if stale {
             let picks = Picks::new(&begin);
             let mut dice = Dice::shaken(now, salt);
-            let mut tiles = picks.roll(&begin, false, &mut dice);
-            tiles.insert(0, begin);
-            tiles.truncate(crate::ui::rolling::history::TILES);
+            let mut tiles = vec![begin];
+            tiles.extend(picks.more(&begin, false, &tiles, self.count - 1, &mut dice));
             self.exploring = Some(Exploring {
                 did: did.to_owned(),
                 rolls: Rolls::new(tiles),
@@ -172,10 +221,13 @@ impl NewWorld {
                 one.rolls.pick(tile);
             }
             None => {
-                let mut tiles = one.picks.roll(&begin, false, &mut one.dice);
-                tiles.insert(0, begin);
-                tiles.truncate(crate::ui::rolling::history::TILES);
-                one.rolls.roll(tiles);
+                let mut tiles = vec![begin];
+                let missing = self.count - 1;
+                tiles.extend(
+                    one.picks
+                        .more(&begin, false, &tiles, missing, &mut one.dice),
+                );
+                one.rolls.roll(tiles, false);
             }
         }
         one.picks.look_at(&begin);

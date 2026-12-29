@@ -109,6 +109,22 @@ pub(crate) fn has_keyboard(ctx: &egui::Context, grid: egui::Id, count: usize) ->
     focus.is_some_and(|id| (0..count).any(|tile| tile_id(grid, tile) == id))
 }
 
+/// The tile a number key was pressed for: the first nine have one.
+pub(crate) fn by_number(input: &egui::InputState) -> Option<usize> {
+    let numbers = [
+        egui::Key::Num1,
+        egui::Key::Num2,
+        egui::Key::Num3,
+        egui::Key::Num4,
+        egui::Key::Num5,
+        egui::Key::Num6,
+        egui::Key::Num7,
+        egui::Key::Num8,
+        egui::Key::Num9,
+    ];
+    numbers.into_iter().position(|key| input.key_pressed(key))
+}
+
 /// Draw the tiles in all the room there is. `hint` is a tile's hover text.
 pub(crate) fn tiles<P: Shown>(
     ui: &mut egui::Ui,

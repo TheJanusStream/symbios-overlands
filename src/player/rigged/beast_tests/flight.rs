@@ -6,9 +6,10 @@
 
 use super::*;
 use crate::pds::FlightParams;
-use crate::pds::avatar::locomotion::{default_winged, fitted_record};
+use crate::pds::avatar::locomotion::{default_winged, fitted_record, winged_person};
 use crate::player::flight::{Approach, Flight, FlightKeys, FlightMode, PeerFlight, Reading, Wings};
 use crate::player::rigged::underfoot::TAKEOFF_SECS;
+use symbios_avatar::anim::Flier;
 use symbios_avatar::{Flown, Source, WingedFamily};
 
 /// The game's fixed step.
@@ -54,9 +55,8 @@ impl Sky {
         let feet = p.total_height() * 0.5;
         Self {
             flight: Flight::default(),
-            wings: Wings::of(&params, p).lying(p.is_lying()).rears(
-                crate::pds::avatar::locomotion::worn_flier(record).is_some_and(|by| by.is_beast()),
-            ),
+            wings: Wings::of(&params, p)
+                .worn(crate::pds::avatar::locomotion::worn_flier(record), p),
             params,
             at: Vec3::Y * feet,
             velocity: Vec3::ZERO,
@@ -235,9 +235,13 @@ fn owned(record: &AvatarRecord, body: &EngineAvatarRecord, hz: f32) -> (App, Ent
 /// the flap key for 2.5 s, glide down onto the ground, land, and stand a
 /// second and a half on its feet - every frame read.
 fn life(family: WingedFamily, hz: f32) -> (Vec<Frame>, f32) {
-    let body = default_winged(family);
+    life_of(&default_winged(family), hz)
+}
+
+/// [`life`] of `body`, whatever it is.
+fn life_of(body: &EngineAvatarRecord, hz: f32) -> (Vec<Frame>, f32) {
     let record = fitted_record(body.clone());
-    let (mut app, chassis, root, mut sky) = owned(&record, &body, hz);
+    let (mut app, chassis, root, mut sky) = owned(&record, body, hz);
     let frame = 1.0 / hz;
     let mut frames = Vec::new();
     let mut t = 0.0f32;
@@ -257,7 +261,7 @@ fn life(family: WingedFamily, hz: f32) -> (Vec<Frame>, f32) {
         frames.push(read);
         t += frame;
     }
-    assert!(stood.is_some(), "{family:?} at {hz} Hz never landed");
+    assert!(stood.is_some(), "{} at {hz} Hz never landed", body.name);
     (frames, sky.params.wingbeat_rate.0)
 }
 
@@ -291,11 +295,12 @@ fn pops(frames: &[Frame], slack: f32) -> Vec<(usize, f32, f32)> {
 /// The engine's names, for the comparisons.
 type Posed = symbios_avatar::FlightMode;
 
-/// **A bird and a bat fly a whole life through their chassis' modes, and the
-/// engine poses each** (#1877): on the ground, the take-off, flapping, a
-/// glide, the flare by time to contact, the landing and on the ground again,
+/// **A bird, a bat and people with wings fly a whole life through their
+/// chassis' modes, and the engine poses each** (#1877): on the ground, the
+/// take-off, flapping, a glide, the flare by time to contact, the landing and on the ground again,
 /// at 30, 60 and 144 frames a second. Every frame the chassis is off its
-/// feet the engine carries the body (`Source::Fly`); the landing is handed
+/// feet the engine carries the body (`Source::Fly`), but for a person who comes
+/// down running, whom the gait takes over at once; the landing is handed
 /// on after the chassis is on its feet, and handed back - no flight - only
 /// once the engine has said it settled; and no joint jumps across a hand-on
 /// or a hand-back (the engine's own `winged_life` bound). Handed back with
@@ -303,10 +308,17 @@ type Posed = symbios_avatar::FlightMode;
 /// engine had not settled.
 #[test]
 fn a_winged_body_flies_its_chassis_modes_and_lands_settled() {
-    for family in [WingedFamily::Bird, WingedFamily::Bat] {
+    let people = [("angel", 1.75), ("fairy", 1.1)];
+    let mut bodies = vec![
+        ("a bird", default_winged(WingedFamily::Bird)),
+        ("a bat", default_winged(WingedFamily::Bat)),
+    ];
+    bodies.extend(people.map(|(style, tall)| (style, winged_person(style, tall))));
+    for (name, body) in &bodies {
         for hz in [30.0, 60.0, 144.0] {
-            let (frames, _) = life(family, hz);
-            let label = format!("{family:?} at {hz} Hz");
+            let (frames, _) = life_of(body, hz);
+            let label = format!("{name} at {hz} Hz");
+            let rig = built(body, 64).rig;
             let handed: Vec<Option<Posed>> = frames
                 .iter()
                 .map(|frame| frame.handed.map(|flight| flight.mode))
@@ -330,10 +342,21 @@ fn a_winged_body_flies_its_chassis_modes_and_lands_settled() {
                     "{label}: never {wanted:?}: {seen:?}"
                 );
             }
+            let mut ran = false;
             for (at, frame) in frames.iter().enumerate() {
                 if frame.chassis.airborne() {
                     assert!(frame.handed.is_some(), "{label}: frame {at} handed nothing");
-                    assert_eq!(frame.source, Source::Fly, "{label}: frame {at}");
+                    // A person who comes down running runs on.
+                    let runs_on = rig.flier() == Some(Flier::Person)
+                        && handed[at] == Some(Posed::Land)
+                        && frame.source == Source::Gait;
+                    ran |= runs_on;
+                    assert!(
+                        frame.source == Source::Fly || runs_on,
+                        "{label}: frame {at}: {:?} in {:?}",
+                        frame.source,
+                        handed[at]
+                    );
                 }
             }
             let held = frames
@@ -345,8 +368,9 @@ fn a_winged_body_flies_its_chassis_modes_and_lands_settled() {
                             .is_some_and(|flight| flight.mode == Posed::Land)
                 })
                 .count();
+            // Whoever runs on has nothing left to hold.
             assert!(
-                held > 0,
+                held > 0 || ran,
                 "{label}: the landing was handed back with the chassis"
             );
             let back = (1..frames.len())
@@ -354,7 +378,6 @@ fn a_winged_body_flies_its_chassis_modes_and_lands_settled() {
                 .unwrap_or_else(|| panic!("{label}: never handed back"));
             let before = frames[back - 1].flown.expect("flown before the hand-back");
             assert!(before.settled, "{label}: handed back before it settled");
-            let rig = default_rig(family);
             let found = pops(&frames, 0.01 * trunk(&rig));
             assert!(
                 found.is_empty(),
@@ -1701,6 +1724,106 @@ fn a_person_or_a_beast_flying_the_prototype_is_drawn_as_before() {
             );
         }
     }
+}
+
+/// **A bird goes to the water, under it, off it and down on it again** (engine
+/// #587), as its owner sees it: the chassis through the game's systems over avian
+/// ([`crate::player::afloat_tests`]), the body drawn from it. It changes what
+/// carries it once at each step of that, and none of its joints ever goes faster
+/// than its wings beat, nor in the water more than [`WET`] of that.
+#[test]
+fn a_bird_is_drawn_on_and_off_the_water_without_a_jump() {
+    use crate::player::afloat_tests::{Lake, bird};
+    const HZ: f32 = crate::player::sim::BENCH_HZ as f32;
+    const WET: f32 = 0.7;
+    let mut wrong: Vec<String> = Vec::new();
+    for name in ["duck", "swan", "golden eagle", "flamingo"] {
+        let body = bird(name);
+        let slope = 15.0_f32.to_radians().tan();
+        let mut lake = Lake::new(name, Vec2::new(0.0, 1.0), 0.3, 0.0, move |at| {
+            (at.y * slope).clamp(-6.0, 2.0)
+        });
+        let record = fitted_record(body.clone());
+        let (mut app, chassis, root, _) = owned(&record, &body, HZ);
+        app.insert_resource(pond());
+        let mut carried: Vec<Source> = Vec::new();
+        let mut fastest = [("the water", 0.0_f32, 0.0_f32), ("the air", 0.0, 0.0)];
+        let mut was: Option<Vec<Vec3>> = None;
+        let mut swum = 0;
+        let mut since = 0;
+        let mut act = 0;
+        for step in 0..(90.0 * HZ) as usize {
+            // Wade in, swim out, dive, come up, take off, and glide down.
+            let next = match act {
+                0 => since > 64,
+                1 => swum > 64 * 4,
+                2 => since > 64,
+                3 => since > 64 * 4,
+                4 => since > 64 * 2,
+                _ => swum > 64 * 2,
+            };
+            since += 1;
+            if next {
+                (act, since, swum) = (act + 1, 0, 0);
+                if act == 4 {
+                    lake.bench.tap();
+                }
+                if act == 6 {
+                    break;
+                }
+            }
+            lake.bench.hold(match act {
+                1 => &[KeyCode::KeyW],
+                2 => &[KeyCode::KeyW, KeyCode::ShiftLeft],
+                4 => &[KeyCode::Space],
+                _ => &[],
+            });
+            lake.bench.step();
+            {
+                let mut chassis = app.world_mut().entity_mut(chassis);
+                let mut place = chassis.get_mut::<Transform>().expect("a place");
+                place.translation = lake.bench.position();
+                place.rotation = lake.bench.rotation();
+                chassis.get_mut::<LinearVelocity>().expect("a velocity").0 = lake.bench.velocity();
+                *chassis.get_mut::<Flight>().expect("a flight") = lake.bench.flight();
+            }
+            app.update();
+            let read = read(&app, root, chassis);
+            let hangs = app
+                .world()
+                .get::<Transform>(root)
+                .expect("a root")
+                .translation;
+            let at: Vec<Vec3> = read.joints.iter().map(|at| *at + hangs).collect();
+            swum = if read.source == Source::Swim {
+                swum + 1
+            } else {
+                0
+            };
+            if step > 32 {
+                if carried.last() != Some(&read.source) {
+                    carried.push(read.source);
+                }
+                let step = was.as_ref().map_or(0.0, |was| moved(was, &at));
+                let of = usize::from(read.source == Source::Fly || act >= 4);
+                if step > fastest[of].1 {
+                    fastest[of] = (fastest[of].0, step, since as f32 / HZ + act as f32 * 100.0);
+                }
+            }
+            was = Some(at);
+        }
+        println!("{name}: {carried:?}, {fastest:.3?}");
+        carried.retain(|source| !matches!(source, Source::Idle | Source::Gait));
+        if carried != [Source::Swim, Source::Fly, Source::Swim] {
+            wrong.push(format!("{name} is carried by {carried:?}"));
+        }
+        if fastest[0].1 > WET * fastest[1].1 {
+            wrong.push(format!(
+                "{name}'s fastest joint, in metres a frame: {fastest:?}"
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// **Probe, not a gate** (#1877): `family` flown through a life - or, with

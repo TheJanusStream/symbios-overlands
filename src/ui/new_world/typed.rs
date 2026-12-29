@@ -37,7 +37,7 @@ pub fn rolled(
         return Err("all of it is kept, so there is nothing to roll".to_owned());
     }
     let mut dice = Dice::shaken(now, salt);
-    let rolled = picks.roll(&from, false, &mut dice);
+    let rolled = picks.roll(&from, false, super::TILES, &mut dice);
     Ok(rolled.into_iter().map(|one| (one, said(one))).collect())
 }
 

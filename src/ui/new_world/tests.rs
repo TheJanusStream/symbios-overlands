@@ -103,7 +103,7 @@ fn opening_changes_nothing() {
             let first = exploring.rolls.open().clone();
             assert_eq!(first.tiles.len(), 6);
             assert_eq!(*first.made(), Blueprint::Own(Recipe::for_seed(151)));
-            exploring.rolls.roll(vec![Blueprint::for_seed(3)]);
+            exploring.rolls.roll(vec![Blueprint::for_seed(3)], false);
             state.explore(DID, 2.0, None);
             let again = &state.exploring.as_ref().expect("the same").rolls;
             assert_eq!(*again.open(), first, "back on the world they are in");

@@ -312,8 +312,18 @@ wrong and the offsets need tuning".
     tattoo, veins
 
   The Body tab's Extras section lists every style of each and names what its
-  sliders do. Wings beat and tails swing by themselves. A kind or a style this
+  sliders do. Tails swing by themselves. A kind or a style this
   build does not know draws nothing and is kept as written.
+- **A person who wears wings flies**: any pair, feathered, leathery, an insect's
+  or a machine's, however small. Space takes them off ("A body that flies",
+  below): they crouch and leap, lean into the beat, lie stretched out in a glide,
+  dive head first, stand up against the air and land on both feet. Quick wings
+  whirr several times to a beat of the body, and skirts, robes and cloaks stream
+  behind. The `flight` section comes with the wings and goes with them, in the same
+  undo step, also when a drone changes the record; somebody saved with wings before
+  they carried anybody has it as soon as their record is read. The capsule, the run,
+  the mass and the jump stay what they were. In a game's course somebody who can
+  fly counts as `air`, as a griffin does, and not as `foot`.
 - **Something worn at the `crown` that goes round the head** (the circlet, the
   headlamp helmet) is told to the engine, and the hair lies flat under it.
 - **A worn thing that orbits the head**: Atrium's survey drone is a hub
@@ -464,6 +474,8 @@ body", below).
   the family and the species, what it is crossed with and how far, a dozen
   sliders from young to long-furred, how many heads and tails it has, and its
   coat: any coat goes on any species, and six colours of its own go over it.
+  Whatever is one of many is a menu here, as the hairstyles and garments of a
+  person are: `A ui choose "Avatar > body > species" "corgi"`.
   Further down are its extras: horns, antlers, wings, a mane, whiskers and more
   can be added to any animal, and what a species is born with can be changed,
   taken away and given back.
@@ -579,16 +591,19 @@ and the render tool's `--family-seeds winged` lists more seeds (`--outfit
   is drawn there. A bat or a glider, lying along its capsule, raises its nose
   over the take-off's first fifth of a second rather than at once. A flare
   tips a bird's or a bat's chassis about 55 degrees up; that of a griffin, a
-  dragon or a horse with wings stays level, and the body rears on it. Down, it
+  dragon, a horse or a person with wings stays level, and the body rears on it. Down, it
   plays its landing out - its legs give and its wings fold, about half a
   second - unless it walks off, swims or is set down elsewhere first; Space
   in that time takes off again from a crouch.
-  - **A glider cannot flap.** It leaps twice as hard as a flapper its size
+  - **A glider cannot flap**, unless it is given wings among its extras: those
+    beat, and lie folded while it glides. It leaps twice as hard as a flapper its size
     would (on top of the 1.6 times every non-flapper gets) and only glides:
     from level ground the default glider rises about 1.7 m and glides about
     4.7 m, so launch it from a height to go anywhere.
-  - **Not from water.** In water it swims, and Space swims up: it cannot
-    take off there.
+  - **From water a bird alone.** It sits on the water, as deep as its kind
+    does, and Space takes it off from there; Shift dives it, and it comes up
+    again by itself. A bat, a glider or a beast with wings swims, Space swims
+    it up, and it cannot take off there.
   - An agent cannot fly it: `walk-to` and `follow` walk it, and
     `status.flight` reads what it is doing.
 - **It gestures at what it says**, by the names its sort has. A message
@@ -641,9 +656,9 @@ and the render tool's `--family-seeds winged` lists more seeds (`--outfit
 An on-foot body can fly (#1861): its preset's optional `flight` section says
 how, and Space takes it off. It is one body with a mode, never a change of
 preset, so taking off edits nothing and saves nothing. A person or a beast
-keeps its section through every edit of its body, a rename or `avatar set
-/body` among them; a rigged winged body and a beast with wings have their own,
-sized from the body ("A winged body", above). Before the winged bodies there was a stand-in: a
+without wings keeps its section through every edit of its body, a rename or
+`avatar set /body` among them; a rigged winged body, and a beast or a person with
+wings, have their own, sized from the body ("A winged body", above). Before the winged bodies there was a stand-in: a
 generator bird made of primitives, which still flies.
 [`tests/fixtures/winged/`](../../tests/fixtures/winged/)
 holds its body (`standin_bird_visuals.json`), the whole avatar
@@ -689,7 +704,8 @@ mode (`ground`, `takeoff`, `flap`, `glide`, `dive`, `flare`, `land`),
   contact, whatever the speed, and draws it onto the spot; down, it settles a
   quarter of a second and is on its feet; a rigged winged body then plays
   its landing out. A wall stops it but is never landed on. Into water it
-  swims, and it cannot take off from water.
+  swims, and it cannot take off from water. A rigged bird comes down on the
+  water instead, sits on it, and takes off from it.
 - **A generator body on foot hangs from the capsule's middle**: draw its
   feet at `-(capsule_length / 2 + capsule_radius)`, the collider's bottom, or
   it stands in the ground or over it. Nothing refits a generator body's

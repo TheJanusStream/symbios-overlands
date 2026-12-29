@@ -87,7 +87,8 @@ pub(super) fn set(world: &mut World, pointer: &str, value: Value) -> Result<Valu
     edited.sanitize();
     // A change of body takes its collider with it, in this one write and so
     // one undo step, as the editor's does (#1809): sent to a person's capsule,
-    // a beast would stand in it. A person standing up is never refitted.
+    // a beast would stand in it. Of a person standing up only the flight moves, which
+    // comes and goes with their wings.
     let before = worn_body(&live);
     if worn_body(&edited) != before {
         crate::pds::avatar::locomotion::follow_body(&mut edited, before, &mut None);

@@ -321,7 +321,8 @@ glides. No command flies it (a walk never presses Space, and `drive` takes
 only a body on wheels), but a walk that takes it off a ledge has it open its
 wings after a moment's fall, and the walk's W - and Shift, when it runs - then
 put its nose down and dive it: walk it round drops. `status.flight` reads its
-mode, `ground` while it walks. In water it swims and cannot take off.
+mode, `ground` while it walks. In water it swims and cannot take off - but
+for a bird, which floats on the water and takes off from it.
 
 A car or hover-boat turns on the spot before it drives, at its own pace -
 the default car about 25 degrees a second, so a point behind it takes some

@@ -263,6 +263,22 @@ const FLOAT_SETTLE: f32 = 4.0;
 /// water W follows the camera wherever it looks.
 const DIVE_PITCH: f32 = 0.61;
 
+/// Where a bird starts to float and where it stands again, as shares of how deep
+/// its feet hang as it floats (engine #587, [`WaterColumn::floats`]). **It sits on
+/// the water, so it leaves its feet as soon as the water would carry it**, at its
+/// belly and not at its chin, and stands when the ground comes up under it. It
+/// starts a little short of that depth, so that who arrives and finds it afloat
+/// sees it float; and the two are as far apart as a long leg allows: a flamingo's
+/// 0.75 m shows every step of it.
+const FLOATS_FROM: f32 = 0.97;
+const FLOATS_UNTIL: f32 = 0.90;
+
+/// How far under its line a bird is wholly a diver, as a share of its height, and
+/// how much of that passes for floating still: a body that comes down on the water
+/// goes a little under before it rises.
+const DIVES_AT: f32 = 0.4;
+const DIPS: f32 = 0.1;
+
 /// The controller's last water classification for this chassis (#1324).
 ///
 /// Swimming has two thresholds ([`SWIM_FROM`], [`SWIM_UNTIL`]), so which mode
@@ -288,6 +304,9 @@ pub struct WaterColumn {
     pub drop: f32,
     /// How tall the body stands over them (m).
     pub height: f32,
+    /// How deep the feet hang once it floats (m), for a body that sits on the water
+    /// rather than swimming in it: a bird's, the engine's `Rig::waterline`.
+    pub floats: Option<f32>,
 }
 
 impl WaterColumn {
@@ -296,6 +315,7 @@ impl WaterColumn {
         Self {
             drop: height * 0.5,
             height,
+            floats: None,
         }
     }
 
@@ -305,7 +325,46 @@ impl WaterColumn {
         Self {
             drop: p.total_height() * 0.5,
             height: p.stand_height(),
+            floats: None,
         }
+    }
+
+    /// The same column, floating as `rig` does. The rig is the record's, so its
+    /// owner's controller and everyone who sees it read one line. A body still
+    /// building has none yet and swims by its height.
+    pub fn floating(self, rig: Option<&symbios_avatar::Rig>) -> Self {
+        Self {
+            floats: rig
+                .and_then(symbios_avatar::Rig::waterline)
+                .filter(|line| line.is_finite() && *line > 0.0),
+            ..self
+        }
+    }
+
+    /// How deep its feet are where it starts to swim (m).
+    fn swims_from(&self) -> f32 {
+        self.floats
+            .map_or(SWIM_FROM * self.height, |line| FLOATS_FROM * line)
+    }
+
+    /// How deep its feet are where it stands up again (m).
+    fn swims_until(&self) -> f32 {
+        self.floats
+            .map_or(SWIM_UNTIL * self.height, |line| FLOATS_UNTIL * line)
+    }
+
+    /// How deep its feet are where it floats (m).
+    fn rides(&self) -> f32 {
+        self.floats.unwrap_or(SWIM_FLOAT * self.height)
+    }
+
+    /// How far a bird whose feet are `submerged` under the surface has dived, `0`
+    /// at its line to `1` well below it; `0` for every other body.
+    pub fn dived(&self, submerged: f32) -> f32 {
+        self.floats.map_or(0.0, |line| {
+            let deep = (submerged - line) / (DIVES_AT * self.height).max(1e-3);
+            ((deep - DIPS) / (1.0 - DIPS)).clamp(0.0, 1.0)
+        })
     }
 }
 
@@ -340,7 +399,9 @@ pub fn humanoid_water_state(
 /// [`WaterSurfaces::surface_at`] at the avatar's feet to locate the
 /// containing surface - a pool whose bottom is over the feet is no water to
 /// them (#1949) - then compares the submerged share of the column's height
-/// against `SWIM_FROM` (to start swimming) or `SWIM_UNTIL` (to stop).
+/// against `SWIM_FROM` (to start swimming) or `SWIM_UNTIL` (to stop) - for a bird,
+/// how deep its feet are against how deep they hang as it floats
+/// ([`WaterColumn::floating`]).
 pub fn water_state(
     was_swimming: bool,
     chassis_y: f32,
@@ -348,7 +409,6 @@ pub fn water_state(
     column: WaterColumn,
     water_surfaces: &WaterSurfaces,
 ) -> WaterState {
-    let height = column.height;
     let feet_y = chassis_y - column.drop;
     let feet = Vec3::new(chassis_xz.x, feet_y, chassis_xz.y);
     let Some((_, surface_y)) = water_surfaces.surface_at(feet) else {
@@ -359,7 +419,7 @@ pub fn water_state(
     }
     let submerged = surface_y - feet_y;
     let swims =
-        submerged >= SWIM_FROM * height || (was_swimming && submerged > SWIM_UNTIL * height);
+        submerged >= column.swims_from() || (was_swimming && submerged > column.swims_until());
     if swims {
         WaterState::Swimming {
             depth: surface_y - chassis_y,
@@ -508,24 +568,31 @@ pub(super) fn publish_movement_facts(
         && let LocomotionConfig::Humanoid(p) = &live.0.locomotion
     {
         let pos = global_tf.translation();
+        let body = bodies
+            .iter()
+            .find(|(child_of, _)| child_of.parent() == entity)
+            .map(|(_, body)| &body.avatar.rig);
         // Its own memory, the state it published last (#1324): swimming has
         // two thresholds, and this system runs while the controller stands
         // down for a focused text field, so it cannot borrow the
         // controller's. Same inputs, same rule, so the two agree.
+        let column = WaterColumn::of(p).floating(body);
         facts.water = water_state(
             matches!(published.water, WaterState::Swimming { .. }),
             pos.y,
             Vec2::new(pos.x, pos.z),
-            WaterColumn::of(p),
+            column,
             &water_surfaces,
         );
+        // Where the flight lets it off the water as off the ground.
+        facts.takes_off = column.floats.is_some()
+            && body.is_some_and(|rig| rig.flier().is_some())
+            && matches!(facts.water, WaterState::Swimming { depth }
+                if column.dived(depth + column.drop) == 0.0);
         // The same derivation `apply_humanoid_walk` uses for the unshifted
         // walk, off the same rig - read here so the locomotion editor and
         // the walk cannot disagree about what "walk" means (#1241 f168).
-        facts.derived_walk = bodies
-            .iter()
-            .find(|(child_of, _)| child_of.parent() == entity)
-            .map(|(_, body)| derived_walk_speed(&body.avatar.rig));
+        facts.derived_walk = body.map(derived_walk_speed);
     }
     // A non-humanoid body is not in the water and has no derived walk: a
     // vehicle preset has its own buoyancy and its own keys.
@@ -774,7 +841,12 @@ pub(super) fn apply_humanoid_walk(
     let chassis_pos = position.0;
     let total_height = p.total_height();
     // A person's capsule, or a beast's back over its lying one (#1802).
-    let column = WaterColumn::of(p);
+    // A bird floats at its own line (engine #587).
+    let rig = bodies
+        .iter()
+        .find(|(child_of, _)| child_of.parent() == entity)
+        .map(|(_, body)| &body.avatar.rig);
+    let column = WaterColumn::of(p).floating(rig);
     let state = water_state(
         matches!(water.0, WaterState::Swimming { .. }),
         chassis_pos.y,
@@ -829,12 +901,8 @@ pub(super) fn apply_humanoid_walk(
             let running =
                 keyboard.pressed(KeyCode::ShiftLeft) || keyboard.pressed(KeyCode::ShiftRight);
             let travel = p.walk_speed.0;
-            let walking = bodies
-                .iter()
-                .find(|(child_of, _)| child_of.parent() == entity)
-                .map_or(travel * WALK_OF_TRAVEL_FALLBACK, |(_, body)| {
-                    derived_walk_speed(&body.avatar.rig)
-                })
+            let walking = rig
+                .map_or(travel * WALK_OF_TRAVEL_FALLBACK, derived_walk_speed)
                 .min(travel);
             let walk_speed = if running { travel } else { walking } * speed_scale;
 
@@ -1047,15 +1115,31 @@ pub(super) fn apply_humanoid_walk(
             // swimmer who surfaces stays there, idle or swimming, until it
             // swims down. Fully under water nothing changes: the swim keeps
             // its own feel, including a slow sink with no keys held.
+            let to_the_line = (submerged - column.rides()) * FLOAT_SETTLE;
             if afloat {
-                let above = SWIM_FLOAT * column.height - submerged;
-                desired.y = desired.y.min(-above * FLOAT_SETTLE);
+                desired.y = desired.y.min(to_the_line);
+            }
+            // **A bird is a cork** (engine #587): whatever does not hold it down
+            // lets it up again, from however deep, as fast as it swims up. Shift
+            // and C hold it down, and under water so does the way it swims.
+            let buoyant = column.floats.is_some() && !swim_down;
+            if buoyant && (desired == Vec3::ZERO || (afloat && desired.y >= 0.0)) {
+                desired.y = to_the_line.min(p.swim_vertical_speed.0);
             }
 
             let alpha = (p.acceleration.0 * dt).clamp(0.0, 1.0);
-            lin_vel.0 = lin_vel.0.lerp(desired, alpha);
-            if afloat {
-                lin_vel.0 -= ground.pull() * dt;
+            if column.floats.is_some() && (afloat || buoyant) {
+                // **Held up half before the step's gravity and half after it**:
+                // all of it before, the body rises on it through the step's
+                // substeps and rides 24 mm over its line, which is a seventh of
+                // how deep a duck lies and had it standing and floating by turns.
+                let half = ground.pull() * (dt * 0.5);
+                lin_vel.0 = (lin_vel.0 - half).lerp(desired, alpha) - half;
+            } else {
+                lin_vel.0 = lin_vel.0.lerp(desired, alpha);
+                if afloat {
+                    lin_vel.0 -= ground.pull() * dt;
+                }
             }
 
             // Face the horizontal projection of swim direction so the

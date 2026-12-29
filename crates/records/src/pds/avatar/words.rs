@@ -460,7 +460,8 @@ fn gait_in_words(body: &EngineAvatarRecord, gait: &GaitParams, drive: &Locomotio
     let pace = pace_on_foot(speed);
     if !matches!(body.archetype, Archetype::Animal(_)) {
         let bounce = gait.step_bounce_amplitude.0;
-        return format!("Walks: {pace}, {}", spring(bounce));
+        let verb = body.flier().map_or("Walks", |_| "Walks and flies");
+        return format!("{verb}: {pace}, {}", spring(bounce));
     }
     let verb = match body.flier() {
         Some(Flier::Bird) => "Walks and flies",

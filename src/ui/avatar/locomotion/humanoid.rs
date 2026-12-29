@@ -19,6 +19,9 @@
 //! numbers its body sets - its flap power, trim and stall speeds, a beat's
 //! push, the wingbeat and the take-off leap - read only.
 //!
+//! A person with wings on has both: the capsule that is theirs to tune, and the
+//! flight, which comes and goes with the wings.
+//!
 //! Which of these the panel draws is the BODY's kind ([`OnFootBody::of`]),
 //! not the preset's shape: a person under a lying preset someone else saved
 //! is a person, and is offered a person's capsule to set right. Only when
@@ -30,8 +33,8 @@
 use bevy_egui::egui;
 
 use super::fp_slider;
-use crate::pds::avatar::EngineAvatarRecord;
 use crate::pds::avatar::locomotion::{carries_beast, flies_by_itself};
+use crate::pds::avatar::{EngineAvatarRecord, RiggedKind};
 use crate::pds::{FlightParams, HumanoidParams};
 use crate::player::LocalMovement;
 
@@ -61,6 +64,8 @@ pub(super) enum OnFootBody {
     /// A body that flies, a bird or a griffin: its collider read out, as
     /// fitted, and its flight.
     Winged,
+    /// A person with wings: their capsule to tune, and their flight.
+    WingedPerson,
 }
 
 impl OnFootBody {
@@ -68,8 +73,11 @@ impl OnFootBody {
     /// or was given, and otherwise a beast or a person as
     /// [`carries_beast`] tells them.
     pub(super) fn of(body: Option<&EngineAvatarRecord>, p: &HumanoidParams) -> Self {
-        if body.is_some_and(flies_by_itself) {
-            Self::Winged
+        if let Some(body) = body.filter(|body| flies_by_itself(body)) {
+            match RiggedKind::of_record(body) {
+                RiggedKind::Person => Self::WingedPerson,
+                _ => Self::Winged,
+            }
         } else if carries_beast(body, p) {
             Self::Beast
         } else {
@@ -80,7 +88,12 @@ impl OnFootBody {
     /// Whether the body sizes the collider, the mass and the jump, which are
     /// then read out rather than offered.
     fn sized_by_body(self) -> bool {
-        !matches!(self, Self::Person)
+        !matches!(self, Self::Person | Self::WingedPerson)
+    }
+
+    /// Whether it flies by its wings, and is shown its flight.
+    fn flies(self) -> bool {
+        matches!(self, Self::Winged | Self::WingedPerson)
     }
 }
 
@@ -188,7 +201,7 @@ impl OnFootPanel for HumanoidParams {
                 fp_slider(ui, &mut self.swim_vertical_speed, 0.2..=5.0, 0.1, dirty);
             });
 
-        if body == OnFootBody::Winged {
+        if body.flies() {
             match self.flight.as_mut() {
                 Some(flight) => flight_section(flight, ui, dirty),
                 None => {

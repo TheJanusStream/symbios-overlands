@@ -1631,6 +1631,8 @@ mod tests {
             first_person_mouse_look: true,
             theme: UserTheme::HighContrast,
             ui_scale: 1.4,
+            new_worlds_shown: 12,
+            new_avatars_shown: 24,
             ..Default::default()
         };
         let mut windows = WindowLayout::default();

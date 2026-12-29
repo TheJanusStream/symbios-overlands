@@ -1380,9 +1380,9 @@ $A ui                                # what is open, what can be, what is not it
 $A ui open Avatar                    # as the toolbar button does; lists the window
 $A ui show "World Editor"            # each control by its path, as it is drawn
 $A ui click "World Editor > New world..."   # a button, a checkbox, a tab, a section, a row
-$A ui click "New world > Roll again"  # six other worlds; nothing changes until one is walked into
+$A ui click "New world > Roll again"  # other worlds; nothing changes until one is walked into
 $A ui click "New world > Walk through it"   # the one picked, live and unsaved; Undo is on the bar
-$A ui click "Avatar > New avatar..."  # the same for its own avatar: nine figures, lines, "Try it on"
+$A ui click "Avatar > New avatar..."  # the same for its own avatar: figures, lines, "Try it on"
 $A ui type "Catalogue > Search: > tree, lamp, house..." lantern   # --enter presses Enter after
 $A ui set "Lighting & sky > Sun illuminance" 12000
 $A ui click "Catalogue > List"        # the rows by name; "Pictures" goes back to the shelves

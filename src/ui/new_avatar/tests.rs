@@ -353,7 +353,7 @@ fn a_roll_keeps_what_is_locked() {
     let hair = AvatarLine::Part(AvatarPart::Hair);
     picks.set_lock(hair, Lock::Exact);
     assert_eq!(picks.keeps_kind(&made), Some(hair));
-    let rolled = picks.roll(&made, false, &mut dice);
+    let rolled = picks.roll(&made, false, FIGURES, &mut dice);
     assert_eq!(rolled.len(), FIGURES);
     for one in &rolled {
         assert_eq!(one.kind, AvatarKind::Person);
@@ -365,9 +365,9 @@ fn a_roll_keeps_what_is_locked() {
     // A style that is locked is on all; kinds go on being drawn.
     let mut picks = Picks::default();
     let boat = picks.choose(Pick::Style(Some(ThemeArchetype::ALL[2])), &boat, &mut dice);
-    let rolled = picks.roll(&boat, false, &mut dice);
+    let rolled = picks.roll(&boat, false, FIGURES, &mut dice);
     assert!(rolled.iter().all(|one| one.style == ThemeArchetype::ALL[2]));
-    let open = Picks::default().roll(&made, false, &mut dice);
+    let open = Picks::default().roll(&made, false, FIGURES, &mut dice);
     let mut kinds: Vec<String> = open.iter().map(|one| one.kind.label()).collect();
     kinds.sort();
     kinds.dedup();
@@ -375,7 +375,7 @@ fn a_roll_keeps_what_is_locked() {
     let has = |family| open.iter().any(|one| one.kind.chassis() == family);
     assert!(has(ChassisFamily::Humanoid) && has(ChassisFamily::Beast));
     // More like this: the same kind, each its own.
-    let alike = Picks::default().roll(&made, true, &mut dice);
+    let alike = Picks::default().roll(&made, true, FIGURES, &mut dice);
     assert!(
         alike
             .iter()
@@ -386,7 +386,7 @@ fn a_roll_keeps_what_is_locked() {
     let mut picks = Picks::default();
     picks.set_lock(hair, Lock::Exact);
     picks.set_lock(AvatarLine::Part(AvatarPart::Clothes), Lock::Exact);
-    for one in picks.roll(&made, true, &mut dice) {
+    for one in picks.roll(&made, true, FIGURES, &mut dice) {
         assert_eq!(one.root(AvatarPart::Hair), made.root(AvatarPart::Hair));
         assert_ne!(one.root(AvatarPart::Frame), made.root(AvatarPart::Frame));
     }

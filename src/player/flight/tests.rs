@@ -432,13 +432,13 @@ fn a_glide_lands_on_a_roof_top() {
     }
 }
 
-/// **A flare tips a bird's chassis up and leaves a griffin's level** (#2132):
-/// the engine rears a flier on four legs itself, about its hips. With the
+/// **A flare tips a bird's chassis up and leaves a griffin's level** (#2132), and a
+/// person's: the engine rears a flier on four legs itself, about its hips. With the
 /// bird's 55 degrees about the capsule's middle on top of that, a landing
 /// dragon went into the ground behind. Every flier glides in at its own trim
 /// and ends on its feet.
 #[test]
-fn a_flare_leaves_a_flier_on_four_legs_level() {
+fn a_flare_leaves_a_griffin_and_a_person_level() {
     use crate::pds::avatar::locomotion::worn_flier;
     let (mut level, mut tipped) = (0, 0);
     for (name, record) in winged_bodies() {
@@ -463,7 +463,7 @@ fn a_flare_leaves_a_flier_on_four_legs_level() {
         });
         assert!(flares > 5, "{name}: flared {flares} steps");
         assert_eq!(bench.flight().mode(), FlightMode::Ground, "{name}");
-        if by.is_beast() {
+        if by.rears() {
             level += 1;
             assert!(most < 1e-3, "{name}: its chassis tipped {most} rad up");
         } else {
@@ -572,6 +572,63 @@ fn a_ledge_opens_the_wings() {
     });
     // Falling a second, through its record's linear damping.
     assert!(bench.velocity().y < -8.0, "{}", bench.velocity());
+}
+
+/// **Wings taken off in the air let a person down on their feet, and wings put
+/// on give them their flight at once**: an angel diving from a height, whose
+/// body is edited to one without wings, is upright on its feet from the next
+/// step, falls as anybody does, and stands on the ground - and does not take off
+/// on Space, but jumps. Wearing its wings again, the same key takes it off.
+#[test]
+fn a_person_who_takes_their_wings_off_comes_down_on_their_feet() {
+    use crate::pds::avatar::locomotion::{fitted_record, winged_person};
+    let angel = fitted_record(winged_person("angel", 1.75));
+    let bare = fitted_record(winged_person(symbios_avatar::extras::NONE, 1.75));
+    let (_, wings) = params(&angel);
+    let LocomotionConfig::Humanoid(p) = &bare.locomotion else {
+        panic!("on foot");
+    };
+    assert!(!p.flies(), "the premise: nobody flies without wings");
+    // What an edit does within a preset: the chassis stays the one it was.
+    let edited = |bench: &mut FlightBench, record: &AvatarRecord| {
+        let live = LiveAvatarRecord(record.clone());
+        bench.world_mut().insert_resource(live);
+    };
+
+    let mut bench = launched(
+        &angel,
+        Vec3::new(0.0, 40.0, 0.0),
+        FlightMode::Glide,
+        0.0,
+        Vec3::new(0.0, -1.0, -wings.trim),
+    );
+    bench.hold(&[KeyCode::ShiftLeft]);
+    fly(&mut bench, 0.7, |_| {});
+    assert_eq!(bench.flight().mode(), FlightMode::Dive);
+    let nose = (bench.rotation() * Vec3::NEG_Z).y;
+    assert!(nose < -0.5, "the premise: head down, at {nose}");
+
+    bench.hold(&[]);
+    edited(&mut bench, &bare);
+    bench.step();
+    assert_eq!(bench.flight().mode(), FlightMode::Ground);
+    fly(&mut bench, 5.0, |bench| {
+        let up = (bench.rotation() * Vec3::Y).y;
+        assert!(up > 0.99, "it stands {up} up");
+    });
+    assert!(bench.underside().abs() < 0.05, "{}", bench.underside());
+    bench.tap();
+    bench.step();
+    assert_eq!(bench.flight().mode(), FlightMode::Ground);
+    assert!(bench.velocity().y > 1.0, "it jumps: {}", bench.velocity());
+    fly(&mut bench, 2.0, |_| {});
+
+    edited(&mut bench, &angel);
+    fly(&mut bench, 0.5, |_| {});
+    assert!(bench.underside().abs() < 0.05, "{}", bench.underside());
+    bench.tap();
+    bench.step();
+    assert_eq!(bench.flight().mode(), FlightMode::Takeoff);
 }
 
 /// **A body without flight jumps on Space, as it always did** (#1861).
@@ -875,7 +932,7 @@ fn a_lying_winged_body_is_righted_over_the_whole_landing() {
             .collect()
     };
 
-    let lying = land(&upright.lying(true));
+    let lying = land(&upright.eases(true));
     let share = pitch0.abs().max(bank0.abs()) * dt / LAND_S;
     let worst = turns(&lying).into_iter().fold(0.0_f32, f32::max);
     assert!(

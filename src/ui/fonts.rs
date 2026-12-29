@@ -1194,6 +1194,10 @@ pub(crate) mod glyph_coverage_tests {
     /// are two U+2014 in `src/animator.rs`, already listed. symbios-avatar
     /// 0.23.0's family, plumage and pattern names are ASCII; its one
     /// non-ASCII literal is still the U+00D7 in the atlas decode error.
+    ///
+    /// Re-scanned against 0.34.0 (#2137, menus in place of rows of buttons, in
+    /// `src/editor.rs` and the modules beside it): the same seven. The mark on
+    /// the preset that is worn is the bullet the swatches had before.
     const HOSTED_EDITOR_GLYPHS: &[char] = &[
         '·', // U+00B7, axis readouts
         // An escape, not the glyph: the 2026-09-14 hyphen sweep rewrote the

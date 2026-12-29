@@ -13,7 +13,8 @@
 //! the bytes it wrote before the section existed: the key is left off. A
 //! client older than the section reads a record with it, drops the key it
 //! does not know and walks; when it writes the record back, the section is
-//! gone. A winged body gets it back on its owner's client, as its body flies
+//! gone. A winged body gets it back where it is read, as its body flies, and so
+//! does a beast or a person that wears wings
 //! (#1875, `fit::restore_body_shape`): its kind is on its record, and its
 //! section is fitted from its body (`fit::fit_on_foot`). Nothing gives one
 //! back to a generator body: its visuals are no sound witness (a pair of

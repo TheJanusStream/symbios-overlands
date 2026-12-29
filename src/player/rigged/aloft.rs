@@ -116,6 +116,12 @@ pub(super) struct Footing {
 }
 
 impl Aloft {
+    /// Whether its chassis flies: the owner's own `flight`, or the word of a peer's
+    /// it played last.
+    pub(super) fn flies(&self, own: Option<&Flight>) -> bool {
+        own.map_or(self.chassis, Flight::mode).airborne()
+    }
+
     /// The mode a peer's body plays this frame: the next of its words due,
     /// if one is, or the one it played last - on its feet with no word.
     fn played(&mut self, peer: Option<&PeerFlight>, now: f64) -> FlightMode {

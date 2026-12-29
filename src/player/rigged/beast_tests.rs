@@ -1113,6 +1113,72 @@ fn a_beast_surfaces_with_its_head_out() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// **A bird is drawn sitting on the water** (engine #587), by its owner and by
+/// everyone who sees it, off the record and the place alone: afloat, its line at the
+/// surface and nothing dived; held up by the ground a little, let down to its line;
+/// well under, where its chassis is and swimming as a diver.
+#[test]
+fn a_bird_is_drawn_sitting_on_the_water() {
+    let mut wrong: Vec<String> = Vec::new();
+    for name in ["duck", "swan", "penguin", "golden eagle", "flamingo"] {
+        let own = symbios_avatar::animal::species::named(name).expect(name);
+        let body = EngineAvatarRecord::new(name, Archetype::Animal(AnimalParams::of(own)));
+        for under in [Under::Local, Under::Peer] {
+            for (what, up, dived) in [
+                ("afloat", 0.0, false),
+                ("held up", 0.05, false),
+                ("under", -1.5, true),
+            ] {
+                let record = crate::pds::avatar::locomotion::fitted_record(body.clone());
+                let crate::pds::LocomotionConfig::Humanoid(p) = &record.locomotion else {
+                    panic!("on foot")
+                };
+                let column = WaterColumn::of(p).floating(Some(&built(&body, 64).rig));
+                let line = column.floats.expect("a bird floats");
+                let up = if dived { up } else { up * line };
+                let who = matches!(under, Under::Local);
+                let mut app = app();
+                app.insert_resource(pond());
+                let place = Vec3::Y * (column.drop - line + up);
+                let seen = if who { Under::Local } else { Under::Peer };
+                let chassis = chassis(&mut app, seen, record, place);
+                land(&mut app, chassis, &body, 64, column.drop);
+                let root = root_of(&mut app, chassis);
+                // Held up it is on its way ashore, and has swum; the others are
+                // found so by somebody who arrives.
+                app.world_mut()
+                    .get_mut::<Drive>(root)
+                    .expect("a drive")
+                    .swimming = up > 0.0;
+                run(&mut app, 3.0);
+                let drive = app.world().get::<Drive>(root).expect("a drive");
+                let hangs = app
+                    .world()
+                    .get::<Transform>(root)
+                    .expect("a root")
+                    .translation
+                    .y;
+                // Its feet, as they stand, against the surface at 0.
+                let drawn = -(place.y + hangs);
+                let wants = if dived { line + 1.5 } else { line };
+                if !drive.swimming || (drive.under == 1.0) != dived || (drive.under > 0.0) != dived
+                {
+                    wrong.push(format!(
+                        "{name} {what}, its own {who}: swims {} under {}",
+                        drive.swimming, drive.under
+                    ));
+                }
+                if (drawn - wants).abs() > 0.005 {
+                    wrong.push(format!(
+                        "{name} {what}, its own {who}: feet {drawn:.3} under, not {wants:.3}"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// **A beast's column says where it is afloat, and how far it may be lifted**
 /// (#1805): a body's head can be under water while its back is still out only
 /// where its column is taller than its head reaches, which no beast rolled so

@@ -9,8 +9,8 @@ use super::{Exploring, Here, NewWorld, Said, key};
 use crate::seeded::{Blueprint, Game};
 use crate::ui::layout::UiWindow;
 use crate::ui::rolling::bar::{Bar, BarAct, bar};
+use crate::ui::rolling::count;
 use crate::ui::rolling::grid::{self, GridAct, Tile};
-use crate::ui::rolling::history::TILES;
 use crate::ui::rolling::lines::{self, Die, Line, LineAct, Lock, LockWords, SliderAct};
 use crate::ui::rolling::sketches::{NOWHERE, Sketched, Sketches, Wanted};
 use crate::ui::{layout, theme};
@@ -19,15 +19,15 @@ use crate::worlds::{Light, Shot, View};
 pub(crate) const TITLE: &str = "New world";
 
 /// The place of the picked world's large pictures, after the tiles'.
-const LARGE: usize = TILES;
+const LARGE: usize = count::MOST;
 
 /// How wide the pictures are made (pixels): a tile's, and the picked one's of
 /// its place and the map of its land. The browser draws them on the thread of
 /// the frames.
 const SMALL_PX: usize = if cfg!(target_arch = "wasm32") {
-    260
+    340
 } else {
-    360
+    480
 };
 const LARGE_PX: [usize; 2] = if cfg!(target_arch = "wasm32") {
     [420, 280]
@@ -91,6 +91,7 @@ enum Act {
     Back,
     Forward,
     Page(usize),
+    Show(usize),
     Walk { for_good: bool },
     Undo,
     Leave,
@@ -108,6 +109,7 @@ pub fn new_world_ui(
     clipboard: Res<crate::boot_params::ClipboardQueue>,
     mut toasts: ResMut<crate::notify::Toasts>,
     visit: Option<Res<crate::visit_light::VisitLight>>,
+    mut settings: Option<ResMut<crate::state::LocalSettings>>,
     time: Res<Time>,
     mut was_open: Local<bool>,
 ) {
@@ -151,12 +153,8 @@ pub fn new_world_ui(
     // frame they are drawn.
     let state = state.bypass_change_detection();
     if !*was_open {
-        state.opened = true;
-        // From then on [`super::follow_new_world`] keeps it.
-        if let Some(live) = live.as_deref() {
-            state.here = Here::of(&live.0, &session.did);
-        }
-        state.explore(&session.did, now, None);
+        let live = live.as_deref().map(|live| &live.0);
+        state.opens(&session.did, now, live, settings.as_deref());
     }
     *was_open = true;
     state.by_day = visit.is_some_and(|visit| visit.is_its_own());
@@ -179,6 +177,9 @@ pub fn new_world_ui(
         chrome.remember(UiWindow::NewWorld, response.response.rect);
     }
     for act in acts {
+        if let (Act::Show(count), Some(settings)) = (&act, &mut settings) {
+            settings.new_worlds_shown = *count as u8;
+        }
         done(state, act, now, &mut panels, &mut toasts);
     }
     if panels.new_world && !open {
@@ -278,7 +279,15 @@ fn draw(
     let by_day = state.by_day && is_here;
     layout::footer(ui, "ways", |ui| {
         ui.add_space(4.0);
-        footer(ui, exploring, sketches, here, &state.walk, acts);
+        footer(
+            ui,
+            exploring,
+            state.count,
+            sketches,
+            here,
+            &state.walk,
+            acts,
+        );
     });
     layout::fill_above(ui, |ui| {
         let room = ui.available_size();
@@ -293,7 +302,10 @@ fn draw(
         // What the tiles cannot fill for the height of the window is the
         // picked one's, as far as its picture leaves room for the rest of it.
         let beside = room.x - left - 2.0 * gap;
-        let tiles_take = grid::breadth(TILES, egui::vec2(beside - least, room.y));
+        let tiles_take = grid::breadth(
+            exploring.rolls.open().tiles.len(),
+            egui::vec2(beside - least, room.y),
+        );
         let right = (beside - tiles_take).min(room.y * 0.78).max(least);
         let all = ui.available_rect_before_wrap();
         let split = [all.left() + left, all.right() - right];
@@ -345,7 +357,7 @@ fn draw(
         ui.memory_mut(|memory| memory.request_focus(tile));
     }
     let nobodys = ui.memory(|memory| memory.focused().is_none());
-    if grid::has_keyboard(ui.ctx(), grid, TILES) {
+    if grid::has_keyboard(ui.ctx(), grid, count::MOST) {
         keys(ui, exploring, acts);
     } else if nobodys && !acts.is_empty() {
         // A press on a button took it: the keys go on where they were.
@@ -356,14 +368,6 @@ fn draw(
 
 /// What is heard while a tile has the keyboard.
 fn keys(ui: &egui::Ui, exploring: &Exploring, acts: &mut Vec<Act>) {
-    let numbers = [
-        egui::Key::Num1,
-        egui::Key::Num2,
-        egui::Key::Num3,
-        egui::Key::Num4,
-        egui::Key::Num5,
-        egui::Key::Num6,
-    ];
     ui.input(|input| {
         if input.modifiers.any() {
             return;
@@ -378,11 +382,7 @@ fn keys(ui: &egui::Ui, exploring: &Exploring, acts: &mut Vec<Act>) {
         } else if input.key_pressed(egui::Key::Backspace) {
             acts.push(Act::Back);
         }
-        for (tile, key) in numbers.into_iter().enumerate() {
-            if input.key_pressed(key) {
-                acts.push(Act::Pick(tile));
-            }
-        }
+        acts.extend(grid::by_number(input).map(Act::Pick));
     });
 }
 
@@ -869,6 +869,7 @@ fn text(
 fn footer(
     ui: &mut egui::Ui,
     exploring: &Exploring,
+    count: usize,
     sketches: &Sketches<Said>,
     here: Here,
     walk: &super::walk::Walking,
@@ -878,6 +879,7 @@ fn footer(
     let making = walk.making().is_some();
     let is_here = here.blueprint == Some(made);
     let stuck = exploring.picks.nothing_to_roll(&made);
+    let brief = ui.available_width() < 900.0;
     ui.horizontal(|ui| {
         let high = 40.0;
         ui.set_height(high);
@@ -924,18 +926,19 @@ fn footer(
             }
             ui.separator();
             let more = ui.button("More like this").on_hover_text(
-                "Six with this land, place, style and climate, each laid out anew (M)",
+                "Others with this land, place, style and climate, each laid out anew (M)",
             );
             if more.clicked() {
                 acts.push(Act::MoreLikeThis);
             }
             let again = ui
                 .add_enabled(!stuck, egui::Button::new("Roll again"))
-                .on_hover_text("Six new worlds with what you locked (R)")
+                .on_hover_text("New worlds with what you locked (R)")
                 .on_disabled_hover_text("Everything is locked. Open a lock to roll something new.");
             if again.clicked() {
                 acts.push(Act::Roll);
             }
+            acts.extend(count::chooser(ui, count, "worlds", brief).map(Act::Show));
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 let strip = exploring.rolls.strip();
                 if strip.len() < 2 {
@@ -1046,7 +1049,7 @@ fn done(
         Act::Text(made) => rolls.change(made),
         Act::Roll | Act::MoreLikeThis => {
             let alike = matches!(act, Act::MoreLikeThis);
-            rolls.roll(picks.roll(&made, alike, dice));
+            rolls.roll(picks.roll(&made, alike, state.count, dice), alike);
             state.sketches.clear(0..LARGE + 1);
         }
         Act::Back | Act::Forward | Act::Page(_) => {
@@ -1058,6 +1061,7 @@ fn done(
             }
             state.sketches.clear(0..LARGE + 1);
         }
+        Act::Show(count) => state.count = count,
         Act::Walk { for_good } => return walk(state, for_good, panels, toasts, now),
         Act::Undo => {
             state.asked = Some(Ask::Undo);
@@ -1069,6 +1073,7 @@ fn done(
         }
     }
     picks.look_at(rolls.open().made());
+    state.fill();
 }
 
 /// Into the picked world: to look round, or for good.
@@ -1106,6 +1111,7 @@ fn walk(
 
 #[cfg(test)]
 mod tests {
+    use super::super::TILES;
     use super::*;
     use crate::ui::rolling::Dice;
     use crate::ui::rolling::history::Rolls;
@@ -1125,7 +1131,7 @@ mod tests {
             let picks = Picks::new(&from);
             let mut dice = Dice::shaken(1.0, seed);
             let begun = Instant::now();
-            let rolls = Rolls::new(picks.roll(&from, false, &mut dice));
+            let rolls = Rolls::new(picks.roll(&from, false, TILES, &mut dice));
             let rolled = begun.elapsed();
             let exploring = Exploring {
                 did: String::new(),
@@ -1157,6 +1163,129 @@ mod tests {
                 begun.elapsed()
             );
         }
+    }
+
+    /// The window's inside drawn on a screen this large, and where its tiles
+    /// are.
+    fn tiles_on(ctx: &egui::Context, state: &mut NewWorld, size: egui::Vec2) -> Vec<egui::Rect> {
+        use crate::ui::headless::Headless;
+        let mut grid = egui::Id::NULL;
+        // The footer has its height after a few frames.
+        for _ in 0..5 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                ..Default::default()
+            };
+            let _ = ctx.run_headless(input, |ui| {
+                grid = ui.id().with("worlds");
+                draw(ui, state, &Default::default(), &mut Vec::new());
+            });
+        }
+        (0..count::MOST)
+            .map_while(|tile| Some(ctx.read_response(grid::tile_id(grid, tile))?.rect))
+            .collect()
+    }
+
+    /// Whatever number of them somebody likes to see, all are there, clear of
+    /// the footer, in a small window as in a large one, and the fewer the
+    /// larger.
+    #[test]
+    fn every_number_of_worlds_has_its_room() {
+        AsyncComputeTaskPool::get_or_init(Default::default);
+        for size in [[660.0, 380.0], [1000.0, 640.0], [1560.0, 920.0]] {
+            let size = egui::Vec2::from(size);
+            let mut wide = f32::INFINITY;
+            for count in count::COUNTS {
+                let mut state = NewWorld {
+                    count,
+                    ..Default::default()
+                };
+                state.opens("did:plc:me", 1.0, None, None);
+                let tiles = tiles_on(&egui::Context::default(), &mut state, size);
+                assert_eq!(tiles.len(), count, "on {size}");
+                let within =
+                    egui::Rect::from_min_size(egui::Pos2::ZERO, size - egui::vec2(0.0, 40.0));
+                for (at, tile) in tiles.iter().enumerate() {
+                    assert!(
+                        within.contains_rect(*tile),
+                        "{at} of {count} on {size}: {tile}"
+                    );
+                    let mut before = tiles[..at].iter();
+                    assert!(!before.any(|other| other.intersects(*tile)));
+                }
+                assert!(tiles[0].width() <= wide, "{count} on {size}");
+                wide = tiles[0].width();
+            }
+        }
+    }
+
+    /// The number is remembered, fewer keep the one that is picked, and more
+    /// bring back what was there; a roll and an earlier page have the number
+    /// too.
+    #[test]
+    fn as_many_worlds_as_one_likes() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.init_resource::<crate::ui::toolbar::UiPanels>();
+        let ran = world.run_system_once(likes_another_number);
+        ran.expect("it runs");
+    }
+
+    fn likes_another_number(mut panels: ResMut<crate::ui::toolbar::UiPanels>) {
+        let mut toasts = crate::notify::Toasts::default();
+        let settings = crate::state::LocalSettings {
+            new_worlds_shown: 12,
+            ..Default::default()
+        };
+        let mut state = NewWorld::default();
+        state.opens("did:plc:me", 1.0, None, Some(&settings));
+        let mut act = |state: &mut NewWorld, act: Act| {
+            done(state, act, 1.0, &mut panels, &mut toasts);
+            state
+                .exploring
+                .as_ref()
+                .expect("there")
+                .rolls
+                .open()
+                .clone()
+        };
+        let all = act(&mut state, Act::Pick(11));
+        assert_eq!((all.tiles.len(), all.picked), (12, 11));
+        let few = act(&mut state, Act::Show(4));
+        assert_eq!((few.tiles.len(), few.made()), (4, all.made()));
+        let again = act(&mut state, Act::Show(12));
+        assert_eq!(again.made(), all.made());
+        assert!(all.tiles.iter().all(|one| again.tiles.contains(one)));
+        assert_eq!(act(&mut state, Act::Roll).tiles.len(), 12);
+        let alike = act(&mut state, Act::MoreLikeThis);
+        let more = act(&mut state, Act::Show(24));
+        assert_eq!(more.tiles.len(), 24);
+        let (theme, tiles) = (alike.made().scene().theme, &more.tiles);
+        assert!(tiles.iter().all(|one| one.scene().theme == theme));
+        act(&mut state, Act::Back);
+        assert_eq!(act(&mut state, Act::Back).tiles.len(), 24);
+    }
+
+    /// A world of the Catalogue's is the one the window opens on, though its
+    /// owner stands in another.
+    #[test]
+    fn a_world_of_the_catalogue_is_the_picked_one() {
+        let home = crate::worlds::build_room(7, "did:plc:me");
+        let other = Blueprint::Own(crate::seeded::Recipe::for_seed(151));
+        let mut world = World::new();
+        world.init_resource::<crate::ui::toolbar::UiPanels>();
+        let mut panels = world.resource_mut::<crate::ui::toolbar::UiPanels>();
+        let mut state = NewWorld::default();
+        let mut opened = |state: &mut NewWorld, on: Option<Blueprint>| {
+            if let Some(on) = on {
+                state.open_on(on, &mut panels);
+            }
+            state.opens("did:plc:me", 1.0, Some(&home), None);
+            *state.exploring.as_ref().expect("there").rolls.open().made()
+        };
+        assert_eq!(opened(&mut state, Some(other)), other);
+        assert_ne!(opened(&mut state, None), other, "next time it is home");
+        assert_eq!(opened(&mut state, Some(other)), other);
     }
 
     /// Every slider has its whole length: what it is put to is where it

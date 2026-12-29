@@ -5,14 +5,16 @@
 //! page, and the pages that were after it stay after that: Back always leads
 //! to what was there a moment ago, and nothing anybody saw is dropped.
 
-/// How many candidates a roll has.
-pub(crate) const TILES: usize = 6;
-
-/// Six candidates, or fewer, and which of them is picked.
+/// The candidates of a roll, and which of them is picked.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Page<M> {
     pub tiles: Vec<M>,
     pub picked: usize,
+    /// Those there was no room for since fewer are shown at a time: they are
+    /// the first to come back.
+    aside: Vec<M>,
+    /// All of them were rolled to be like one.
+    alike: bool,
     /// The roll it belongs to: the pages of one that follow each other are
     /// the changes made to it.
     roll: u32,
@@ -22,6 +24,11 @@ impl<M> Page<M> {
     /// The picked candidate.
     pub fn made(&self) -> &M {
         &self.tiles[self.picked]
+    }
+
+    /// Whether all of them were rolled to be like one.
+    pub fn is_alike(&self) -> bool {
+        self.alike
     }
 }
 
@@ -44,6 +51,8 @@ impl<M: Clone + PartialEq> Rolls<M> {
             pages: vec![Page {
                 tiles,
                 picked: 0,
+                aside: Vec::new(),
+                alike: false,
                 roll: 0,
             }],
             at: 0,
@@ -62,15 +71,47 @@ impl<M: Clone + PartialEq> Rolls<M> {
         self.under_way = None;
     }
 
-    /// A new roll, its first candidate picked.
-    pub fn roll(&mut self, tiles: Vec<M>) {
+    /// A new roll, its first candidate picked. `alike`: all of them are like
+    /// one that was picked before.
+    pub fn roll(&mut self, tiles: Vec<M>, alike: bool) {
         debug_assert!(!tiles.is_empty());
         self.rolled += 1;
         self.insert(Page {
             tiles,
             picked: 0,
+            aside: Vec::new(),
+            alike,
             roll: self.rolled,
         });
+    }
+
+    /// Have the open page show `count` candidates, the picked one always
+    /// among them. No step back leads over it, as nothing is lost by it: what
+    /// there is no room for is laid aside, and comes back before `more` is
+    /// asked for what is missing then - round the page's candidates, with
+    /// whether they are alike, and how many. Whether anything moved.
+    pub fn show(&mut self, count: usize, more: impl FnOnce(&Page<M>, usize) -> Vec<M>) -> bool {
+        let page = &mut self.pages[self.at];
+        if page.tiles.len() == count || count == 0 {
+            return false;
+        }
+        if page.tiles.len() > count {
+            if page.picked >= count {
+                page.tiles.swap(page.picked, count - 1);
+                page.picked = count - 1;
+            }
+            let over = page.tiles.split_off(count);
+            page.aside.splice(0..0, over);
+            return true;
+        }
+        let missing = count - page.tiles.len();
+        let back = missing.min(page.aside.len());
+        page.tiles.extend(page.aside.drain(..back));
+        if back < missing {
+            let rolled = more(page, missing - back);
+            page.tiles.extend(rolled);
+        }
+        true
     }
 
     /// The picked candidate becomes `made`.
@@ -176,7 +217,7 @@ mod tests {
     fn nothing_seen_is_lost() {
         let mut rolls = Rolls::new(vec![1, 2, 3]);
         rolls.pick(1);
-        rolls.roll(vec![4, 5, 6]);
+        rolls.roll(vec![4, 5, 6], false);
         rolls.change(40);
         rolls.back();
         assert_eq!(picked(&rolls), 4);
@@ -184,7 +225,7 @@ mod tests {
         assert_eq!(picked(&rolls), 2, "and its pick is as it was");
         assert!(!rolls.has_back());
         // A roll in the middle keeps what came after.
-        rolls.roll(vec![7, 8, 9]);
+        rolls.roll(vec![7, 8, 9], false);
         rolls.back();
         assert_eq!(picked(&rolls), 2);
         let mut seen = vec![picked(&rolls)];
@@ -216,11 +257,44 @@ mod tests {
         assert!(!rolls.has_back(), "no change is no step");
     }
 
+    /// Fewer at a time keep the picked one, and nothing is lost by it: what
+    /// was laid aside comes back before anything new is rolled.
+    #[test]
+    fn fewer_and_more_at_a_time() {
+        let none = |_: &Page<u32>, _: usize| -> Vec<u32> { panic!("nothing is missing") };
+        let mut rolls = Rolls::new(vec![1, 2, 3, 4, 5, 6]);
+        rolls.pick(4);
+        assert!(rolls.show(4, none));
+        assert_eq!(rolls.open().tiles, [1, 2, 3, 5]);
+        assert_eq!(picked(&rolls), 5);
+        assert!(!rolls.show(4, none), "as it is");
+        assert!(!rolls.has_back(), "it is no step");
+        assert!(rolls.show(6, none));
+        assert_eq!(rolls.open().tiles, [1, 2, 3, 5, 4, 6]);
+        rolls.show(4, none);
+        let new = |page: &Page<u32>, count: usize| {
+            assert_eq!((page.tiles.len(), page.is_alike(), count), (6, false, 3));
+            vec![7, 8, 9]
+        };
+        assert!(rolls.show(9, new));
+        assert_eq!(rolls.open().tiles, [1, 2, 3, 5, 4, 6, 7, 8, 9]);
+        assert_eq!(picked(&rolls), 5);
+        // A change of the picked one keeps what is aside with it.
+        rolls.show(4, none);
+        rolls.change(50);
+        rolls.show(6, none);
+        assert_eq!(rolls.open().tiles, [1, 2, 3, 50, 4, 6]);
+        rolls.roll(vec![10, 11, 12, 13], true);
+        assert!(rolls.open().is_alike());
+        rolls.back();
+        assert_eq!(rolls.open().tiles.len(), 6, "each page has its own");
+    }
+
     #[test]
     fn the_strip_has_a_place_for_each_roll() {
         let mut rolls = Rolls::new(vec![1, 2]);
         rolls.change(10);
-        rolls.roll(vec![3, 4]);
+        rolls.roll(vec![3, 4], false);
         rolls.change(30);
         rolls.change(31);
         let shown = |rolls: &Rolls<u32>| {

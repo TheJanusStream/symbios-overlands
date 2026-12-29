@@ -622,7 +622,8 @@ its beat and its time to contact drive the engine's airborne motion
 ([`aloft.rs`](../src/player/rigged/aloft.rs)), a landing held until the wings
 have folded. What flies is the engine's answer (`Flier`), not the body's kind: a
 griffin, a dragon and any beast given wings are beasts on the ground and take
-the winged locomotion (#2132). Chat keywords reach the gestures with no command syntax to learn
+the winged locomotion (#2132), and whoever wears wings is a person on the ground and
+flies as one. Chat keywords reach the gestures with no command syntax to learn
 ([`emote.rs`](../src/player/emote.rs)): a person's four - a greeting, a yes, a
 no and a bow - and a beast's and a winged body's own tables (#1806, #1878),
 the winged one by the names of its sort, its rests among them.
@@ -1069,12 +1070,13 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   copies the live world into the stash, plus a pop-out
   [audio editor](../src/ui/room/audio.rs) hosting the crate's audition strip
   above its node-graph and sequence canvases), and beside it the window for
-  [new worlds](../src/ui/new_world/) (#2119: six candidates as small models,
+  [new worlds](../src/ui/new_world/) (#2119: six candidates as small models, or
+  as many as its owner likes to see at a time (#2136),
   the recipe of the picked one line by line, each with a die and a lock; one
   can be walked through before it is taken, and what the owner placed comes
   along). Its sister, opened from the Avatar editor, is the window for
-  [new avatars](../src/ui/new_avatar/) (#2121: nine figures out of the figure
-  studio, one of them large and turning, the recipe of the picked one line by
+  [new avatars](../src/ui/new_avatar/) (#2121: nine figures, or as many as one
+  likes, out of the figure studio, one of them large and turning, the recipe of the picked one line by
   line; one is tried on live and unsaved, with a way back, and what its owner
   wears or put on a craft comes along). A part of a recipe is a number, which
   nobody can choose: [`looks.rs`](../crates/records/src/pds/avatar/looks.rs)

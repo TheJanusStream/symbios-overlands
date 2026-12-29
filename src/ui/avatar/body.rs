@@ -515,7 +515,10 @@ fn draw_body_sections(
             let mut changed = rebuilt;
             ui.separator();
             changed |= sections::composite_axes(ui, engine);
-            ui.separator();
+            if !now {
+                // An animal has no composites to part from its body.
+                ui.separator();
+            }
             changed |= sections::body_axes(ui, engine);
             changed |= sections::skin_axes(ui, engine);
             // What an animal has on it, its coat, its feathers or its scales, in
@@ -525,8 +528,8 @@ fn draw_body_sections(
             changed |= sections::face_axes(ui, engine);
             changed |= sections::hair_axes(ui, engine);
             changed |= sections::outfit_axes(ui, engine);
-            // Horns, wings, tails and the rest of what no person is born with
-            // (bevy_symbios_avatar 0.30): a person's alone, off until picked.
+            // Horns, wings, tails and the rest of what nobody is born with, off
+            // until picked.
             changed |= sections::extra_axes(ui, engine);
             ui.separator();
             sections::derived(ui, engine);
@@ -897,7 +900,8 @@ mod tests {
 
     /// Draw the Body tab headless over `record` and click the control whose
     /// AccessKit label is `click` - through an AccessKit action, as a screen
-    /// reader would - then draw it twice more against the result.
+    /// reader would - then draw it twice more against the result. `menu > line`
+    /// opens the menu with that label beside it and picks the line.
     fn drive(record: &mut AvatarRecord, click: &str) -> Driven {
         use bevy_egui::egui::accesskit::{Action, ActionRequest, Role, TreeId};
         let ctx = egui::Context::default();
@@ -909,8 +913,13 @@ mod tests {
             label: None,
         };
         let mut events = Vec::new();
-        let mut clicked = false;
-        for _ in 0..4 {
+        let (menu, line) = match click.split_once(" > ") {
+            Some((menu, line)) => (Some(menu), line),
+            None => (None, click),
+        };
+        let menu = menu.map(|menu| (Role::ComboBox, menu));
+        let mut steps = menu.into_iter().chain([(Role::Button, line)]);
+        for _ in 0..5 {
             let input = egui::RawInput {
                 screen_rect: Some(screen),
                 events: std::mem::take(&mut events),
@@ -921,25 +930,29 @@ mod tests {
                 driven.changed |= outcome.changed;
                 driven.label = outcome.label.or(driven.label.take());
             });
-            if !clicked {
+            if let Some((role, name)) = steps.next() {
                 let update = output
                     .platform_output
                     .accesskit_update
                     .as_ref()
                     .expect("accesskit was enabled, so the pass has a tree");
+                let beside = |id: &_| {
+                    let label = update.nodes.iter().find(|(other, _)| other == id);
+                    label.is_some_and(|(_, n)| n.label().or(n.value()) == Some(name))
+                };
                 let target = update
                     .nodes
                     .iter()
-                    .find(|(_, n)| n.role() == Role::Button && n.label() == Some(click))
+                    .filter(|(_, n)| n.role() == role)
+                    .find(|(_, n)| n.label() == Some(name) || n.labelled_by().iter().any(beside))
                     .map(|(id, _)| *id)
-                    .unwrap_or_else(|| panic!("the Body tab draws no {click:?}"));
+                    .unwrap_or_else(|| panic!("the Body tab draws no {name:?}"));
                 events.push(egui::Event::AccessKitActionRequest(ActionRequest {
                     action: Action::Click,
                     target_tree: TreeId::ROOT,
                     target_node: target,
                     data: None,
                 }));
-                clicked = true;
             }
         }
         driven
@@ -1517,7 +1530,7 @@ mod tests {
     }
 
     /// **What flies stands on its own preset, and what it becomes on its own**
-    /// (#1876, #2131): a wolf made an owl off the viewer's list of families is
+    /// (#1876, #2131): a wolf made an owl off the viewer's menu of families is
     /// the plain edit of a body, stands upright and flies; the owl made a wolf
     /// again lies down and flies no more; and the owl made a person is a switch,
     /// a person standing without the owl's flight. One undo takes each back.
@@ -1538,9 +1551,9 @@ mod tests {
             assert_eq!(&undone, from, "one undo of {click}");
             record
         };
-        let owl = made(&wolf, "owls", None);
+        let owl = made(&wolf, "family > owls", None);
         assert!(on_foot(&owl).flies() && !on_foot(&owl).is_lying());
-        let again = made(&owl, "dogs", None);
+        let again = made(&owl, "family > dogs", None);
         assert!(!on_foot(&again).flies() && on_foot(&again).is_lying());
         // The archetype alone: what the wolf's record says of a person's hair
         // was never through the wire, whose grid the edit put it on.

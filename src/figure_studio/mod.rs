@@ -68,7 +68,7 @@ pub const FIGURE_LAYER: usize = 3;
 pub const SMALL: (u32, u32) = (288, 384);
 /// The large one.
 pub const LARGE: (u32, u32) = (640, 720);
-/// How many small pictures are kept: eight rolls of eight, and 28 MB of the graphics card.
+/// How many small pictures are kept: seven rolls of nine or two of twenty-four, and 28 MB of the graphics card.
 pub const KEPT: usize = 64;
 
 /// Where the two stages are: too high for their crafts to be heard, and too far apart for one's lamps to reach the other.

@@ -64,7 +64,8 @@
 //! never dips, but one lying along the body does: a rigged winged body
 //! lying so - a bat or a glider - raises its take-off nose at its pitch
 //! rate, from level, rather than setting it on the leap's step, which put
-//! its tail into the ground it leapt from. Every other body sets it at once.
+//! its tail into the ground it leapt from. So does a person with wings, who is
+//! drawn crouching on the ground on that step. Every other body sets it at once.
 //!
 //! # A rigged winged body
 //!
@@ -82,6 +83,7 @@
 
 use avian3d::prelude::*;
 use bevy::prelude::*;
+use symbios_avatar::anim::Flier;
 
 use crate::pds::{FlightParams, HumanoidParams, LocomotionConfig};
 use crate::state::{LiveAvatarRecord, LocalPlayer, TravelingTo};
@@ -431,10 +433,10 @@ pub(crate) struct Wings {
     feet: f32,
     /// The capsule's radius (m).
     radius: f32,
-    /// A winged body lying along its capsule (#1877): a bat- or glider-led
-    /// body, whose take-off eases its nose up rather than setting it.
-    lying: bool,
-    /// A body on four legs, which tips itself up to land ([`Self::rears`]).
+    /// A body whose take-off eases its nose up rather than setting it
+    /// ([`Self::eases`]).
+    eases: bool,
+    /// A body that stands itself up to land ([`Self::rears`]).
     rears: bool,
 }
 
@@ -464,19 +466,30 @@ impl Wings {
             capture: (CAPTURE_OF_HEIGHT * height).max(body.capsule_radius.0),
             feet: height * 0.5,
             radius: body.capsule_radius.0,
-            lying: false,
+            eases: false,
             rears: false,
         }
     }
 
-    /// These wings on a winged body lying along its capsule, or not (#1877):
-    /// see [`Self::lying`].
-    pub(crate) fn lying(self, lying: bool) -> Self {
-        Self { lying, ..self }
+    /// These wings on a body whose chassis turns no faster than its pitch rate as it
+    /// leaves the ground and comes down, or not: a winged body lying along its capsule
+    /// (#1877), whose tail would dip into the ground, and a person, who is drawn
+    /// standing on the ground until the leap has carried them clear of it.
+    pub(crate) fn eases(self, eases: bool) -> Self {
+        Self { eases, ..self }
     }
 
-    /// These wings on a body with four legs that flies, or not (#2132): a
-    /// griffin, a dragon, a horse with wings. **Its chassis stays level in a
+    /// These wings as `flier`, the body the engine draws, wears them on the capsule of
+    /// `body`. One that does not fly by itself, but by a section its owner gave it,
+    /// flies as the prototype flew it.
+    pub(crate) fn worn(self, flier: Option<Flier>, body: &HumanoidParams) -> Self {
+        self.eases(flier.is_some_and(|by| body.is_lying() || by == Flier::Person))
+            .rears(flier.is_some_and(Flier::rears))
+    }
+
+    /// These wings on a body that stands itself up against the air to land, or not
+    /// (#2132): a griffin, a dragon, a horse or a person with wings. **Its chassis
+    /// stays level in a
     /// flare**, for the engine tips such a body up itself, and about its hips
     /// once they are down. Turned 55 degrees about the capsule's middle as
     /// well, a dragon's hips went 0.6 m into the ground it landed on.
@@ -516,7 +529,8 @@ pub(crate) struct Reading {
     pub(crate) resting: bool,
     /// A top along its path.
     pub(crate) approach: Option<Approach>,
-    /// In water deep enough to wade or swim: the walk's.
+    /// In water deep enough to wade or swim, a bird in water that carries it: the
+    /// walk's.
     pub(crate) in_water: bool,
     /// Gravity's pull (m/s^2).
     pub(crate) gravity: f32,
@@ -847,8 +861,9 @@ impl Flight {
             // rises, and set to the take-off's 20 degrees at once a bat's tail
             // went into the ground it leapt from, which pushed it out. Eased at
             // its pitch rate, the leap has carried it clear first. An upright
-            // capsule turned about its middle never dips: set at once.
-            self.pitch = if wings.lying { 0.0 } else { TAKEOFF_PITCH };
+            // capsule turned about its middle never dips: set at once, but under a
+            // person, whom a frame would turn by those 20 degrees as they crouch.
+            self.pitch = if wings.eases { 0.0 } else { TAKEOFF_PITCH };
             self.bank = 0.0;
             self.enter(FlightMode::Takeoff);
             let leap = wings.takeoff * if wings.can_flap { 1.0 } else { GLIDER_LEAP };
@@ -891,7 +906,7 @@ impl Flight {
         dt: f32,
     ) -> (Self, Option<Vec3>) {
         self.recover(wings.recovery * GROUND_RECOVERY, dt);
-        if wings.lying {
+        if wings.eases {
             // **A lying body is righted over the whole landing** (#1877, the
             // W6 end review): at three times its pitch rate a bat or a glider
             // turned about 8.5 degrees a frame at 60 Hz, which a body lying
@@ -1057,6 +1072,7 @@ pub(super) fn fly_on_foot(
     sensors: Query<Entity, With<Sensor>>,
     gravity: Option<Res<Gravity>>,
     traveling: Option<Res<TravelingTo>>,
+    bodies: Query<(&ChildOf, &bevy_symbios_avatar::AvatarBody), With<super::rigged::RiggedRoot>>,
     // The world's colliders, then the body: the casts read every collider's
     // rotation, which the flight writes on its own.
     mut world: ParamSet<(SpatialQuery, FlyingBody)>,
@@ -1091,12 +1107,8 @@ pub(super) fn fly_on_foot(
         }
         return;
     };
-    // A body with wings lying along its capsule eases its take-off in (#1877); a
-    // beast without any wearing a flight section flies as the prototype flew it.
     let flier = crate::pds::avatar::locomotion::worn_flier(&live.0);
-    let wings = Wings::of(params, p)
-        .lying(p.is_lying() && flier.is_some())
-        .rears(flier.is_some_and(|by| by.is_beast()));
+    let wings = Wings::of(params, p).worn(flier, p);
     let pull = gravity
         .as_deref()
         .map_or(Gravity::default().0, |gravity| gravity.0);
@@ -1114,21 +1126,46 @@ pub(super) fn fly_on_foot(
     let touching = contacts
         .as_deref()
         .is_some_and(|contacts| super::resting_on(contacts, &sensors, body, LAND_NORMAL_Y));
-    let in_water = water_state(
-        false,
-        at.y,
-        Vec2::new(at.x, at.z),
-        WaterColumn::of(p),
-        &water_surfaces,
-    ) != WaterState::Dry;
+    let rig = bodies
+        .iter()
+        .find(|(child_of, _)| child_of.parent() == body)
+        .map(|(_, drawn)| &drawn.avatar.rig);
+    let column = WaterColumn::of(p).floating(rig);
+    let water = |was| {
+        let over = Vec2::new(at.x, at.z);
+        water_state(was, at.y, over, column, &water_surfaces)
+    };
+    // **A bird comes down on the water and not into it** (engine #587): it flies
+    // until the water would carry it, flares for it as it does for a top, and
+    // leaves it as it leaves the ground, from wherever it floats. In the water it
+    // is not falling, however fast it came down: its wings stay shut.
+    let grounded = flight.mode == FlightMode::Ground;
+    let (in_water, afloat, carried) = if column.floats.is_some() {
+        let swims = |state| matches!(state, WaterState::Swimming { .. });
+        let afloat = matches!(water(true), WaterState::Swimming { depth }
+            if column.dived(depth + column.drop) == 0.0);
+        // Not as it leaves it, which starts from where it floats.
+        let in_water = moving.y <= 0.0 && swims(water(false));
+        (in_water, grounded && afloat, grounded && swims(water(true)))
+    } else {
+        (water(false) != WaterState::Dry, false, false)
+    };
+    let approach = approach
+        .into_iter()
+        .chain(
+            (flight.mode.airborne() && flight.mode != FlightMode::Land)
+                .then(|| approach_water(at, moving, column, &water_surfaces))
+                .flatten(),
+        )
+        .min_by(|a, b| a.tau.total_cmp(&b.tau));
     let now = Reading {
         position: at,
         velocity: moving,
         facing: heading_of(rotated),
         // On a hill the ground is further under its middle than the probe
         // reaches (#2036).
-        on_ground: on_ground || (flight.mode == FlightMode::Ground && touching),
-        resting: touching || near_top,
+        on_ground: on_ground || afloat || (grounded && touching),
+        resting: touching || near_top || carried,
         approach,
         in_water,
         gravity: -pull.y,
@@ -1231,6 +1268,27 @@ fn top_under(spatial: &SpatialQuery, at: Vec3, wings: &Wings, filter: &SpatialQu
             filter,
         )
         .is_some_and(|hit| hit.normal1.y >= LAND_NORMAL_Y)
+}
+
+/// Where a bird at `at` moving at `velocity` comes down on the water, if it does
+/// within [`LOOK_AHEAD_S`]: as it would float there, its feet under the surface.
+fn approach_water(
+    at: Vec3,
+    velocity: Vec3,
+    column: WaterColumn,
+    water: &WaterSurfaces,
+) -> Option<Approach> {
+    let line = column.floats?;
+    if velocity.y >= 0.0 || velocity.length() < 0.5 {
+        return None;
+    }
+    let feet = at - Vec3::Y * column.drop;
+    let (_, level) = water.surface_at(feet)?;
+    let tau = (feet.y + line - level) / -velocity.y;
+    let point = feet + velocity * tau;
+    // Over water still where it comes down.
+    ((0.0..=LOOK_AHEAD_S).contains(&tau) && water.surface_at(point).is_some())
+        .then_some(Approach { tau, point })
 }
 
 /// The top a body at `at` moving at `velocity` closes on, within its capture

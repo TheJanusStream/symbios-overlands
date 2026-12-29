@@ -382,7 +382,10 @@ pub(in crate::player) fn fill_rigged_drive(
         if let Some(p) = on_foot {
             trail.rehung = p.is_lying() || not_a_person;
         }
-        let column = on_foot.map(WaterColumn::of);
+        // And a bird floats at its own line (engine #587), the drawn rig's: the
+        // same number its controller reads.
+        let column =
+            on_foot.map(|p| WaterColumn::of(p).floating(body.map(|body| &body.avatar.rig)));
         let hung = column.map_or(root.translation.y - trail.lift, |column| -column.drop);
         let half_height = -hung;
         let was_swimming = drive.swimming;
@@ -396,6 +399,14 @@ pub(in crate::player) fn fill_rigged_drive(
             };
             matches!(state, WaterState::Swimming { .. })
         });
+        // A bird on its wings has left the water it sat on, its feet still in it
+        // (engine #587).
+        if drive.swimming
+            && column.is_some_and(|column| column.floats.is_some())
+            && trail.aloft.flies(flight.0)
+        {
+            drive.swimming = false;
+        }
         // **Travel against facing, for a body looking out of its own eyes**
         // (#1746). In first person a walker faces where the eyes look and A,
         // D and S step it sideways and back, so its stride is read off its
@@ -491,7 +502,22 @@ pub(in crate::player) fn fill_rigged_drive(
         let top = column.map_or(position.y + half_height, |column| {
             position.y - column.drop + column.height
         });
+        // How far its feet are under it, and how far a bird has dived: the engine
+        // swims it another way there.
+        let submerged = surface.map_or(0.0, |surface_y| surface_y - feet);
+        drive.under = match column {
+            Some(column) if drive.swimming => column.dived(submerged),
+            _ => 0.0,
+        };
+        let floats = column.and_then(|column| column.floats);
         let target = match (drive.swimming, surface, body, pose) {
+            // **A bird sits on the water** (engine #587): its chassis floats at its
+            // line, so there is next to nothing to lift - but for one whose feet
+            // the ground holds up in water a little too shallow to float in, which
+            // is let down to it. Under water it is where its chassis is.
+            (true, Some(_), _, _) if floats.is_some() => {
+                floats.map_or(0.0, |line| (submerged - line).min(0.0))
+            }
             // A body landed this frame has no pose to read yet: a lift it
             // carried over holds, rather than sagging for the frame.
             (_, _, Some(_), None) => trail.lift,

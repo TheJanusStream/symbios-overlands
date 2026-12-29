@@ -859,6 +859,17 @@ pub struct LocalSettings {
     /// what it was rolled from; held against these, it can be named the next
     /// day and its lines are there to go on from.
     pub avatar_recipes: Vec<String>,
+    /// How many worlds the window for new worlds shows at a time, and how many
+    /// figures the one for new avatars (#2136). Each window goes by the nearest
+    /// number it offers.
+    pub new_worlds_shown: u8,
+    pub new_avatars_shown: u8,
+}
+
+impl LocalSettings {
+    /// What the two windows show until somebody chooses another number.
+    pub const NEW_WORLDS_SHOWN: u8 = 6;
+    pub const NEW_AVATARS_SHOWN: u8 = 9;
 }
 
 /// How much of a room's authored contact effects a visitor accepts
@@ -961,6 +972,8 @@ impl Default for LocalSettings {
             see_through: true,
             own_land_card: crate::ui::own_land::OwnLandCard::default(),
             avatar_recipes: Vec::new(),
+            new_worlds_shown: Self::NEW_WORLDS_SHOWN,
+            new_avatars_shown: Self::NEW_AVATARS_SHOWN,
         }
     }
 }

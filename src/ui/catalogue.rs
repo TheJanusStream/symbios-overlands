@@ -1125,9 +1125,10 @@ pub fn catalogue_ui(
         }
     }
     if let Some(blueprint) = look_request.and_then(WorldEntry::blueprint)
-        && let (Some(new_world), Some(player)) = (worlds.new_world.as_mut(), session.as_deref())
+        && session.is_some()
+        && let Some(new_world) = worlds.new_world.as_mut()
     {
-        new_world.open_on(blueprint, &player.did, time.elapsed_secs_f64(), &mut panels);
+        new_world.open_on(blueprint, &mut panels);
         open = false;
     }
     if panels.catalogue && !open {

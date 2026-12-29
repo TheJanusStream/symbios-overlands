@@ -8,9 +8,11 @@ use crate::seeded::{
     ThemeArchetype, scene::theme_biomes,
 };
 use crate::ui::rolling::Dice;
-use crate::ui::rolling::history::TILES;
 use crate::ui::rolling::lines::{Choice, Lock};
 use crate::worlds::{Light, light};
+
+/// How many worlds have one square of Berlin among them, where one may be.
+const A_DOZEN: usize = 12;
 
 /// A line of the window, but for the sliders.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -221,14 +223,32 @@ impl Picks {
         }
     }
 
-    /// Six new worlds: `made` with what is locked, and with `alike` all that
-    /// can be said of it in words.
+    /// `count` new worlds: `made` with what is locked, and with `alike` all
+    /// that can be said of it in words.
+    pub fn roll(
+        &self,
+        made: &Blueprint,
+        alike: bool,
+        count: usize,
+        dice: &mut Dice,
+    ) -> Vec<Blueprint> {
+        self.more(made, alike, &[], count, dice)
+    }
+
+    /// [`Self::roll`], beside those that are `there` already.
     ///
-    /// With the ground open one of them may be a square of Berlin, as one
-    /// unsaved world in four is; more would be six maps of one city. The
+    /// With the ground open one in a dozen may be a square of Berlin, as one
+    /// unsaved world in four is; more would be so many maps of one city. The
     /// others are drawn apart: of a few draws the one that shares the least
     /// with those before it.
-    pub fn roll(&self, made: &Blueprint, alike: bool, dice: &mut Dice) -> Vec<Blueprint> {
+    pub fn more(
+        &self,
+        made: &Blueprint,
+        alike: bool,
+        there: &[Blueprint],
+        count: usize,
+        dice: &mut Dice,
+    ) -> Vec<Blueprint> {
         let mut holds = self.holds;
         let mut borough = self.borough;
         if alike {
@@ -254,12 +274,12 @@ impl Picks {
         let keeps_ground = self.ground || alike;
         let all_berlin = in_berlin && (keeps_ground || borough != Hold::Roll);
         let no_berlin = !in_berlin && keeps_ground || self.own_is_locked();
-        let mut rolled: Vec<Blueprint> = Vec::with_capacity(TILES);
-        while rolled.len() < TILES {
+        let mut rolled = there.to_vec();
+        while rolled.len() < there.len() + count {
             let seed = dice.next();
-            let met = rolled.iter().any(|one| one.berlin().is_some());
-            let berlin =
-                all_berlin || !no_berlin && !met && Blueprint::for_seed(seed).berlin().is_some();
+            let met = rolled.iter().filter(|one| one.berlin().is_some()).count();
+            let may = !no_berlin && met <= rolled.len() / A_DOZEN;
+            let berlin = all_berlin || may && Blueprint::for_seed(seed).berlin().is_some();
             rolled.push(if berlin {
                 Blueprint::Berlin(self.quarter_from(seed, borough, holds.theme))
             } else {
@@ -291,7 +311,7 @@ impl Picks {
                 Blueprint::Own(best)
             });
         }
-        rolled
+        rolled.split_off(there.len())
     }
 
     /// The quarter there is, drawn from `seed` but for what is kept of it.
@@ -661,6 +681,7 @@ fn why_not(recipe: &Recipe, part: Part) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::TILES;
     use super::*;
 
     fn own(blueprint: &Blueprint) -> Recipe {
@@ -736,7 +757,7 @@ mod tests {
             let harbour = picks.choose(Pick::Land(LandKind::Harbour), &made, &mut dice);
             picks.look_at(&harbour);
             assert_eq!(picks.lock(Part::Land), Lock::Kind);
-            for rolled in picks.roll(&harbour, false, &mut dice) {
+            for rolled in picks.roll(&harbour, false, TILES, &mut dice) {
                 assert_eq!(own(&rolled).land, LandKind::Harbour);
             }
             let picks = Picks::new(&made);
@@ -762,7 +783,7 @@ mod tests {
             assert!(is_picked(pick, &next), "{pick:?}");
             assert_eq!(picks.lock(Part::Game), Lock::Kind);
             picks.look_at(&next);
-            for rolled in picks.roll(&next, false, &mut dice) {
+            for rolled in picks.roll(&next, false, TILES, &mut dice) {
                 assert!(is_picked(pick, &rolled), "{pick:?}");
             }
             let anew = own(&picks.reroll(Part::Game, &next, &mut dice));
@@ -799,7 +820,7 @@ mod tests {
         for seed in 0..100 {
             let made = Blueprint::for_seed(seed);
             let picks = Picks::new(&made);
-            let rolled = picks.roll(&made, false, &mut dice);
+            let rolled = picks.roll(&made, false, TILES, &mut dice);
             assert_eq!(rolled.len(), TILES);
             let of_berlin = rolled.iter().filter(|one| one.berlin().is_some()).count();
             assert!(of_berlin <= 1);
@@ -810,7 +831,7 @@ mod tests {
                     .filter(|other| other.scene().theme == one.scene().theme)
                     .count();
             }
-            for more in picks.roll(&made, true, &mut dice) {
+            for more in picks.roll(&made, true, TILES, &mut dice) {
                 assert_eq!(more.berlin().is_some(), made.berlin().is_some());
                 assert_eq!(more.scene().theme, made.scene().theme);
             }
@@ -820,6 +841,25 @@ mod tests {
             "{berlins} rolls of 100 have Berlin"
         );
         assert!(alike < 40, "{alike} pairs of one style in 100 rolls");
+    }
+
+    /// However many are shown, a roll has them all and they stay apart from
+    /// each other, and more of them are apart from those there were.
+    #[test]
+    fn many_worlds_are_of_many_kinds() {
+        let mut dice = Dice::shaken(6.0, 7);
+        for seed in 0..20 {
+            let made = Blueprint::for_seed(seed);
+            let picks = Picks::new(&made);
+            let mut rolled = picks.roll(&made, false, 9, &mut dice);
+            rolled.extend(picks.more(&made, false, &rolled, 15, &mut dice));
+            assert_eq!(rolled.len(), 24);
+            assert!(rolled.iter().filter(|one| one.berlin().is_some()).count() <= 2);
+            let mut themes: Vec<_> = rolled.iter().map(|one| one.scene().theme).collect();
+            themes.sort_unstable_by_key(|theme| *theme as usize);
+            themes.dedup();
+            assert!(themes.len() >= 12, "{} styles in 24", themes.len());
+        }
     }
 
     /// In Berlin the borough and the style are kept like any line, and the
@@ -836,7 +876,7 @@ mod tests {
         let style = Pick::Style(ThemeArchetype::Medieval);
         let dressed = picks.choose(style, &spandau, &mut dice);
         picks.look_at(&dressed);
-        let rolled = picks.roll(&dressed, false, &mut dice);
+        let rolled = picks.roll(&dressed, false, TILES, &mut dice);
         for one in &rolled {
             assert!(is_picked(Pick::Borough(Borough::Spandau), one));
             assert!(is_picked(style, one));

@@ -1,6 +1,7 @@
-//! The window for new avatars (#2121): nine of them at a time as small
-//! figures, what each is made of as lines to choose, roll or lock, one of them
-//! large and turning under the mouse, and any of them tried on.
+//! The window for new avatars (#2121): some of them at a time as small
+//! figures, as many as one likes to see (#2136), what each is made of as lines
+//! to choose, roll or lock, one of them large and turning under the mouse, and
+//! any of them tried on.
 //!
 //! It opens from the Avatar editor, which steps aside for it. Opening changes
 //! nothing. What somebody tries on is theirs live and unsaved, as everything
@@ -35,12 +36,15 @@ use crate::figure_studio::{Sitter, Ticket};
 use crate::pds::AvatarRecord;
 use crate::pds::avatar::looks::{Look, Offers, Search};
 use crate::seeded::{AvatarPart, AvatarRecipe};
+use crate::state::LocalSettings;
 use crate::ui::rolling::Dice;
+use crate::ui::rolling::count;
 use crate::ui::rolling::history::Rolls;
 use picks::Picks;
 
-/// How many figures a roll has.
-const FIGURES: usize = 9;
+/// How many figures a roll has for somebody who never chose another number, and
+/// for the agent client, which reads of them.
+const FIGURES: usize = LocalSettings::NEW_AVATARS_SHOWN as usize;
 
 /// One of the figures: rolled, or the avatar somebody wears that no recipe
 /// says.
@@ -144,7 +148,7 @@ struct Viewed {
 #[derive(Default)]
 struct Pictures {
     /// The last finished figure at each tile's place, and the large one's.
-    had: [Option<Ticket>; FIGURES],
+    had: [Option<Ticket>; count::MOST],
     /// While a slider moves, the one step of it whose picture is made: the
     /// next begins when it is there, or none would ever be.
     step: Option<Candidate>,
@@ -168,6 +172,8 @@ impl Pictures {
 #[derive(Resource)]
 pub struct NewAvatar {
     exploring: Option<Exploring>,
+    /// How many are shown at a time.
+    count: usize,
     /// Whether what the owner made themselves comes along.
     keeps_own: bool,
     /// The recipe as text, while it is shown, and why it could not be read.
@@ -178,7 +184,8 @@ pub struct NewAvatar {
     searching: Option<Searching>,
     /// What there is to choose, for the kinds that were looked at last.
     offers: Vec<Offers>,
-    /// The window opened this frame: its picked tile gets the keyboard.
+    /// The window opened this frame, or its tiles moved: the picked one gets
+    /// the keyboard.
     opened: bool,
     /// The Avatar editor was open before, and comes back after.
     from_editor: bool,
@@ -190,6 +197,7 @@ impl Default for NewAvatar {
     fn default() -> Self {
         Self {
             exploring: None,
+            count: FIGURES,
             keeps_own: true,
             text: None,
             worn: wear::Worn::default(),
@@ -231,8 +239,8 @@ impl NewAvatar {
             if let Some(worn) = worn
                 && one.rolls.find(&worn).is_none()
             {
-                let tiles = Self::first(worn, salt, &one.picks, &mut one.dice);
-                one.rolls.roll(tiles.0);
+                let tiles = Self::first(worn, salt, &one.picks, self.count, &mut one.dice);
+                one.rolls.roll(tiles.0, false);
                 one.rolls.pick(tiles.1);
                 one.look_at_picked();
                 self.pictures = Pictures::default();
@@ -243,7 +251,7 @@ impl NewAvatar {
         let picks = Picks::default();
         let mut dice = Dice::shaken(now, salt);
         let worn = worn.unwrap_or(Candidate::Rolled(own));
-        let (tiles, picked) = Self::first(worn, salt, &picks, &mut dice);
+        let (tiles, picked) = Self::first(worn, salt, &picks, self.count, &mut dice);
         let mut rolls = Rolls::new(tiles);
         rolls.pick(picked);
         let mut exploring = Exploring {
@@ -264,6 +272,7 @@ impl NewAvatar {
         worn: Candidate,
         salt: u64,
         picks: &Picks,
+        count: usize,
         dice: &mut Dice,
     ) -> (Vec<Candidate>, usize) {
         let from = worn.recipe().copied();
@@ -272,11 +281,48 @@ impl NewAvatar {
         if from.is_none() {
             tiles.push(Candidate::Rolled(own));
         }
-        let rolled = picks.roll(&from.unwrap_or(own), false, dice);
-        tiles.extend(rolled.into_iter().map(Candidate::Rolled));
-        tiles.truncate(FIGURES);
+        let missing = count.saturating_sub(tiles.len());
+        let rolled = beside(&tiles, picks, &from.unwrap_or(own), false, missing, dice);
+        tiles.extend(rolled);
         (tiles, usize::from(from.is_none()))
     }
+
+    /// The open page has as many figures as are to be shown: more are rolled
+    /// with what is locked, and like the others where those are all alike.
+    fn fill(&mut self) {
+        let Some(exploring) = &mut self.exploring else {
+            return;
+        };
+        let made = exploring.recipe();
+        let Exploring {
+            rolls, picks, dice, ..
+        } = exploring;
+        let moved = rolls.show(self.count, |page, missing| {
+            beside(&page.tiles, picks, &made, page.is_alike(), missing, dice)
+        });
+        if moved {
+            // Others stand there now: nobody's picture stands in for theirs.
+            self.pictures.had = default();
+            self.opened = true;
+        }
+    }
+}
+
+/// `count` more figures round `made`, beside those that are `there`.
+fn beside(
+    there: &[Candidate],
+    picks: &Picks,
+    made: &AvatarRecipe,
+    alike: bool,
+    count: usize,
+    dice: &mut Dice,
+) -> Vec<Candidate> {
+    let there: Vec<AvatarRecipe> = there
+        .iter()
+        .filter_map(|one| one.recipe().copied())
+        .collect();
+    let rolled = picks.more(made, alike, &there, count, dice);
+    rolled.into_iter().map(Candidate::Rolled).collect()
 }
 
 #[cfg(test)]

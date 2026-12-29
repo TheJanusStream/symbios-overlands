@@ -13,8 +13,6 @@ use crate::seeded::{
 use crate::ui::rolling::Dice;
 use crate::ui::rolling::lines::{Choice, Lock};
 
-use super::FIGURES;
-
 /// The word for a person's style while none was chosen: it shows in nothing.
 pub(super) const ANY_STYLE: &str = "Any";
 
@@ -217,15 +215,33 @@ impl Picks {
         self.holds.kind == Hold::Exact && all.all(|line| self.holds(line))
     }
 
-    /// Nine new avatars: `made` with what is locked, and with `alike` all that
-    /// is seen of it from afar.
+    /// `count` new avatars: `made` with what is locked, and with `alike` all
+    /// that is seen of it from afar.
+    pub fn roll(
+        &self,
+        made: &AvatarRecipe,
+        alike: bool,
+        count: usize,
+        dice: &mut Dice,
+    ) -> Vec<AvatarRecipe> {
+        self.more(made, alike, &[], count, dice)
+    }
+
+    /// [`Self::roll`], beside those that are `there` already.
     ///
     /// Whatever is locked is on every one of them, so with a lock on hair all
     /// are people. Else they are drawn apart: of a few draws the one of whose
     /// family there are the fewest, so that people, animals and every sort of
     /// craft are on each page; up to three of them people, of whom no two are
     /// alike.
-    pub fn roll(&self, made: &AvatarRecipe, alike: bool, dice: &mut Dice) -> Vec<AvatarRecipe> {
+    pub fn more(
+        &self,
+        made: &AvatarRecipe,
+        alike: bool,
+        there: &[AvatarRecipe],
+        count: usize,
+        dice: &mut Dice,
+    ) -> Vec<AvatarRecipe> {
         let mut holds = self.seen_on(made);
         if self.keeps_kind(made).is_some() {
             holds.kind = Hold::Exact;
@@ -234,7 +250,7 @@ impl Picks {
             let mut like = made.like_this();
             let held = |part: AvatarPart| holds.parts[part as usize];
             if held(AvatarPart::Hair) && held(AvatarPart::Clothes) {
-                // Nine in the same clothes and hair would be one nine times:
+                // All in the same clothes and hair would be one many times:
                 // the body in them is what is left to differ.
                 like.parts[AvatarPart::Frame as usize] = false;
                 like.parts[AvatarPart::Age as usize] = false;
@@ -250,8 +266,8 @@ impl Picks {
                 ..like
             };
         }
-        let mut rolled: Vec<AvatarRecipe> = Vec::with_capacity(FIGURES);
-        while rolled.len() < FIGURES {
+        let mut rolled = there.to_vec();
+        while rolled.len() < there.len() + count {
             let mut best: Option<((usize, usize), u64)> = None;
             // A seed says its own kind for next to nothing.
             for _ in 0..200 {
@@ -292,7 +308,7 @@ impl Picks {
                 }
             });
         }
-        rolled
+        rolled.split_off(there.len())
     }
 
     /// `made` with `line` alone rolled, so that something is seen of it; `looks`

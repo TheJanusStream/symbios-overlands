@@ -46,6 +46,8 @@ pub enum MovementMode {
     /// Head below the surface: Space rises, Shift/C descends, and the
     /// jump ray never runs (#1241 f160).
     Swimming,
+    /// A bird on the water: Space takes it off, Shift/C dives (engine #587).
+    Floating,
     /// Feet below the surface, head above: same keys, slower (#1241 f160).
     Wading,
 }
@@ -62,6 +64,7 @@ impl MovementMode {
             }
             Self::HeldStill => "Held still while a gizmo is aimed · Esc releases",
             Self::Swimming => "Swimming · Space rises · Shift descends",
+            Self::Floating => "Floating · Space takes off · Shift dives",
             Self::Wading => "Wading · slower going",
         }
     }
@@ -85,6 +88,7 @@ pub fn movement_mode(
     unrecognised_preset: bool,
     held_still: bool,
     water: WaterState,
+    takes_off: bool,
 ) -> Option<MovementMode> {
     if unrecognised_preset {
         return Some(MovementMode::UnrecognisedPreset);
@@ -93,6 +97,7 @@ pub fn movement_mode(
         return Some(MovementMode::HeldStill);
     }
     match water {
+        WaterState::Swimming { .. } if takes_off => Some(MovementMode::Floating),
         WaterState::Swimming { .. } => Some(MovementMode::Swimming),
         WaterState::Wading { .. } => Some(MovementMode::Wading),
         WaterState::Dry => None,
@@ -125,6 +130,7 @@ pub fn movement_mode_ui(
         unrecognised,
         avatar_editor.holds_avatar_still(),
         movement.water,
+        movement.takes_off,
     );
     if mode.is_none() && !movement.camera_submerged {
         return;
@@ -201,24 +207,26 @@ mod tests {
     fn the_most_total_mode_wins_and_dry_says_nothing() {
         let swimming = WaterState::Swimming { depth: 1.0 };
         assert_eq!(
-            movement_mode(true, true, swimming),
+            movement_mode(true, true, swimming, true),
             Some(MovementMode::UnrecognisedPreset),
             "no drive system exists; nothing else the banner could say is true"
         );
         assert_eq!(
-            movement_mode(false, true, swimming),
+            movement_mode(false, true, swimming, true),
             Some(MovementMode::HeldStill),
             "a frozen body is not swimming, it is parked in water"
         );
         assert_eq!(
-            movement_mode(false, false, swimming),
+            movement_mode(false, false, swimming, false),
             Some(MovementMode::Swimming)
         );
         assert_eq!(
-            movement_mode(false, false, WaterState::Wading { depth: 0.4 }),
+            movement_mode(false, false, WaterState::Wading { depth: 0.4 }, false),
             Some(MovementMode::Wading)
         );
-        assert_eq!(movement_mode(false, false, WaterState::Dry), None);
+        assert_eq!(movement_mode(false, false, WaterState::Dry, false), None);
+        let floating = movement_mode(false, false, swimming, true);
+        assert_eq!(floating, Some(MovementMode::Floating));
     }
 
     /// #1241 f160. The remap is the whole point of the swimming line:
@@ -227,9 +235,11 @@ mod tests {
     /// dives and presses Shift to run sinks instead.
     #[test]
     fn the_swimming_line_names_both_remapped_keys() {
-        let line = MovementMode::Swimming.line();
-        assert!(line.contains("Space"), "{line}");
-        assert!(line.contains("Shift"), "{line}");
+        for mode in [MovementMode::Swimming, MovementMode::Floating] {
+            let line = mode.line();
+            assert!(line.contains("Space"), "{line}");
+            assert!(line.contains("Shift"), "{line}");
+        }
     }
 
     /// #1240 f170. The freeze is entered by an innocuous click in a list

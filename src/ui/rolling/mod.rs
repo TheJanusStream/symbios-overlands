@@ -1,5 +1,5 @@
 //! Exploring what can be rolled (#2119): the pieces of a window that shows
-//! six candidates at a time, lets a person keep the lines they like and roll
+//! some candidates at a time, lets a person keep the lines they like and roll
 //! the rest, and never loses anything they have seen. The window for new
 //! worlds ([`crate::ui::new_world`]) is made of them.
 //!
@@ -11,6 +11,7 @@
 //!   a time and kept while there is room;
 //! * [`grid`] - the candidates as tiles, picked by pointer or keyboard, and
 //!   the strip of earlier rolls;
+//! * [`count`] - how many of them there are at a time;
 //! * [`lines`] - a line of what a candidate is made of, with its drop-down,
 //!   its die and its lock of two or three states, and the row of a slider;
 //! * [`bar`] - the slim bar while somebody tries a candidate out.
@@ -21,6 +22,7 @@
 //! one out does.
 
 pub(crate) mod bar;
+pub(crate) mod count;
 pub(crate) mod grid;
 pub(crate) mod history;
 pub(crate) mod lines;

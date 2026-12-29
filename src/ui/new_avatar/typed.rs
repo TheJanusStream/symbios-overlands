@@ -79,7 +79,8 @@ impl NewAvatar {
         if picks.nothing_to_roll(&from) {
             return Err("all of it is kept, so there is nothing to roll".to_owned());
         }
-        Ok(picks.roll(&from, false, &mut Dice::shaken(now, salt)))
+        let mut dice = Dice::shaken(now, salt);
+        Ok(picks.roll(&from, false, super::FIGURES, &mut dice))
     }
 
     /// The avatar `recipe` says as `did`, who wears `worn`, would put it on:

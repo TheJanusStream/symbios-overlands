@@ -78,6 +78,8 @@
 //!   hand.
 
 #[cfg(test)]
+mod afloat_tests;
+#[cfg(test)]
 mod air_fleet;
 mod airplane;
 pub mod attachments;
@@ -709,6 +711,9 @@ impl Plugin for PlayerPlugin {
 pub struct LocalMovement {
     /// Dry / wading / swimming, from `humanoid_water_state`.
     pub water: humanoid::WaterState,
+    /// It sits on the water, and Space takes it off from there: a bird that
+    /// flies (engine #587). Under the water Space lets it up as it does others.
+    pub takes_off: bool,
     /// The unshifted walk this body actually walks at (m/s), derived from
     /// the built rig - `None` until the rigged body lands. Read by the
     /// locomotion editor so the Run slider can say when it has been

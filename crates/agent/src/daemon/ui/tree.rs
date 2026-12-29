@@ -610,6 +610,11 @@ impl Walker<'_> {
                 .filter(|l| !l.trim().is_empty())
                 .map(str::to_owned);
             let words = matches!(draft.kind, Kind::Text | Kind::Row);
+            // A combo box has no words but its choice, and egui says which
+            // stand for it when it was given a label (#2137).
+            let labelled = (draft.kind == Kind::ComboBox && label.is_none())
+                .then(|| self.labelled(node))
+                .flatten();
             let name = if words {
                 node.value().map(|v| shown(v.trim()))
             } else if draft.kind == Kind::TextField {
@@ -620,9 +625,9 @@ impl Walker<'_> {
                         .map(str::to_owned)
                 })
             } else {
-                label.clone()
+                label.clone().or_else(|| labelled.clone())
             };
-            let caption = if words {
+            let caption = if words || labelled.is_some() {
                 None
             } else {
                 self.caption(draft.node, rect)
@@ -676,6 +681,13 @@ impl Walker<'_> {
         }
         number_the_duplicates(&mut entries);
         entries
+    }
+
+    /// The words egui says a control is labelled by.
+    fn labelled(&self, node: &Node) -> Option<String> {
+        let by = node.labelled_by().iter();
+        by.filter_map(|id| self.nodes.get(id))
+            .find_map(|n| words_of(n))
     }
 
     /// The words a person reads a control by, when it has none of its own
