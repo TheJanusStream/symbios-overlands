@@ -250,8 +250,11 @@ pub(super) fn read_driver(said: &str) -> Result<RiggedAvatar, String> {
     parse_driver(&text)
 }
 
-/// `record` to be driven, if it is a car or goes on foot.
-fn drivable(record: AvatarRecord) -> Result<RiggedAvatar, String> {
+/// `record` to be driven, if it is a car or goes on foot - on the collider and
+/// with the flight its body takes, as the game reads every record: a person
+/// saved in wings by a client that knew no flight flies here too.
+fn drivable(mut record: AvatarRecord) -> Result<RiggedAvatar, String> {
+    crate::pds::avatar::locomotion::restore_body_shape(&mut record);
     match (&record.body, &record.locomotion) {
         (AvatarBody::Generator(_), LocomotionConfig::Car(_))
         | (AvatarBody::Rigged(_), LocomotionConfig::Humanoid(_)) => Ok(RiggedAvatar {
@@ -820,6 +823,14 @@ mod tests {
         );
         let fly = read_driver("7:kind=bug/dragonfly").expect("a dragonfly flies");
         assert!(matches!(&fly.record.locomotion,
+            LocomotionConfig::Humanoid(p) if p.flight.is_some()));
+        // Saved by a client that knew no flight, it flies all the same.
+        let mut grounded = fly.record;
+        if let LocomotionConfig::Humanoid(p) = &mut grounded.locomotion {
+            p.flight = None;
+        }
+        let again = drivable(grounded).expect("it still goes on foot");
+        assert!(matches!(&again.record.locomotion,
             LocomotionConfig::Humanoid(p) if p.flight.is_some()));
         assert!(read_driver("7:kind=boat").is_err());
         assert!(read_driver("no such file").is_err());

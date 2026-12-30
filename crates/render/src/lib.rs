@@ -160,6 +160,7 @@ inventory::submit! { symbios_overlands::catalogue::ForTests(&overlands_catalogue
 inventory::submit! { symbios_overlands::worlds::ForTests(&overlands_worlds::WORLDS) }
 
 mod ambient_wav;
+mod cast;
 mod cover;
 mod driver;
 mod editor;
@@ -870,6 +871,16 @@ struct WalkerArgs {
     /// and `--walker-outfit` dress the seeded bodies only.
     #[arg(long, value_name = "FILE", requires = "world")]
     walker_avatar: Option<String>,
+    /// With `--world`: one more body on foot by name (#2059), beside a
+    /// `--walker`, a `--driver` or nobody; repeat it for more. It is
+    /// `WHO x,z>BEARING`, who being a file or a recipe as for `--driver`, the
+    /// place where it is on the first frame and the compass bearing it looks
+    /// along. Then `walk=1.2` for a pace along that bearing (it stands
+    /// without), `for=3` to stop after three seconds, and `do=Greeting@3.5`
+    /// for a gesture at that second, as many as wanted. `--focus walker`
+    /// follows the first of them where nobody walks.
+    #[arg(long, value_name = "MEMBER", requires = "world", action = clap::ArgAction::Append)]
+    cast: Vec<String>,
     /// With `--walker`: walking pace, metres per second (default 1.4).
     #[arg(long, default_value_t = 1.4)]
     walker_pace: f32,
@@ -1984,7 +1995,7 @@ pub fn run() {
         app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin);
     }
     // Whether there are walkers, for the physics they rest on (#1833).
-    let walks = walker.is_some();
+    let walks = walker.is_some() || !args.walk.cast.is_empty();
     if let Subject::World(spec) = &subject {
         world::register(&mut app, spec, walker);
         if let Some(quality) = args.look.grass {
@@ -2113,6 +2124,17 @@ pub fn run() {
     app.add_systems(Update, headless::dress_wear_bodies);
     if let Some(body) = file_body {
         app.insert_resource(rigged::FileBody::new(body));
+    }
+    if let Some(cast) = cast::build_or_exit(&args.walk.cast) {
+        app.insert_resource(cast).add_systems(
+            Update,
+            (
+                cast::spawn.run_if(resource_exists::<headless::ClipTiming>),
+                cast::act
+                    .after(world::step_walkers)
+                    .before(AvatarSystems::Animate),
+            ),
+        );
     }
     let [br, bg, bb] = args
         .backdrop

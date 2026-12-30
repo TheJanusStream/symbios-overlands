@@ -233,6 +233,8 @@ pub(super) struct Walker {
     ramp: bool,
     /// Clock seconds at which the body starts moving.
     start: f32,
+    /// Clock seconds at which it stops again, if it does (`--cast`).
+    stops: Option<f32>,
     /// The rigged root carrying the [`Drive`].
     root: Entity,
     /// The first `--walker` seed: the body the rig follows.
@@ -706,13 +708,19 @@ pub(super) fn spawn_walker(
         };
         spawn_one_walker(
             &mut commands,
-            &spec,
-            &timing,
             &heightmap,
-            i,
             dressed,
-            from2,
-            dir2,
+            &Way {
+                from: from2,
+                dir: dir2,
+                face: spec.face,
+                pace: spec.pace,
+                ramp: spec.ramp,
+                start: timing.capture_start - spec.lead,
+                stops: None,
+                lead: i == 0,
+                eyes: spec.first_person && i == 0,
+            },
             &mut meshes,
             &mut materials,
             &mut images,
@@ -722,13 +730,30 @@ pub(super) fn spawn_walker(
 }
 
 /// A walker's body, built, and what it wears.
-struct Dressed {
+pub(super) struct Dressed {
     /// How the log names it.
-    name: String,
+    pub(super) name: String,
     /// What its idle and blinks are seeded with.
-    idle_seed: u64,
-    avatar: symbios_avatar::Avatar,
-    worn: Vec<ResolvedAttachment>,
+    pub(super) idle_seed: u64,
+    pub(super) avatar: symbios_avatar::Avatar,
+    pub(super) worn: Vec<ResolvedAttachment>,
+}
+
+/// How one body goes: what a [`Walker`] is made of beside the body itself.
+pub(super) struct Way {
+    pub(super) from: Vec2,
+    pub(super) dir: Vec2,
+    /// How far it faces to the left of its line, radians (`--walker-face`).
+    pub(super) face: f32,
+    pub(super) pace: f32,
+    pub(super) ramp: bool,
+    /// The clock's seconds it sets off at, and stops at if it does.
+    pub(super) start: f32,
+    pub(super) stops: Option<f32>,
+    /// Whether it is the body `--focus walker` follows.
+    pub(super) lead: bool,
+    /// Whether the picture is out of its own eyes (`--first-person`).
+    pub(super) eyes: bool,
 }
 
 /// The body the `nth` `--walker` recipe rolls, in its `--walker-outfit`, dressed in every `--walker-wear` item; `index`
@@ -789,31 +814,23 @@ fn walker_eyes(avatar: &symbios_avatar::Avatar) -> Vec3 {
     })
 }
 
-/// One body of the group, started at `from2` heading `dir2`, the lead if it
-/// is the first.
+/// One body on its `way`: its chassis.
 #[allow(clippy::too_many_arguments)]
-fn spawn_one_walker(
+pub(super) fn spawn_one_walker(
     commands: &mut Commands,
-    spec: &WalkerSpec,
-    timing: &ClipTiming,
     heightmap: &FinishedHeightMap,
-    index: usize,
     body: Dressed,
-    from2: Vec2,
-    dir2: Vec2,
+    way: &Way,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
     bindposes: &mut Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>,
-) {
-    let from = Vec3::new(
-        from2.x,
-        heightmap.world_height_at(from2.x, from2.y),
-        from2.y,
-    );
-    let dir = Vec3::new(dir2.x, 0.0, dir2.y);
+) -> Entity {
+    let Vec2 { x, y: z } = way.from;
+    let from = Vec3::new(x, heightmap.world_height_at(x, z), z);
+    let dir = Vec3::new(way.dir.x, 0.0, way.dir.y);
     // `--walker-face` (#1746): turned off the line to the left.
-    let face = Quat::from_rotation_y(spec.face) * dir;
+    let face = Quat::from_rotation_y(way.face) * dir;
     let chassis = commands
         .spawn((
             Transform::from_translation(from).looking_to(face, Vec3::Y),
@@ -836,7 +853,7 @@ fn spawn_one_walker(
         root.insert(PendingWear(body.worn));
     }
     let root = root.id();
-    let eyes = (spec.first_person && index == 0).then(|| walker_eyes(&body.avatar));
+    let eyes = way.eyes.then(|| walker_eyes(&body.avatar));
     spawn_avatar(
         commands,
         root,
@@ -861,12 +878,13 @@ fn spawn_one_walker(
         from,
         dir,
         face,
-        looks_out: spec.face != 0.0,
-        pace: spec.pace,
-        ramp: spec.ramp,
-        start: timing.capture_start - spec.lead,
+        looks_out: way.face != 0.0,
+        pace: way.pace,
+        ramp: way.ramp,
+        start: way.start,
+        stops: way.stops,
         root,
-        lead: index == 0,
+        lead: way.lead,
         rested: None,
     });
     info!(
@@ -877,10 +895,11 @@ fn spawn_one_walker(
         from.z,
         dir.x,
         dir.z,
-        spec.pace,
-        spec.face.to_degrees(),
-        timing.capture_start - spec.lead
+        way.pace,
+        way.face.to_degrees(),
+        way.start
     );
+    chassis
 }
 
 /// Move the walker along its line at the clock's pace and hand the driver
@@ -934,7 +953,9 @@ pub(super) fn step_walkers(
     };
     let level = spec.as_ref().is_some_and(|spec| spec.level);
     for (mut walker, mut transform) in &mut walkers {
-        let walked = (clock.elapsed - walker.start).max(0.0);
+        let stopped = walker.stops.is_some_and(|stops| clock.elapsed > stops);
+        let until = walker.stops.map_or(clock.elapsed, |s| s.min(clock.elapsed));
+        let walked = (until - walker.start).max(0.0);
         let (distance, speed) = if walker.ramp {
             ramped_walk(walked, walker.pace)
         } else {
@@ -969,7 +990,7 @@ pub(super) fn step_walkers(
         walker.rested = set_down.map(|_| y);
         *transform = placed(y);
         let at = transform.translation;
-        drive.velocity = if clock.elapsed > walker.start {
+        drive.velocity = if clock.elapsed > walker.start && !stopped {
             walker.dir * speed
         } else {
             Vec3::ZERO

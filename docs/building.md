@@ -818,6 +818,23 @@ its file says; `--walker-wear` and `--walker-outfit` dress the seeded bodies
 only. The file's body is built before the world compiles, so a body the
 engine cannot build is said in a second.
 
+`--cast "WHO x,z>BEARING"` (with `--world`, #2059) puts one more body on foot
+into the picture by name, in a place of its own; repeat it for more. `WHO` is a
+file or a recipe, as for `--driver`, and the place is where the body is on the
+first frame, looking along the compass bearing. It stands there, unless
+`walk=1.2` gives it a pace; `for=3` stops it after three seconds, and
+`do=Head_Nod@3.5` is a gesture at that second, as many as wanted (a body starts
+one every two seconds at most, so a closer one waits). The cast
+stands beside a `--walker`, a `--driver` or nobody, and in the last case
+`--focus walker` follows the first of it. So the lead comes down the lane and
+the steward at its side nods:
+
+```bash
+cargo run --profile test-release --bin render -- --world did:plc:x --world-record room.json \
+  --walker-avatar lead.json --walk-from=28,-1.6 --walk-to=66,2.8 \
+  --cast "steward.json 40,1.5>280 do=Head_Nod@2" --focus walker --frames 120 --fps 30
+```
+
 `--driver FILE` (with `--world`, #1546) drives a car through the world on
 the game's own physics and films it: the file's avatar (what `rec.py pull
 avatar` writes, or an `agent avatar get ""` answer; its body must be a car's)
