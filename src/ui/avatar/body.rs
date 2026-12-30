@@ -155,6 +155,9 @@ pub(super) fn copy_name(parent: &str, is_taken: impl Fn(&str) -> bool) -> String
 pub(super) struct WardrobeListing {
     /// `(rkey, record)` pairs in creation order, once a fetch has landed.
     pub entries: Option<Vec<(String, EngineAvatarRecord)>>,
+    /// Which version of each entry the account held then: a body worn from
+    /// the list takes its mark along for the save (#2088).
+    pub read: crate::pds::SavedMark,
     /// Whether a fetch is in flight, for the button's spinner text.
     pub fetching: bool,
     /// Why the last fetch failed, if it did (#1141). Without this a
@@ -661,6 +664,7 @@ fn draw_body_sections(
                                 {
                                     rig.avatar = rkey.clone();
                                     resolved_replace(rig, body.clone());
+                                    record.saved.note_wardrobe_body(&listing.read, rkey);
                                     outcome.changed = true;
                                     outcome.label = Some(format!("wear {name}"));
                                 }

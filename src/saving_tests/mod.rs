@@ -423,6 +423,81 @@ fn an_avatar_save_over_a_body_sculpted_elsewhere_asks() {
     assert_eq!(body_name(&load_avatar(&server)), "Mine");
 }
 
+/// A body picked from the wardrobe list and sculpted elsewhere since the list
+/// was read (#2088): the save stops and says so, whether the body was edited
+/// here or not. A list read again, and a key of its own, both save.
+#[test]
+fn a_listed_body_sculpted_elsewhere_is_not_saved_over() {
+    use crate::pds::avatar::wardrobe::{WardrobeList, list_wardrobe};
+    const DID: &str = "did:plc:guardlisted22222222222a";
+    const SECOND: &str = "3jzfcijpj2zb2";
+    const COPY: &str = "3jzfcijpj2zc2";
+    /// `mine` in the body the list holds at [`SECOND`].
+    fn pick(mine: &AvatarRecord, list: &WardrobeList) -> AvatarRecord {
+        let (rkey, body) = list
+            .bodies
+            .iter()
+            .find(|(rkey, _)| rkey == SECOND)
+            .expect("listed");
+        let mut picked = mine.clone();
+        let rig = picked.body.rigged_mut().expect("rigged");
+        rig.avatar = rkey.clone();
+        rig.resolved.as_mut().expect("resolved").body = body.clone();
+        picked.saved.note_wardrobe_body(&list.read, rkey);
+        picked
+    }
+    let list = |server: &Server| run(list_wardrobe(&server.client, DID)).expect("a list");
+    let saved_name = |server: &Server| {
+        let key = (WARDROBE_COLLECTION.to_owned(), SECOND.to_owned());
+        server.records()[&key]["name"].as_str().map(str::to_owned)
+    };
+
+    // Two bodies in the wardrobe, the first of them worn.
+    let (server, loaded) = a_saved_avatar(DID);
+    let mut second = loaded.clone();
+    second.body.rigged_mut().expect("rigged").avatar = SECOND.into();
+    rename_body(&mut second, "Second");
+    second.saved = landed(save_avatar(&server, &second, &loaded));
+    let mut mine = loaded;
+    mine.saved = landed(save_avatar(&server, &mine, &second));
+    let stale = list(&server);
+    assert_eq!(stale.bodies.len(), 2);
+
+    // Nobody touched it: it is saved as picked, and edited.
+    let mut picked = pick(&mine, &stale);
+    rename_body(&mut picked, "Picked");
+    picked.saved = landed(save_avatar(&server, &picked, &mine));
+    assert_eq!(saved_name(&server).as_deref(), Some("Picked"));
+    mine.saved = landed(save_avatar(&server, &mine, &picked));
+
+    // Sculpted elsewhere after the list was read.
+    let stale = list(&server);
+    server.edit(|records| {
+        let key = (WARDROBE_COLLECTION.to_owned(), SECOND.to_owned());
+        records.get_mut(&key).expect("there")["name"] = "Theirs".into();
+    });
+    for name in ["Picked", "Mine"] {
+        let mut picked = pick(&mine, &stale);
+        rename_body(&mut picked, name);
+        let why = save_avatar(&server, &picked, &mine).expect_err("held back");
+        assert!(
+            why.contains(name) && why.contains("another session"),
+            "{why}"
+        );
+        assert_eq!(saved_name(&server).as_deref(), Some("Theirs"));
+    }
+
+    // Kept beside it, and taken from a list read again.
+    let mut copy = pick(&mine, &stale);
+    copy.body.rigged_mut().expect("rigged").avatar = COPY.into();
+    copy.saved = landed(save_avatar(&server, &copy, &mine));
+    let mut again = pick(&copy, &list(&server));
+    assert_eq!(body_name(&again), "Theirs");
+    rename_body(&mut again, "Both");
+    landed(save_avatar(&server, &again, &copy));
+    assert_eq!(saved_name(&server).as_deref(), Some("Both"));
+}
+
 /// Saves of one session, one after another, never ask.
 #[test]
 fn an_avatar_saved_twice_by_one_session_is_no_question() {

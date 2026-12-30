@@ -636,22 +636,16 @@ pub(in crate::items) fn with_face(
 /// Mark a primitive kind solid so the spawner attaches its matching
 /// collider - structural pieces players can stand on or bump into.
 /// Decorative trim (railings, orbs, lamps) stays non-solid.
+///
+/// Whatever the primitive (#2035): a tube and a wedge were let through as they
+/// were, so a flight of stairs was written as solid and walked through. The
+/// collider is the hull of the whole part: a tube's bore is closed, and a part
+/// bent round an opening closes it and stays non-solid.
+///
+/// A kind that is no primitive has no such flag and comes back as it was.
 pub(in crate::items) fn solid(mut kind: GeneratorKind) -> GeneratorKind {
-    match &mut kind {
-        GeneratorKind::Cuboid { common: PrimCommon { solid, .. }, .. }
-        | GeneratorKind::Sphere { common: PrimCommon { solid, .. }, .. }
-        | GeneratorKind::Cylinder { common: PrimCommon { solid, .. }, .. }
-        | GeneratorKind::Capsule { common: PrimCommon { solid, .. }, .. }
-        | GeneratorKind::Cone { common: PrimCommon { solid, .. }, .. }
-        | GeneratorKind::Torus { common: PrimCommon { solid, .. }, .. }
-        | GeneratorKind::Bevel { common: PrimCommon { solid, .. }, .. }
-        // Superellipsoid carries an analytical collider too (a coarse
-        // sampled convex hull), so marking it solid is as cheap here as it
-        // is for the box it replaces.
-        | GeneratorKind::Superellipsoid { common: PrimCommon { solid, .. }, .. }
-        // A lathe's collider is the convex hull of its turned profile.
-        | GeneratorKind::Lathe { common: PrimCommon { solid, .. }, .. } => *solid = true,
-        _ => {}
+    if let Some(common) = kind.common_mut() {
+        common.solid = true;
     }
     kind
 }

@@ -892,6 +892,7 @@ pub(super) fn poll_geo_terrain(
     time: Res<Time>,
     mut session_log: ResMut<crate::diagnostics::SessionLog>,
     record: Option<Res<crate::state::LiveRoomRecord>>,
+    outgoing: Query<(), With<super::OutgoingTerrain>>,
 ) {
     if job.waits(fetcher.as_deref()) {
         return;
@@ -900,6 +901,7 @@ pub(super) fn poll_geo_terrain(
         return;
     };
     let now = time.elapsed_secs_f64();
+    let standing = !outgoing.is_empty();
     let log = &mut *session_log;
     // What was shaped into the region by hand lies over Berlin's ground too.
     let shaping = record
@@ -926,6 +928,7 @@ pub(super) fn poll_geo_terrain(
                 source.clone(),
                 ground,
                 shaping,
+                standing,
             );
         }
         Err(reason) => fall_back(
@@ -937,6 +940,7 @@ pub(super) fn poll_geo_terrain(
             source.clone(),
             reason,
             shaping,
+            standing,
         ),
     }
 }
@@ -953,6 +957,7 @@ fn land(
     source: Option<String>,
     ground: Option<GeoGround>,
     shaping: Option<super::reshape::Shaping>,
+    standing: bool,
 ) {
     log.info(
         now,
@@ -960,7 +965,9 @@ fn land(
             job: "heightmap".into(),
         },
     );
-    commands.insert_resource(TerrainTask::new(task, started, source, ground, shaping));
+    commands.insert_resource(TerrainTask::new(
+        task, started, source, ground, shaping, standing,
+    ));
     commands.remove_resource::<GeoTerrainJob>();
 }
 
@@ -975,6 +982,7 @@ fn fall_back(
     source: Option<String>,
     reason: String,
     shaping: Option<super::reshape::Shaping>,
+    standing: bool,
 ) {
     warn!("geodata terrain: {reason} - drawing the region's procedural ground");
     commands.insert_resource(GeoTerrainFallback {
@@ -982,7 +990,9 @@ fn fall_back(
         lost: GeoLoss::Terrain,
     });
     let task = crate::offload::offload(crate::offload::GenJob::Heightmap(fallback.clone()));
-    land(commands, log, now, task, started, source, None, shaping);
+    land(
+        commands, log, now, task, started, source, None, shaping, standing,
+    );
 }
 
 /// Say in game why a Berlin region shows less of Berlin than its record

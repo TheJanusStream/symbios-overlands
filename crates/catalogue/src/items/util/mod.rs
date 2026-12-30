@@ -51,6 +51,19 @@ mod tests {
     use crate::pds::generator::FaceKey;
     use crate::pds::{Fp3, GeneratorKind, SovereignMaterialSettings};
 
+    /// **Every primitive that is asked to be solid is** (#2035), a tube and a
+    /// wedge with the rest.
+    #[test]
+    fn whatever_is_made_solid_is_solid() {
+        for tag in crate::pds::generator::primitive_kind_tags() {
+            let kind = GeneratorKind::default_primitive_for_tag(tag).expect("a primitive");
+            let made = solid(kind.clone());
+            assert!(made.common().is_some_and(|common| common.solid), "{tag}");
+            let part = firm(prim(kind, [0.0; 3], id_quat()));
+            assert!(part.kind.common().is_some_and(|own| own.solid), "{tag}");
+        }
+    }
+
     /// [`attach`] lands a ground-frame child where it was authored, which
     /// a raw `push` onto the same root does not (#1010).
     #[test]

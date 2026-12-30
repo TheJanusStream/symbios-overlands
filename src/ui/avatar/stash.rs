@@ -156,11 +156,18 @@ pub fn wear_avatar_on_live(
         toasts.info(already.clone(), now);
         return Err(already);
     }
-    let Some(record) = wear_avatar_item(item, stored, avatar_editor.wardrobe_entries(), did) else {
+    let Some(mut record) = wear_avatar_item(item, stored, avatar_editor.wardrobe_entries(), did)
+    else {
         const UNREADABLE: &str = "this build cannot read it.";
         toasts.warn(format!("Could not wear \"{name}\" - {UNREADABLE}"), now);
         return Err(UNREADABLE.to_owned());
     };
+    // Worn at the key of a listed body: as the list held it (#2088).
+    if let Some(rig) = record.body.rigged_ref() {
+        let rkey = rig.avatar.clone();
+        let read = &avatar_editor.wardrobe.read;
+        record.saved.note_wardrobe_body(read, &rkey);
+    }
     // The whole body is replaced: nothing the gizmo or the parts editor
     // was aimed at survives it.
     avatar_editor.clear_gizmo_selections();
@@ -455,14 +462,15 @@ mod tests {
         );
 
         let mut editor = super::super::AvatarEditorState::default();
-        editor.note_published_body(&key, &new_body);
+        let mark = crate::pds::SavedMark::default();
+        editor.note_published_body(&key, &new_body, &mark);
         assert!(
             editor.wardrobe_entries().is_none(),
             "a listing never fetched stays unfetched"
         );
         editor.wardrobe.entries = Some(listing);
-        editor.note_published_body(&key, &new_body);
-        editor.note_published_body("3jzfcijpj2zl9", &old_body);
+        editor.note_published_body(&key, &new_body, &mark);
+        editor.note_published_body("3jzfcijpj2zl9", &old_body, &mark);
         assert_eq!(
             editor.wardrobe_entries().unwrap(),
             &[(key, new_body), (String::from("3jzfcijpj2zl9"), old_body)][..],

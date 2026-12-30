@@ -398,15 +398,18 @@ impl AvatarEditorState {
     /// listing never fetched stays unfetched: its first fetch is fresh.
     /// `body` is the body as WRITTEN ([`PublishAvatarTask::written_body`],
     /// #1845), so the entry matches the record in the name and `createdAt`
-    /// a save fills in, not the live body it was made from.
+    /// a save fills in, not the live body it was made from. `saved` is what
+    /// the save left behind: the entry's version from now on (#2088).
     pub(crate) fn note_published_body(
         &mut self,
         rkey: &str,
         body: &crate::pds::avatar::EngineAvatarRecord,
+        saved: &pds::SavedMark,
     ) {
         let Some(entries) = self.wardrobe.entries.as_mut() else {
             return;
         };
+        self.wardrobe.read.note_wardrobe_body(saved, rkey);
         match entries.iter_mut().find(|(listed, _)| listed == rkey) {
             Some((_, listed)) => *listed = body.clone(),
             None => entries.push((rkey.to_owned(), body.clone())),
@@ -1612,8 +1615,7 @@ pub fn avatar_ui(
 /// [`poll_wardrobe_list_tasks`] onto the editor's cached listing.
 #[derive(Component)]
 pub struct WardrobeListTask {
-    task:
-        bevy::tasks::Task<Result<Vec<(String, pds::avatar::EngineAvatarRecord)>, pds::FetchError>>,
+    task: bevy::tasks::Task<Result<pds::avatar::wardrobe::WardrobeList, pds::FetchError>>,
 }
 
 /// Walk the identity's wardrobe collection for the Body tab's list.
@@ -1655,8 +1657,9 @@ pub fn poll_wardrobe_list_tasks(
         let editor = editor.bypass_change_detection();
         editor.wardrobe.fetching = false;
         match result {
-            Ok(entries) => {
-                editor.wardrobe.entries = Some(entries);
+            Ok(list) => {
+                editor.wardrobe.entries = Some(list.bodies);
+                editor.wardrobe.read = list.read;
                 editor.wardrobe.error = None;
             }
             Err(err) => {
@@ -1809,14 +1812,14 @@ pub fn poll_publish_avatar_tasks(
         match result {
             Ok(Ok((mark, _))) => {
                 info!("Avatar record saved to PDS");
-                if let Some(stored) = stored.as_mut() {
-                    stored.0 = task.published.clone();
-                    stored.0.saved = mark;
-                }
                 if let Some((rkey, body)) = task.written_body.as_ref()
                     && let Some(editor) = editor.as_mut()
                 {
-                    editor.note_published_body(rkey, body);
+                    editor.note_published_body(rkey, body, &mark);
+                }
+                if let Some(stored) = stored.as_mut() {
+                    stored.0 = task.published.clone();
+                    stored.0.saved = mark;
                 }
                 // The stored copy is now exactly what was written, so the
                 // recovery marker retires where success is known (#1199).

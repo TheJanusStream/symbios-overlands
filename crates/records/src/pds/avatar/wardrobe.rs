@@ -519,13 +519,26 @@ pub(crate) async fn fetch_wardrobe_record_at(
     }))
 }
 
+/// The identity's wardrobe as [`list_wardrobe`] read it.
+#[derive(Debug, Default)]
+pub struct WardrobeList {
+    /// `(rkey, record)` pairs in creation order.
+    pub bodies: Vec<(String, EngineAvatarRecord)>,
+    /// Which version of each was read.
+    pub read: SavedMark,
+}
+
 /// Every wardrobe record the identity has, as `(rkey, record)` pairs in
 /// rkey (= creation) order. Undecodable records are skipped one at a time,
-/// like the inventory walk. An empty wardrobe is `Ok(vec![])`.
+/// like the inventory walk. An empty wardrobe is `Ok` with none.
+///
+/// With them the mark of each one's version: a body picked from the list is
+/// saved at its key, and the save compares what is there then with what the
+/// list held (#2088, [`SavedMark::note_wardrobe_body`]).
 pub async fn list_wardrobe(
     client: &reqwest::Client,
     did: &str,
-) -> Result<Vec<(String, EngineAvatarRecord)>, FetchError> {
+) -> Result<WardrobeList, FetchError> {
     #[derive(Deserialize)]
     struct Page {
         #[serde(default)]
@@ -535,11 +548,13 @@ pub async fn list_wardrobe(
     #[derive(Deserialize)]
     struct Listed {
         uri: String,
+        #[serde(default)]
+        cid: Option<String>,
         value: serde_json::Value,
     }
 
     let pds = resolve_pds_outcome(client, did).await?;
-    let mut out = Vec::new();
+    let mut out = WardrobeList::default();
     let mut cursor: Option<String> = None;
     for _ in 0..MAX_WARDROBE_LIST_PAGES {
         let url = format!("{pds}/xrpc/com.atproto.repo.listRecords");
@@ -568,9 +583,12 @@ pub async fn list_wardrobe(
             let Some(rkey) = listed.uri.rsplit('/').next() else {
                 continue;
             };
+            let mark = RecordMark::read(listed.cid, &listed.value);
             if let Ok(mut record) = serde_json::from_value::<EngineAvatarRecord>(listed.value) {
                 record.sanitize();
-                out.push((rkey.to_string(), record));
+                out.read
+                    .note(SavedMark::key(WARDROBE_COLLECTION, rkey), mark);
+                out.bodies.push((rkey.to_string(), record));
             }
         }
         cursor = page.cursor;
@@ -1267,8 +1285,10 @@ fn attachment_retirements(plan: &AvatarPublishPlan, repo: &AvatarRepoState) -> V
 /// record this save would write is compared with the version this session
 /// read or wrote (#2068, [`crate::pds::save_guard`]), and one that differs
 /// ends the save in [`SaveOutcome::Changed`] with nothing written. A body
-/// picked from the wardrobe list has no such version and is written as
-/// picked.
+/// picked from the wardrobe list is not in `base`: the plan's own record
+/// knows the version the list held, and one that differs ends the save in an
+/// error that says so (#2088). There is no copy to take in its place - the
+/// saved avatar wears another body.
 pub async fn publish_avatar_bundle(
     client: &reqwest::Client,
     session: &AtprotoSession,
@@ -1322,6 +1342,13 @@ pub async fn publish_avatar_bundle(
                 }
             }
         }
+        if let Some(name) = changed_since_listed(plan, base, &account.marks, &written) {
+            return Err(format!(
+                "\"{name}\" was changed in another session since your wardrobe list was read, \
+                 so nothing was saved. In the Wardrobe, \"Save as copy\" keeps yours beside \
+                 it. To take the changed one, press Refresh, wear another body and pick it again."
+            ));
+        }
         if let Some(newer) = account.newer {
             return Ok(SaveOutcome::Newer(newer));
         }
@@ -1355,6 +1382,27 @@ pub async fn publish_avatar_bundle(
         // finds it holding word for word what it writes.
     }
     Err(ACCOUNT_BUSY.into())
+}
+
+/// The name of the body this save would write over one that was changed
+/// since the wardrobe list it was picked from was read (#2088). Not one the
+/// saved avatar wore, which `base` knows and answers for.
+fn changed_since_listed<'a>(
+    plan: &'a AvatarPublishPlan,
+    base: &SavedMark,
+    found: &BTreeMap<String, RecordMark>,
+    ours: &BTreeMap<String, RecordMark>,
+) -> Option<&'a str> {
+    let (rkey, body) = plan.wardrobe.as_ref()?;
+    let key = SavedMark::key(WARDROBE_COLLECTION, rkey);
+    let (found, ours) = (found.get(&key)?, ours.get(&key)?);
+    let listed = &plan.record.saved;
+    let theirs = !base.knows(&key)
+        && listed.knows(&key)
+        && !listed.is_ours(&key, found)
+        && !base.is_ours(&key, found)
+        && !found.same_content(ours);
+    theirs.then_some(body.name.as_str())
 }
 
 /// The mark of every record `batches` writes, by [`SavedMark::key`].

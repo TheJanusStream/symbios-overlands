@@ -28,7 +28,8 @@ const SET: RedrawnSet = RedrawnSet {
         &monument::SportsRecMonument,
         &TrophyMonument,
     ],
-    reaching: &[],
+    // The foot of its slipway, under the ground there.
+    reaching: &[("rowing_boathouse", 0.2)],
     floating: &[],
 };
 redrawn_set_tests!(SET);

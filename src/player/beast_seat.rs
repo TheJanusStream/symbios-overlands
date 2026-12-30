@@ -70,7 +70,7 @@ const PAD_SLIPS: usize = 8;
 /// The joint a beast wears `socket` at, or `None` for a head that declares no
 /// ears.
 pub(super) fn carrier(avatar: &Avatar, socket: Socket) -> Option<usize> {
-    match socket {
+    let on_the_first = match socket {
         Socket::Crown => Ears::of(&avatar.rig).map(|ears| ears.head),
         // The engine's back is the first joint of the chest. The pad lies on
         // the bone after it, whose skin the next joint carries: on the first,
@@ -80,13 +80,17 @@ pub(super) fn carrier(avatar: &Avatar, socket: Socket) -> Option<usize> {
         // The engine's neck is its lowest joint: down in a wolf's ruff, against
         // a pad's front edge, or in the opening of a tortoise's shell. A collar
         // goes higher, and round the first of several necks.
-        Socket::Neck => {
-            let rig = &avatar.rig;
-            let mut necks = rig.in_zone(Zone::Neck).into_iter();
-            necks.rfind(|&neck| !of_a_twin(rig, neck))
-        }
+        Socket::Neck => neck_of_the_first(&avatar.rig),
         _ => socket.joint(&avatar.rig),
-    }
+    }?;
+    let beside = Beside::of(avatar).and_then(|beside| beside.joint(on_the_first));
+    Some(beside.unwrap_or(on_the_first))
+}
+
+/// The upper joint of the first head's neck.
+fn neck_of_the_first(rig: &Rig) -> Option<usize> {
+    let mut necks = rig.in_zone(Zone::Neck).into_iter();
+    necks.rfind(|&neck| !of_a_twin(rig, neck))
 }
 
 /// The trunk's own joints of the chest, tail to head.
@@ -110,12 +114,134 @@ pub(super) fn seat(
     fit_beast_mm: u32,
 ) -> Option<Transform> {
     let cut = (fit_beast_mm != 0).then_some(fit_beast_mm as f32 / 1000.0);
-    match socket {
-        Socket::Crown => between_the_ears(avatar, joint, cut),
-        Socket::Neck => collar(avatar, joint, cut),
-        Socket::Back => saddle(avatar, joint, cut),
+    // Measured on the first head's own joints either way: they are there on
+    // every body.
+    let beside = Beside::of(avatar);
+    let first = beside.as_ref().and_then(|beside| beside.first(joint));
+    let on = first.unwrap_or(joint);
+    let seat = match socket {
+        Socket::Crown => between_the_ears(avatar, on, cut),
+        Socket::Neck => collar(avatar, on, cut),
+        Socket::Back => saddle(avatar, on, cut),
         _ => None,
+    }?;
+    Some(match beside.filter(|_| first.is_some()) {
+        Some(beside) => beside.set_down(seat, cut.is_some()),
+        None => seat,
+    })
+}
+
+/// The head a body wears things on whose first one is not drawn (#2134).
+///
+/// An even number of heads has none in the middle, where the first one stands:
+/// its joints stay and its skin goes. Every further head is a copy of it,
+/// turned about the root of its neck, set aside and a little smaller. So a seat
+/// is measured with the copy's skin laid back where the first one's was, and
+/// then set down on the copy.
+struct Beside {
+    /// Its joints, each with the first head's own that it goes with.
+    joints: Vec<(usize, usize)>,
+    /// How it stands: a point of the first head is turned so, sized so and
+    /// moved so to be the same point of this one.
+    turn: Quat,
+    size: f32,
+    off: Vec3,
+}
+
+impl Beside {
+    /// The one of a body's further heads that stands nearest its middle.
+    /// `None` for a body whose first head is drawn.
+    fn of(avatar: &Avatar) -> Option<Self> {
+        let rig = &avatar.rig;
+        let neck = neck_of_the_first(rig)?;
+        let twin = rig
+            .twins
+            .iter()
+            .filter(|twin| twin.of == neck)
+            .min_by(|a, b| {
+                let aside = |joint: usize| rig.joints[joint].position.x.abs();
+                aside(a.joint).total_cmp(&aside(b.joint))
+            })?;
+        if draws_the_first_head(avatar) {
+            return None;
+        }
+        // Where a copy's joints begin: at the one hung on the body's own.
+        let top = |mut joint: usize| {
+            while let Some(up) = rig.joints[joint].parent.filter(|&up| of_a_twin(rig, up)) {
+                joint = up;
+            }
+            joint
+        };
+        let root = top(twin.joint);
+        let joints = rig
+            .twins
+            .iter()
+            .filter(|own| top(own.joint) == root)
+            .map(|own| (own.joint, own.of))
+            .collect();
+        let (own, first) = (rig.joints[twin.joint], rig.joints[neck]);
+        let size = own.radius / first.radius;
+        Some(Self {
+            joints,
+            turn: twin.turn,
+            size,
+            off: own.position - twin.turn * (first.position * size),
+        })
     }
+
+    /// Its joint that goes with this one of the first head's.
+    fn joint(&self, first: usize) -> Option<usize> {
+        let mut joints = self.joints.iter();
+        joints.find(|own| own.1 == first).map(|own| own.0)
+    }
+
+    /// The first head's joint that this one of its own goes with.
+    fn first(&self, joint: usize) -> Option<usize> {
+        let mut joints = self.joints.iter();
+        joints.find(|own| own.0 == joint).map(|own| own.1)
+    }
+
+    /// Where a point of it lies on the first head.
+    fn laid_back(&self, at: Vec3) -> Vec3 {
+        self.turn.inverse() * (at - self.off) / self.size
+    }
+
+    /// A seat on the first head's joint, on this one's. What is `cut` for an
+    /// animal goes with the head's size, and anything else stays as authored.
+    fn set_down(&self, seat: Transform, cut: bool) -> Transform {
+        Transform {
+            translation: self.turn * seat.translation * self.size,
+            rotation: self.turn * seat.rotation,
+            scale: if cut {
+                seat.scale * self.size
+            } else {
+                seat.scale
+            },
+        }
+    }
+}
+
+/// Whether any skin is drawn that the first head's own joints hold.
+fn draws_the_first_head(avatar: &Avatar) -> bool {
+    let rig = &avatar.rig;
+    let of_it: Vec<bool> = (0..rig.joints.len())
+        .map(|joint| rig.joints[joint].zone == Zone::Head && !of_a_twin(rig, joint))
+        .collect();
+    let mut skins = avatar
+        .meshes
+        .iter()
+        .filter(|drawn| drawn.kind == MeshKind::Skin);
+    skins.any(|drawn| {
+        let mut corners = drawn.mesh.faces.iter().flatten();
+        corners.any(|&corner| holder(&drawn.mesh, corner as usize).is_some_and(|own| of_it[own]))
+    })
+}
+
+/// The joint that holds the most of a mesh's vertex.
+fn holder(mesh: &PolyMesh, vertex: usize) -> Option<usize> {
+    let hold = mesh.skin.get(vertex)?;
+    let most = hold.iter().max_by(|a, b| a.weight.total_cmp(&b.weight));
+    most.map(|own| usize::from(own.joint))
 }
 
 /// Between the ears: on the skin under the midpoint of the ear bases, facing
@@ -201,6 +327,9 @@ struct Hide<'a> {
     /// ears', which a bow stands between and a collar lies under, however far
     /// an elephant's hang down.
     left_out: Vec<bool>,
+    /// Which joints stand for one of the first head's, on a body that wears
+    /// things on a further head: that one's skin is laid back in its place.
+    beside: Vec<(usize, usize)>,
 }
 
 impl<'a> Hide<'a> {
@@ -210,6 +339,7 @@ impl<'a> Hide<'a> {
 
     /// With so much of the fur's length left on it.
     fn under_a_fur(avatar: &'a Avatar, left: f32) -> Self {
+        let beside = Beside::of(avatar);
         let meshes = avatar
             .meshes
             .iter()
@@ -218,7 +348,7 @@ impl<'a> Hide<'a> {
                 let mesh = &drawn.mesh;
                 // One mesh has the fur, a length to each of its vertices.
                 let fur = avatar.pelt.as_ref().map(|pelt| &pelt.long);
-                let lies = match fur.filter(|long| long.len() == mesh.positions.len()) {
+                let mut lies = match fur.filter(|long| long.len() == mesh.positions.len()) {
                     Some(long) => mesh
                         .positions
                         .iter()
@@ -228,6 +358,14 @@ impl<'a> Hide<'a> {
                         .collect(),
                     None => Cow::Borrowed(mesh.positions.as_slice()),
                 };
+                if let Some(beside) = &beside {
+                    for (vertex, at) in lies.to_mut().iter_mut().enumerate() {
+                        let own = holder(mesh, vertex);
+                        if own.is_some_and(|own| beside.first(own).is_some()) {
+                            *at = beside.laid_back(*at);
+                        }
+                    }
+                }
                 (mesh, lies)
             })
             .collect();
@@ -238,7 +376,15 @@ impl<'a> Hide<'a> {
         for ear in Ears::joints(&avatar.rig) {
             left_out[ear] = true;
         }
-        Self { meshes, left_out }
+        let beside = beside.map_or_else(Vec::new, |beside| beside.joints);
+        for &(joint, first) in &beside {
+            left_out[joint] = left_out[first];
+        }
+        Self {
+            meshes,
+            left_out,
+            beside,
+        }
     }
 
     /// No more of it than the head's, and the upper end of the neck's, which
@@ -251,6 +397,9 @@ impl<'a> Hide<'a> {
                 stays[parent] = true;
             }
         }
+        for &(joint, first) in &self.beside {
+            stays[joint] = stays[first];
+        }
         for (out, stays) in self.left_out.iter_mut().zip(stays) {
             *out |= !stays;
         }
@@ -260,10 +409,7 @@ impl<'a> Hide<'a> {
     /// Whether a joint nothing is worn on holds this corner of a mesh.
     fn is_left_out(&self, mesh: &PolyMesh, corner: u32) -> bool {
         self.left_out.contains(&true)
-            && mesh.skin.get(corner as usize).is_some_and(|hold| {
-                let most = hold.iter().max_by(|a, b| a.weight.total_cmp(&b.weight));
-                most.is_some_and(|own| self.left_out[usize::from(own.joint)])
-            })
+            && holder(mesh, corner as usize).is_some_and(|own| self.left_out[own])
     }
 
     /// Every face, by the places of its corners.
@@ -759,6 +905,69 @@ mod tests {
                 "{family}: the collar stands nearest {:?}",
                 rig.joints[hit.joint].zone
             );
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// **A body of many heads wears a bow and a collar on one that is there**
+    /// (#2134): with three or five the first, in the middle, as with one; with
+    /// two or four, where none stands in the middle, the one nearest to it, and
+    /// just as that species wears them on its only head, turned and sized with
+    /// the copy.
+    #[test]
+    fn many_heads_wear_a_bow_and_a_collar_on_one_that_is_drawn() {
+        let mut wrong = Vec::new();
+        let of = |species: &str, heads: u8| {
+            let animal = symbios_avatar::AnimalParams {
+                species: species.to_owned(),
+                heads,
+                ..Default::default()
+            };
+            build(&EngineAvatarRecord {
+                archetype: Archetype::Animal(animal),
+                ..EngineAvatarRecord::default()
+            })
+        };
+        const SOCKETS: [(Socket, u32); 3] = [
+            (Socket::Crown, EAR_SPAN_MM),
+            (Socket::Crown, 0),
+            (Socket::Neck, BORE_MM),
+        ];
+        for species in ["wolf", "horse", "elephant", "hedgehog", "house cat"] {
+            let alone = of(species, 1);
+            for heads in 2..=5 {
+                let many = of(species, heads);
+                let rig = &many.rig;
+                for (socket, mm) in SOCKETS {
+                    let name = format!("{species} of {heads} heads, {socket:?} {mm}");
+                    let first = carrier(&alone, socket).expect("a joint");
+                    let as_one = seat(&alone, socket, first, mm).expect("a seat");
+                    let joint = carrier(&many, socket).expect("a joint");
+                    let seated = seat(&many, socket, joint, mm).expect("a seat");
+                    let twin = rig.twins.iter().find(|twin| twin.joint == joint);
+                    hold!(
+                        wrong,
+                        twin.is_some() == heads.is_multiple_of(2),
+                        "{name}: worn at joint {joint}"
+                    );
+                    let (turn, size) = twin.map_or((Quat::IDENTITY, 1.0), |twin| {
+                        let size = rig.joints[joint].radius / rig.joints[twin.of].radius;
+                        (twin.turn, size)
+                    });
+                    let off = seated
+                        .translation
+                        .distance(turn * as_one.translation * size);
+                    let around = seated.rotation.angle_between(turn * as_one.rotation);
+                    let sized = if mm == 0 { 1.0 } else { size };
+                    let scale = (seated.scale / (as_one.scale * sized) - 1.0).abs();
+                    hold!(
+                        wrong,
+                        off < 0.004 && around < 0.01 && scale.max_element() < 0.04,
+                        "{name}: {:.1} mm off, turned {around:.3}, scale off by {scale}",
+                        off * 1000.0
+                    );
+                }
+            }
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }

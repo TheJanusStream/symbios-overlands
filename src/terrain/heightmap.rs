@@ -220,7 +220,8 @@ impl BuiltGround {
 /// on both is [`super::tangents`].
 ///
 /// A ground built ahead of a journey is built gently: somebody is walking
-/// meanwhile (#2100).
+/// meanwhile (#2100). So is a large one that takes a standing one's place
+/// ([`super::pace_of_an_edit`]).
 pub(super) async fn build_ground(
     result: GenResult,
     mut ground: Option<super::geo::GeoGround>,
@@ -251,16 +252,16 @@ pub(super) async fn build_ground(
 pub(super) async fn build_reshaped(
     land: HeightMap,
     shaping: Option<super::reshape::Shaping>,
+    mut pace: Pace,
 ) -> Option<BuiltGround> {
     let Some(shaping) = shaping else {
-        return Some(finish_ground(land, None, None, None, true, &mut Pace::at_once()).await);
+        return Some(finish_ground(land, None, None, None, true, &mut pace).await);
     };
     let shaped = shaping.laid_on(&land).await;
     let under = shaping
         .moves_the_land()
         .then(|| super::reshape::GeneratedLand(FinishedHeightMap(land, None)));
-    let pace = &mut Pace::at_once();
-    Some(finish_ground(shaped, None, under, Some(&shaping), true, pace).await)
+    Some(finish_ground(shaped, None, under, Some(&shaping), true, &mut pace).await)
 }
 
 /// The mesh and the collider of `hm`, and what lands with them.
@@ -363,6 +364,7 @@ pub(super) fn start_terrain_generation(
     mut fetcher: Option<ResMut<crate::geodata::GeoFetcher>>,
     // The region behind a door, made ready while one walked up to it (#2100).
     mut next: Option<ResMut<crate::next_region::NextRegion>>,
+    outgoing: Query<(), With<OutgoingTerrain>>,
 ) {
     // `find_terrain_config` walks the generator map in sorted-key order so
     // every peer compiling this record picks the same entry - `HashMap`
@@ -422,6 +424,7 @@ pub(super) fn start_terrain_generation(
         source,
         None,
         super::reshape::Shaping::of(&record.0),
+        !outgoing.is_empty(),
     ));
 }
 

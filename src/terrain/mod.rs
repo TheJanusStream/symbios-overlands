@@ -505,21 +505,45 @@ pub struct TerrainTask(
     pub Option<String>,
 );
 
+/// How a ground of `samples` a side is built while another stands in its
+/// place: somebody shapes it and looks on (#1911). In one go up to the
+/// default grid, which is a few frames of work on the web's one thread; a
+/// larger one, up to a second there, with frames in between.
+fn pace_of_an_edit(samples: usize) -> Pace {
+    /// The default grid.
+    const IN_ONE_GO: usize = 512;
+    if samples <= IN_ONE_GO {
+        Pace::at_once()
+    } else {
+        Pace::gently(&crate::pace::Hurry::default())
+    }
+}
+
 impl TerrainTask {
     /// The terrain task for the heightmap `job` will answer with, and the
     /// `ground` a geodata region's heightmap lands beside (#1586): the job,
     /// then its ground built on the compute pool. On the web that pool is
     /// the main thread, so the build is the same work there, done between
-    /// two frames rather than inside one system.
+    /// two frames rather than inside one system. With another ground still
+    /// `standing` it is an edit, and built as [`pace_of_an_edit`] says; with
+    /// none, somebody waits for it.
     pub(crate) fn new(
         job: bevy::tasks::Task<crate::offload::GenResult>,
         started: f64,
         source: Option<String>,
         ground: Option<geo::GeoGround>,
         shaping: Option<reshape::Shaping>,
+        standing: bool,
     ) -> Self {
         let task = bevy::tasks::AsyncComputeTaskPool::get().spawn(async move {
-            heightmap::build_ground(job.await, ground, shaping, Pace::at_once()).await
+            let land = job.await;
+            let pace = match &land {
+                crate::offload::GenResult::Heightmap(land) if standing => {
+                    pace_of_an_edit(land.width as usize)
+                }
+                _ => Pace::at_once(),
+            };
+            heightmap::build_ground(land, ground, shaping, pace).await
         });
         Self(task, started, source)
     }
@@ -561,8 +585,10 @@ impl TerrainTask {
         started: f64,
         source: Option<String>,
     ) -> Self {
-        let task = bevy::tasks::AsyncComputeTaskPool::get()
-            .spawn(heightmap::build_reshaped(land, shaping));
+        let task = bevy::tasks::AsyncComputeTaskPool::get().spawn(async move {
+            let pace = pace_of_an_edit(land.width());
+            heightmap::build_reshaped(land, shaping, pace).await
+        });
         Self(task, started, source)
     }
 }

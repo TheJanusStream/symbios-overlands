@@ -186,6 +186,17 @@ impl SavedMark {
         self.held.insert(key, mark);
     }
 
+    /// Take over what `read` knows of the wardrobe body at `rkey`: this
+    /// record wears that one from now on, as the list held it (#2088). A body
+    /// `read` does not know is not known here either.
+    pub fn note_wardrobe_body(&mut self, read: &Self, rkey: &str) {
+        let key = Self::key(super::WARDROBE_COLLECTION, rkey);
+        match read.held.get(&key) {
+            Some(mark) => self.held.insert(key, mark.clone()),
+            None => self.held.remove(&key),
+        };
+    }
+
     /// Note a write this session is about to try, whose answer may be lost.
     pub fn note_attempt(&mut self, prints: impl IntoIterator<Item = u64>) {
         /// Enough for a long evening of failed saves; the oldest go first.

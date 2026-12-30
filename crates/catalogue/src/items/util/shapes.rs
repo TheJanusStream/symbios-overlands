@@ -9,8 +9,8 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use bevy::math::Vec3;
 
 use super::build::{
-    cone, cuboid_tapered, cylinder_tapered, lathe, prim_scaled, quat_x, spine, superellipsoid,
-    torus,
+    cone, cuboid_tapered, cylinder_tapered, lathe, prim_scaled, quat_x, solid, spine,
+    superellipsoid, torus,
 };
 use crate::making::{aim_y, id_quat, plus, prim, quat_mul, quat_y, turned};
 use crate::pds::generator::UvMapping;
@@ -82,12 +82,9 @@ pub(in crate::items) fn planted(mut part: Generator, foot: [f32; 3], lean: Fp4) 
 
 /// `part` made solid, whatever its shape: what a visitor walks into. Its
 /// collider is the hull of the whole part, so one that bends round an
-/// opening closes it and stays open instead. (The shared `solid` leaves a
-/// spine and a blob group as they are.)
+/// opening closes it and stays open instead.
 pub(in crate::items) fn firm(mut part: Generator) -> Generator {
-    if let Some(common) = part.kind.common_mut() {
-        common.solid = true;
-    }
+    part.kind = solid(part.kind);
     part
 }
 
