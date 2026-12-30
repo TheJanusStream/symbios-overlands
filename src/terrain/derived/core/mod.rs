@@ -43,6 +43,9 @@ const PLACEMENT_REACH_M: f32 = 4.0;
 /// planned copy reaches into.
 pub(crate) struct Kept {
     discs: Vec<(f32, f32, f32)>,
+    /// Where the arrival camera of a seeded landing rests (#2148): no crown
+    /// hangs before it.
+    camera: Option<[f32; 2]>,
 }
 
 impl Kept {
@@ -95,7 +98,10 @@ impl Kept {
                 discs.push((x, z, reach + PLACEMENT_MARGIN_M));
             }
         }
-        Kept { discs }
+        Kept {
+            discs,
+            camera: None,
+        }
     }
 
     /// The landing: the first kept place.
@@ -118,6 +124,16 @@ impl Kept {
             dx * dx + dz * dz >= (kr + reach) * (kr + reach)
         })
     }
+
+    /// Whether a tree at `(x, z)` hangs no branch before the arrival camera
+    /// ([`TURNED_KEEP`](crate::grounds::keep_off::TURNED_KEEP)).
+    pub(crate) fn clear_of_the_camera(&self, x: f32, z: f32) -> bool {
+        const CROWN: f32 = crate::grounds::keep_off::TURNED_KEEP;
+        self.camera.is_none_or(|[cx, cz]| {
+            let (dx, dz) = (x - cx, z - cz);
+            dx * dx + dz * dz >= CROWN * CROWN
+        })
+    }
 }
 
 /// What `record` keeps for its own on `heightmap` ([`Kept::of`]): its
@@ -125,14 +141,25 @@ impl Kept {
 /// placements where they stand. The walkable ground's plans keep clear of
 /// it.
 pub(crate) fn kept_for(record: Option<&RoomRecord>, heightmap: &FinishedHeightMap) -> Kept {
-    let landing = record
-        .and_then(|record| crate::world_builder::compile::landing_on(record, heightmap))
-        .map_or((0.0, 0.0), |landing| (landing.pos.0[0], landing.pos.0[1]));
+    let landing =
+        record.and_then(|record| crate::world_builder::compile::landing_on(record, heightmap));
+    // One seeded since #2148 says so by avoiding water; the trees of a world
+    // saved before stay as they stood.
+    let camera = landing.filter(|l| l.avoid_water).map(|l| {
+        let pitch = l
+            .pitch_deg
+            .map_or(crate::basis::view::ORBIT_PITCH, |p| p.0.to_radians());
+        crate::grounds::view::camera_rest(l.pos.0, l.yaw_deg.0, pitch)
+    });
+    let landing = landing.map_or((0.0, 0.0), |landing| (landing.pos.0[0], landing.pos.0[1]));
     let water = record.map_or_else(Default::default, |record| {
         crate::world_builder::compile::drawn_water(record, Some(heightmap))
     });
     let anchors = crate::world_builder::AnchorGround::new(heightmap, &water);
-    Kept::of(record, landing, Some(&anchors))
+    Kept {
+        camera,
+        ..Kept::of(record, landing, Some(&anchors))
+    }
 }
 
 /// The walkable ground's plans for `level`, for `room`, keeping clear of
@@ -203,6 +230,15 @@ mod tests {
         let villa = 15.0 + PLACEMENT_MARGIN_M;
         assert!(!kept.clear(-100.0 + villa - 0.1, 0.0, 0.0));
         assert!(kept.clear(-100.0 + villa + 0.1, 0.0, 0.0));
+        // No crown before a seeded landing's camera (#2148), whatever else
+        // is planned there; without one a tree stands where Berlin has it.
+        assert!(kept.clear_of_the_camera(50.0, 32.0));
+        let kept = Kept {
+            camera: Some([50.0, 32.0]),
+            ..kept
+        };
+        assert!(!kept.clear_of_the_camera(50.0, 39.9) && kept.clear(50.0, 39.9, 1.0));
+        assert!(kept.clear_of_the_camera(50.0, 40.1));
         // No record keeps the origin.
         assert!(!Kept::of(None, (0.0, 0.0), None).clear(LANDING_CLEAR_M - 1.0, 0.0, 0.5));
     }

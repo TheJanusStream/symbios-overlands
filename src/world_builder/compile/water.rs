@@ -332,7 +332,9 @@ pub fn landing_ashore(
 /// facing.
 ///
 /// A viewpoint's camera is lifted over ground that rises behind it as well
-/// ([`pitch_over_ground`](crate::grounds::view::pitch_over_ground)).
+/// ([`pitch_over_ground`](crate::grounds::view::pitch_over_ground)), and on a
+/// square of Berlin a seeded landing steps forward to where it sees over the
+/// ground ahead ([`step_to_see`](crate::grounds::view::step_to_see)).
 pub fn landing_on(
     record: &RoomRecord,
     heightmap: &crate::terrain::FinishedHeightMap,
@@ -397,6 +399,32 @@ pub fn landing_on(
             // atan2(-dx, -dz).
             landing.yaw_deg.0 = libm::atan2f(-dx, -dz).to_degrees() + past;
         }
+    }
+    // Out of a ditch or from behind a bank (#2148), where a square of
+    // Berlin's seeder could not know of it.
+    if let Some(berlin) = heightmap.ground()
+        && landing.avoid_water
+    {
+        let hm = &heightmap.0;
+        let extent = (hm.width().saturating_sub(1)) as f32 * hm.scale();
+        landing.pos.0 = crate::grounds::view::step_to_see(
+            |x, z| heightmap.world_height_at(x, z),
+            |[x, z]| {
+                is_open_and_dry(
+                    hm,
+                    (extent, extent * 0.5),
+                    berlin,
+                    (x, z),
+                    &water,
+                    LANDING_CLEARANCE_M,
+                )
+            },
+            landing.pos.0,
+            landing.yaw_deg.0,
+            landing
+                .pitch_deg
+                .map_or(crate::basis::view::ORBIT_PITCH, |p| p.0.to_radians()),
+        );
     }
     // The arrival camera over the ground as it is, for a seeded viewpoint
     // that looks at its landmark (#2075): one its owner turned, or set
@@ -648,6 +676,43 @@ mod water_avoidance_tests {
         });
         let kept = landing_on(&landed, &berlin).expect("a landing");
         assert_eq!((kept.pos.0, kept.yaw_deg.0), ([350.0, 0.0], 30.0));
+    }
+
+    /// #2148: a seeded landing on a square of Berlin steps out of a ditch,
+    /// up the bank before it to where it sees over it; one seeded before,
+    /// which avoids no water, stays, as does one on level ground.
+    #[test]
+    fn a_landing_on_berlin_steps_up_a_bank_to_see() {
+        use crate::terrain::geo::GeoGround;
+        use geodata::berlin::LandUse;
+        let size = 101;
+        // 200 m of park, 5 m higher from 4 m north of the landing's middle.
+        let ground = |high: f32| {
+            let mut hm = bevy_symbios_ground::HeightMap::new(size, size, 2.0);
+            for row in 0..size {
+                for col in 0..size {
+                    let z = row as f32 * 2.0 - 100.0;
+                    hm.set(col, row, 34.0 + ((4.0 - z) / 4.0).clamp(0.0, 1.0) * high);
+                }
+            }
+            let cover = vec![Some(LandUse::Park); size * size];
+            let park = GeoGround::from_cover(size as u32, 2.0, cover, Vec::new());
+            crate::terrain::FinishedHeightMap(hm, Some(park.into()))
+        };
+        let mut record = crate::worlds::build_room_for_did("did:test:ditch");
+        let mut lands = |high: f32, avoid_water: bool| {
+            record.default_landing = Some(crate::pds::DefaultLanding {
+                pos: crate::pds::Fp2([0.0, 9.0]),
+                pitch_deg: Some(crate::pds::Fp(7.5)),
+                avoid_water,
+                ..Default::default()
+            });
+            landing_on(&record, &ground(high)).expect("a landing").pos.0
+        };
+        assert_eq!(lands(5.0, false), [0.0, 9.0]);
+        assert_eq!(lands(0.0, true), [0.0, 9.0]);
+        let [x, z] = lands(5.0, true);
+        assert!(x == 0.0 && (-4.0..3.0).contains(&z), "({x}, {z})");
     }
 
     /// #1777: a seeded viewpoint's landing - one that avoids water - walks

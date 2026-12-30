@@ -36,7 +36,9 @@ biome's weather - rain, snow, fog or dust, now and then a storm, never under a
 blue hour or a night - coming and going in spells of the world's own length,
 there a sixth to a third of the time; its cloud cover is thinned to the fair
 sky between spells. Remove either key to draw the world as its fields set it.
-A Berlin square carries neither. A world seeded at a dark hour (the blue hour
+A Berlin square carries both as well (#2148); there its houses say how high the
+sun has to stand: a golden hour out where there are few, midday in a dense
+quarter. A world seeded at a dark hour (the blue hour
 or night) also hears its night: crickets, an owl, frogs, where a day would
 have its birds (#1771) - each a `sound_...` item of the world, so a new hour
 set by hand keeps the voices it had. Its
@@ -66,6 +68,10 @@ or the landmark it turns the landing to face the landmark where it stands.
 Turn such a landing yourself and it keeps your facing: it turns, and keeps
 its view clear of trees, only while it looks at its landmark, or exactly 11
 degrees past it as a foot's and a shore's do.
+On a square of Berlin the landing has both keys too, and no landmark: with
+`avoid_water: true` it stands on open dry ground, steps up to 16 metres
+straight ahead where a bank hides what is before it, and keeps its camera
+and the first of its view clear of trees (#2148).
 
 Its landmark is its theme's own or one of the theme's other buildings that
 can lead a place (#1783): a chapel's village, a market hall's town, a

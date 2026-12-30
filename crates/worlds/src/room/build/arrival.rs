@@ -32,7 +32,6 @@ const BACK: f32 = 9.0;
 /// finish and none is ever a ruin: a collapsed gate that still teleports
 /// reads as a bug, and an owner's face on a smashed plinth as an insult.
 pub(super) struct Arrival {
-    viewpoint: Option<Viewpoint>,
     /// How far the arrival camera looks down (rad).
     pitch: f32,
     gate: Option<(Entry, GatewaySpot)>,
@@ -48,7 +47,6 @@ impl World<'_> {
     pub(super) fn arrival_at(&self, viewpoint: Viewpoint) -> Arrival {
         let pool = Some(self.seeds.place);
         Arrival {
-            viewpoint: Some(viewpoint),
             pitch: viewpoint.pitch,
             gate: gateway_entry(self.scene.theme, pool)
                 .map(|entry| (entry, GatewaySpot::at_viewpoint(&viewpoint))),
@@ -78,7 +76,6 @@ impl World<'_> {
         let stands = Layout::Forecourt.stands(landing, way, right, &court);
         let beside = |entry, (at, _)| (entry, MonumentSpot::before_landing(landing, at));
         Arrival {
-            viewpoint: None,
             pitch: ON_A_SQUARE,
             gate: gate.map(|entry| {
                 let spot = GatewaySpot::beside_view(landing, way, stands.gate.0);
@@ -102,13 +99,15 @@ impl World<'_> {
         // A viewpoint's landing carries the pitch its landmark fits the
         // first frame at, and walks off water and steep ground the probe
         // missed, as its gate and monument do (#1777) - and turns to its
-        // landmark where either was walked (`compile::landing_on`).
+        // landmark where either was walked (`compile::landing_on`). A
+        // square of Berlin's steps to where it sees over the ground there,
+        // and has no tree before it (#2148).
         Some(DefaultLanding {
             pos: Fp2(spot.landing),
             y: None,
             yaw_deg: Fp(spot.landing_yaw_deg),
             pitch_deg: Some(Fp(arrival.pitch.to_degrees())),
-            avoid_water: arrival.viewpoint.is_some(),
+            avoid_water: true,
         })
     }
 

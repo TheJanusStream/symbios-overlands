@@ -12,11 +12,8 @@ use crate::pds::types::{Fp, Fp2, Fp3, Fp4, TransformData};
 impl World<'_> {
     /// Fills the air with what its climate and its mood have in it.
     pub(super) fn strew_particles(&mut self) {
-        let ambient_particles = crate::AmbientParticles::under(
-            &self.scene,
-            self.seeds.sky,
-            self.climate.map(|climate| climate.kind),
-        );
+        let ambient_particles =
+            crate::AmbientParticles::under(&self.scene, self.seeds.sky, Some(self.climate.kind));
         // In a quiet world the air stands still.
         let busy = 0.4 + 1.2 * self.lively;
         // Seeded ambient particles: one biome-mood emitter (fireflies /
@@ -107,26 +104,25 @@ impl World<'_> {
             environment.cloud_cover = Fp((environment.cloud_cover.0 + accent.haze).clamp(0.0, 1.0));
         }
 
-        match (self.hour, landing) {
+        match landing {
             // The signature hour (#1769): the world stands at its mood's hour,
             // the key light falling across the way its landing looks. A night
             // theme's dark is its hour's - the moon, a night sky - rather than
             // a dimmed noon the hour would dim again.
-            (Some(hour), Some(landing)) => {
+            Some(landing) => {
                 let facing =
                     crate::pds::room::spawn_facing(landing.yaw_deg.0) * bevy::math::Vec3::NEG_Z;
-                hour.compose(bevy::math::Vec2::new(facing.x, facing.z), &mut environment);
+                self.hour
+                    .compose(bevy::math::Vec2::new(facing.x, facing.z), &mut environment);
             }
             // Theme nightfall: a nocturnal theme (cyberpunk neon) drops the sun
             // to a dim moonlight key and darkens the sky / fog / cloud so its
             // self-lit kit dominates. Runs *after* the accent so the result is
             // a dark magenta-blue night rather than dark-neutral. A daylight
             // theme has luminosity 1.0 and this is a no-op.
-            _ => apply_nightfall(crate::theme_luminosity(self.scene.theme), &mut environment),
+            None => apply_nightfall(crate::theme_luminosity(self.scene.theme), &mut environment),
         }
-        if let Some(climate) = self.climate {
-            climate.apply(&mut environment);
-        }
+        self.climate.apply(&mut environment);
 
         // Colour grading (#1669): the theme's camera look, seeded into the
         // record like its light, so an owner who restyles the room restyles
@@ -142,11 +138,8 @@ impl World<'_> {
         // Fp-wrapped form, per #311). Conversion is infallible - the
         // structural walk just wraps each float in `Fp`. It is only the air;
         // what one could name sounds from where it is (`heard`, below).
-        let ambient = crate::AmbientRecipe::from_scene_in(
-            &self.scene,
-            self.seeds.life,
-            self.hour.map(|hour| hour.mood),
-        );
+        let ambient =
+            crate::AmbientRecipe::from_scene_in(&self.scene, self.seeds.life, Some(self.hour.mood));
         environment.ambient_audio =
             crate::pds::audio::SovereignAudioConfig::from_sequence(&ambient.recipe);
         environment

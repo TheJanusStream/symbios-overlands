@@ -139,7 +139,7 @@ pub(crate) fn plan(
     let mut by_species: HashMap<(&'static str, Option<&'static str>), Option<usize>> =
         HashMap::new();
     for tree in trees {
-        if !kept.clear(tree.x, tree.z, TREE_REACH_M) {
+        if !kept.clear(tree.x, tree.z, TREE_REACH_M) || !kept.clear_of_the_camera(tree.x, tree.z) {
             continue;
         }
         let species = species_for(tree.genus.as_deref());
@@ -209,6 +209,7 @@ mod tests {
         // A landing off the core's middle, so its order is not the decode's.
         let kept = Kept {
             discs: vec![(-150.0, 150.0, super::super::LANDING_CLEAR_M)],
+            camera: None,
         };
         let plan = plan(
             &level.trees,

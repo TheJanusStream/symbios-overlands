@@ -1499,6 +1499,7 @@ mod tests {
         let landing = (0.0, 280.0);
         let kept = Kept {
             discs: vec![(landing.0, landing.1, super::super::LANDING_CLEAR_M)],
+            camera: None,
         };
         let plan = plan(
             &level.buildings,

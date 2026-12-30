@@ -196,9 +196,9 @@ struct World<'a> {
     /// Its signature hour (#1769) and its climate (#1770): its mood's hour,
     /// turned to its arrival once the landing stands, and its biome's weather
     /// in spells on its own timeline - no storm under a dark hour. A Berlin
-    /// square has neither.
-    hour: Option<SignatureHour>,
-    climate: Option<Climate>,
+    /// square has both as well (#2148).
+    hour: SignatureHour,
+    climate: Climate,
     /// The ground its sites are read on, as derived, before the wire's grid
     /// (#1704): what is read off it is kept in the record.
     probe: TerrainProbe,
@@ -282,10 +282,7 @@ pub async fn outline_in_steps(recipe: Recipe, pace: &mut Pace) -> Outline {
         })
         .map(|layers| std::array::from_fn(|i| ground::plain_colour(&layers[i])))
         .unwrap_or_default();
-    let (hour, climate) = world
-        .hour
-        .zip(world.climate)
-        .expect("a world on its own ground has its hour and its climate");
+    let (hour, climate) = (world.hour, world.climate);
     let Composed { style, land, .. } = composed;
     let town = town::plan(&recipe, &land, &world.probe, &style);
     let (probe, before) = match &town.brow {
@@ -343,17 +340,14 @@ impl<'a> World<'a> {
         composed: Option<&Composed>,
         pace: &mut Pace,
     ) -> (Self, crate::room::SeededGrass, u8) {
-        // A world of its own stands at its signature hour (#1769), which
-        // takes its light fields as its noon and lowers and reddens the sun
-        // itself: its palette and atmosphere are derived for noon, the
-        // daylight bias's own low sun left out. A Berlin square keeps the
-        // bias's light.
-        let lit = match composed {
-            Some(_) => SceneCharacter {
-                time_of_day_bias: 0.0,
-                ..scene
-            },
-            None => scene,
+        // A world stands at its signature hour (#1769), which takes its light
+        // fields as its noon and lowers and reddens the sun itself: its
+        // palette and atmosphere are derived for noon, the daylight bias's
+        // own low sun left out. A square of Berlin's too (#2148): under the
+        // bias's light it lay in a dusk at noon.
+        let lit = SceneCharacter {
+            time_of_day_bias: 0.0,
+            ..scene
         };
         let strange = composed.map(|composed| composed.style.strange);
         let mut palette = RoomPalette::from_scene(&lit, seeds.climate);
@@ -366,8 +360,8 @@ impl<'a> World<'a> {
             }
             None => TerrainShape::from_scene(&scene, seeds.land),
         };
-        let hour = composed.map(|_| SignatureHour::from_scene(&scene, seeds.sky));
-        let climate = hour.map(|hour| Climate::from_scene(&scene, seeds.sky, hour.mood.is_dark()));
+        let hour = SignatureHour::from_scene(&scene, seeds.sky);
+        let climate = Climate::from_scene(&scene, seeds.sky, hour.mood.is_dark());
         let laid = composed.map(|composed| (&composed.style, &composed.land));
         let (mut terrain, grass, paving) = ground::terrain(seeds, &scene, &palette, &shape, laid);
         let lively = composed.map_or(0.5, |composed| composed.recipe.sliders.lively);
@@ -471,7 +465,7 @@ async fn on_own_ground(recipe: Recipe, did: &str, pace: &mut Pace) -> (RoomRecor
     if let Some(brow) = &town.brow {
         world.shape(&brow.shapes());
     }
-    world.hour = world.hour.map(|hour| lit(hour, &world.probe, &town));
+    world.hour = lit(world.hour, &world.probe, &town);
     let court = crate::room::layout::Court::of(scene.theme, seeds.place);
     let dressed = town::dress::dress(recipe, &town, style, land, &world.probe, court);
     pace.rest().await;
@@ -509,16 +503,14 @@ async fn on_own_ground(recipe: Recipe, did: &str, pace: &mut Pace) -> (RoomRecor
     // What sounds round the landing, each where it belongs, now that all
     // that stands is placed.
     let mut record = world.finish(landing, None);
-    if let Some(hour) = world.hour {
-        crate::room::heard::all_sounds(
-            &mut record,
-            &world.probe,
-            &dressed.plan,
-            &scene,
-            seeds.life,
-            (hour.mood, recipe.sliders.lively),
-        );
-    }
+    crate::room::heard::all_sounds(
+        &mut record,
+        &world.probe,
+        &dressed.plan,
+        &scene,
+        seeds.life,
+        (world.hour.mood, recipe.sliders.lively),
+    );
     pace.rest().await;
     (as_read_back(record, Blueprint::Own(*recipe)), dressed.plan)
 }
@@ -555,12 +547,52 @@ async fn on_berlin(
     let way = houses.map_or([libm::sinf(turn), libm::cosf(turn)], |[east, north]| {
         [east as f32, -north as f32]
     });
+    world.hour = over_the_roofs(world.hour, (e as i32, n as i32), way);
     let arrival = world.arrival_at_centre(way, crate::room::monument::gate_side(seed));
     let landing = world.stand_arrival(arrival);
     pace.rest().await;
     let record = world.finish(landing, Some(square));
     let made_from = Blueprint::Berlin(Quarter { seed, square });
     (as_read_back(record, made_from), SettlementPlan::default())
+}
+
+/// `hour` with its light where the city lets it in (#2148), for a visitor at
+/// `(e, n)` looking along `way`: a sun a few degrees up throws the shade of
+/// the houses over every street, and the first view lay in it from end to
+/// end. The ground is not known here, but how much of it is built on is
+/// ([`geodata::berlin::Built`]): the longer the light's way under the roofs
+/// and the denser the houses there, the less of it comes through.
+fn over_the_roofs(hour: SignatureHour, (e, n): (i32, i32), way: [f32; 2]) -> SignatureHour {
+    /// How high Berlin's roofs stand over a door (m): five storeys.
+    const ROOFS: f32 = 16.0;
+    /// How far light goes through ground that is all houses (m), as twelve
+    /// squares were drawn: past the outskirts' houses a golden sun, into a
+    /// yard between blocks of flats a high one only.
+    const THROUGH: f32 = 50.0;
+    /// The steps the light's way is looked at in (m).
+    const STEP: f32 = 12.0;
+    /// Where on the way before the visitor (m).
+    const AHEAD: [f32; 4] = [0.0, 20.0, 50.0, 90.0];
+    let built = geodata::berlin::Built::berlin();
+    let through = |toward: [f32; 2], rise: f32| {
+        let run = ROOFS / rise.max(0.05);
+        let steps = libm::ceilf(run / STEP).max(1.0) as i32;
+        let step = run / steps as f32;
+        let of_all = AHEAD.map(|ahead| {
+            let houses: f32 = (0..steps)
+                .map(|k| {
+                    let out = step * (k as f32 + 0.5);
+                    // North is -z.
+                    let east = way[0] * ahead + toward[0] * out;
+                    let south = way[1] * ahead + toward[1] * out;
+                    built.share(e + east as i32, n - south as i32, 25) as f32 / 100.0 * step
+                })
+                .sum();
+            libm::expf(-houses / THROUGH)
+        });
+        of_all.iter().sum::<f32>() / AHEAD.len() as f32
+    };
+    hour.lit(bevy::math::Vec2::from_array(way), through)
 }
 
 /// The world as every peer reads it back once it is saved (#1704): every

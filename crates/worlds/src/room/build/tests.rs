@@ -859,6 +859,42 @@ fn a_berlin_room_is_its_own_settlement() {
     assert_eq!(moved.default_landing, record.default_landing);
 }
 
+/// #2148: a square of Berlin stands at an hour of its own and under its
+/// climate's weather, as a world on its own ground does, and by day its sun
+/// is as high as the houses round it ask for: over a dense quarter never a
+/// low one, which leaves the streets in the roofs' shade, and past the
+/// city's edge the golden hour as well.
+#[test]
+fn a_berlin_square_is_lit_over_its_roofs() {
+    use crate::room::hour::Mood;
+    use crate::seeded::{RegionSource, SourceKind};
+    let (mut dense, mut low, mut dark, mut squares) = (0, 0, 0, 0);
+    for seed in 0u64..400 {
+        let source = RegionSource::for_seed(seed);
+        if source.kind != SourceKind::Berlin {
+            continue;
+        }
+        squares += 1;
+        let record = build_room(seed, "did:plc:roofs");
+        let mood = Mood::of(&record.environment).expect("an hour that stands");
+        assert!(record.environment.weather.is_some(), "{seed}: no weather");
+        let (e, n) = source.square().centre();
+        let built = geodata::berlin::Built::berlin().share(e as i32, n as i32, 250);
+        if mood.is_dark() {
+            dark += 1;
+        } else if built >= 40 {
+            dense += 1;
+            assert_eq!(mood, Mood::Day, "{seed}: {built} hundredths built on");
+        } else if mood != Mood::Day {
+            low += 1;
+        }
+    }
+    assert!(
+        squares > 60 && dense > 3 && low > 5 && (1..squares / 2).contains(&dark),
+        "{squares} squares: {dense} dense by day, {low} low suns, {dark} dark"
+    );
+}
+
 /// #1514: a seeded settlement's grammar buildings draw with their own
 /// members' seeds. Every grammar entry of the catalogue roots on a
 /// footing box with its Shape node beneath it, and the member's seed was

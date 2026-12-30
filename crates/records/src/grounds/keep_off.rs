@@ -24,7 +24,11 @@ pub const LANDING_KEEP: f32 = 4.0;
 /// [`LANDING_KEEP`] for a seeded landing that looks past its landmark
 /// (#2092, m): out to the reach of a wide crown, whose branches hung before
 /// the camera.
-const TURNED_KEEP: f32 = 8.0;
+pub const TURNED_KEEP: f32 = 8.0;
+
+/// How many discs of [`LANDING_KEEP`] a seeded landing on a square of Berlin
+/// keeps clear before it (#2148): past its gate, its monument and its banner.
+const SQUARE_STEPS: usize = 6;
 
 /// How many discs, past the landing's own, keep the ground clear back to
 /// where the arrival camera rests (#1776): its rest radius over the ground
@@ -178,10 +182,24 @@ pub fn kept_ground(record: &RoomRecord, stood: &impl Stood) -> Vec<(f32, f32, f3
             .filter(|_| landing.avoid_water)
             .and_then(|(lx, lz, _)| looks_aside(landing, [lx, lz]))
             .is_some_and(|turn| turn != 0.0);
-        let room = if turned { TURNED_KEEP } else { LANDING_KEEP };
+        // On a square of Berlin as well (#2148), whose seeder knows of no
+        // landmark: there it keeps the first of its view, too.
+        let square = landing.avoid_water && record.geo_source.is_some();
+        let room = if turned || square {
+            TURNED_KEEP
+        } else {
+            LANDING_KEEP
+        };
         for step in 0..=ARRIVAL_STEPS {
             let back = reach * step as f32 / ARRIVAL_STEPS as f32;
             keep.push((x + behind[0] * back, z + behind[1] * back, room * room));
+        }
+        if square {
+            for step in 1..=SQUARE_STEPS {
+                let out = LANDING_KEEP * step as f32;
+                let at = [x - behind[0] * out, z - behind[1] * out];
+                keep.push((at[0], at[1], LANDING_KEEP * LANDING_KEEP));
+            }
         }
         // The view down to the landmark (#1777): a seeded viewpoint's
         // landing - one that avoids water, looking at its landmark - looks

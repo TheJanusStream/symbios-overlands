@@ -895,7 +895,34 @@ mod tests {
             let gap = (pair[1].0 - pair[0].0).hypot(pair[1].1 - pair[0].1);
             assert!(gap < LANDING_KEEP, "{gap}");
         }
+
+        // A seeded landing on a square of Berlin (#2148) keeps a crown's
+        // reach round it and its camera, and the first of its view; an
+        // owner's there, or one seeded before, what any landing does.
+        record.geo_source = Some(crate::pds::GeoSource::berlin(geodata::GeoSquare {
+            min_e: 391_000,
+            min_n: 5_819_500,
+            size_m: 1_000,
+        }));
+        let on_square = |record: &crate::pds::RoomRecord| {
+            structure_exclusions(record, None, &crate::water::bodies::RoomWater::default())
+        };
+        assert_eq!(on_square(&record), keep_off);
+        let mut landing = record.default_landing.expect("set above");
+        landing.avoid_water = true;
+        record.default_landing = Some(landing);
+        let wider = on_square(&record);
+        for (x, z, kept) in [
+            (7.0, 30.0, true),
+            (7.0, 40.0, true),
+            (3.0, 10.0, true),
+            (7.0, 10.0, false),
+            (0.0, -10.0, false),
+        ] {
+            assert_eq!(inside_any(&wider, x, z), kept, "({x}, {z})");
+        }
     }
+
     /// #1781: a world's signature feature keeps the scatters off its ground
     /// whether it avoids water or not - a giant tree's clearing, a sea
     /// stack's foot - where any other placement that avoids none is no ground

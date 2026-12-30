@@ -250,6 +250,7 @@ mod tests {
         // A landing off the core's middle, so its order is not the decode's.
         let kept = Kept {
             discs: vec![(150.0, -150.0, super::super::LANDING_CLEAR_M)],
+            camera: None,
         };
         let plan = plan(
             &level.furniture,

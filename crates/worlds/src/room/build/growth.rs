@@ -434,7 +434,7 @@ impl World<'_> {
     /// The layers of its ground that are bare earth: a square of Berlin has
     /// no paving among them.
     fn bare_layers(&self) -> &'static [u8] {
-        if self.hour.is_some() {
+        if self.strange.is_some() {
             crate::room::town::paving::bare_layers(self.scene.biome)
         } else {
             &[1]
