@@ -310,6 +310,11 @@ A four-legged body (`status.locomotion` reads `four_legged`, see
 does, at its own speeds. Its collider is its own size, so a horse, 0.89 m wide,
 does not fit a gap a person passes.
 
+A dinosaur is on feet the same way (`four_legged`, or `two_legged` where it goes on
+its hind legs), and so are an insect, a spider and a scorpion (`many_legged`),
+whether they have wings or not: `walk-to` walks them all
+([avatar.md](avatar.md#an-insect-or-a-spider)).
+
 A winged body (`status.locomotion` reads `winged`, see
 [avatar.md](avatar.md#a-winged-body)) is on feet too as far as the agent goes:
 `walk-to` and `follow` walk it and it arrives as a person does, a bird upright

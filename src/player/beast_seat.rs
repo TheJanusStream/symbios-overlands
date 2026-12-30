@@ -36,11 +36,11 @@ pub(super) const SKIN_AIR: f32 = 0.003;
 /// How much of the length of a fur something worn over it leaves standing under
 /// itself. Chosen by looking: at nothing a collar drowns in a ruff, at the whole
 /// of it a saddle floats over the back.
-const PRESSED: f32 = 0.35;
+pub(super) const PRESSED: f32 = 0.35;
 
 /// The same for a collar. It lies loose in the longest fur an animal has, and
 /// that closes over a narrow band where a pad's own weight parts it.
-const PRESSED_BY_A_COLLAR: f32 = 0.6;
+pub(super) const PRESSED_BY_A_COLLAR: f32 = 0.6;
 
 /// How much roomier than the cut skin a fitted band runs, as a factor: the
 /// section's facets lie inside the ellipse fitted to them, the band's own
@@ -58,6 +58,14 @@ const PAD_RUN: f32 = 0.7;
 
 /// How far of the way along that run a pad's fit also reads the barrel.
 const PAD_FIT: f32 = 0.4;
+
+/// Where the shoulder of a back is, out from its middle, as a share of half its
+/// width: beside whatever stands along the spine.
+const SHOULDER: f32 = 0.8;
+
+/// How much higher than its shoulders let one expect a back must be before what
+/// is on top is something that stands there, and not a hump.
+const BLADES: f32 = 1.6;
 
 /// How steep a back a pad on an animal lies on, rise over run: about eight
 /// degrees. On a horse, whose withers stand up out of it, the back behind them
@@ -503,15 +511,22 @@ fn saddle(avatar: &Avatar, joint: usize, across: Option<f32>) -> Option<Transfor
         .withers()
         .map_or(middle.z, |last| rig.joints[last].position.z);
     let run = (widest * PAD_RUN).min((withers - middle.z) * 0.9);
+    let reach = widest * CUT_REACH;
+    // Beside a sail or plates, on the barrel they stand on.
+    let beside = Section::cut(&hide, middle, Vec3::Z, reach)
+        .map(Section::over_the_spine)
+        // Folded wings stand out from a body, and it is no blade between them.
+        .filter(|section| rig.flier().is_none() && section.blades_from().is_some())
+        .map_or(0.0, |section| section.half_extents().0 * SHOULDER);
     // Which way the skin runs there, tail to head.
     let lie = |at: Vec3| {
         let reach = widest * 1.5..=widest * 1.5;
-        let skin = |z: f32| bare.under(Vec3::new(at.x, at.y + widest, z), reach.clone());
+        let skin = |z: f32| bare.under(Vec3::new(at.x + beside, at.y + widest, z), reach.clone());
         Vec3::new(0.0, skin(at.z + run)? - skin(at.z - run)?, 2.0 * run).try_normalize()
     };
     let mut at = middle;
     let mut along = (run > 0.0).then(|| lie(at)).flatten().unwrap_or(Vec3::Z);
-    if avatar.pelt.is_some() && run > 0.0 {
+    if (avatar.pelt.is_some() || beside > 0.0) && run > 0.0 {
         // The pad stays clear of the croup.
         let room = middle.z - spine_end(rig) - run;
         for slip in 1..=PAD_SLIPS {
@@ -530,14 +545,16 @@ fn saddle(avatar: &Avatar, joint: usize, across: Option<f32>) -> Option<Transfor
     // Fitted a little either way of its middle, or the barrel's swell toward
     // the loin comes up through the rear of the cloth. To the whole of its
     // length it stands off the back like a box, and more so on one that bends.
-    let reach = widest * CUT_REACH;
     let mut section = Section::cut(&hide, at, along, reach)?;
     for end in [run * PAD_FIT, -run * PAD_FIT] {
         if let Some(cut) = Section::cut(&hide, at + along * end, along, reach) {
             section.points.extend(cut.points);
         }
     }
-    let section = section.over_the_spine();
+    section = section.over_the_spine();
+    if beside > 0.0 {
+        section = section.without_blades();
+    }
     let (half_side, _) = section.half_extents();
     let high = section.points.iter().fold(0.0f32, |top, p| top.max(p.y));
     let fill = section.fill(0.0, half_side, high) * BAND_EASE;
@@ -615,6 +632,32 @@ impl Section {
         self
     }
 
+    /// How high over the bone begins what stands up from this upper half of a
+    /// section and is no part of its barrel, a spinosaurus' sail or a
+    /// stegosaurus' plates: well over what the barrel's shoulders let one expect
+    /// of its top. `None` where nothing does.
+    fn blades_from(&self) -> Option<f32> {
+        let side = self.half_extents().0;
+        let over_the_shoulders = self.points.iter().filter_map(|p| {
+            let out = p.x.abs() / side;
+            // An ellipse through this point of a shoulder is so high.
+            (SHOULDER - 0.1..=SHOULDER + 0.12)
+                .contains(&out)
+                .then(|| p.y / (1.0 - out * out).sqrt())
+        });
+        let barrel = over_the_shoulders.fold(0.0, f32::max);
+        let (_, top) = self.span();
+        (barrel > 0.0 && top > barrel * BLADES).then_some(barrel * 1.1)
+    }
+
+    /// Without them: a pad lies on the barrel, and they come up through it.
+    fn without_blades(mut self) -> Self {
+        if let Some(from) = self.blades_from() {
+            self.points.retain(|point| point.y <= from);
+        }
+        self
+    }
+
     /// The section's half width across the body and half depth through it.
     fn half_extents(&self) -> (f32, f32) {
         let side = self
@@ -674,7 +717,7 @@ mod tests {
     use symbios_avatar::{Archetype, AvatarConfig};
 
     /// Rolls the seats are judged over, whichever animals they are: some four
-    /// of each species.
+    /// of each species, beside the dinosaurs.
     const ROLLS: i64 = 140;
     const EAR_SPAN_MM: u32 = 140;
     const BORE_MM: u32 = 200;
@@ -691,7 +734,8 @@ mod tests {
         let rolled = {
             let mut shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
             shared.upgrade().unwrap_or_else(|| {
-                let records: Vec<_> = (0..ROLLS).map(rolled_from).collect();
+                let mut records: Vec<_> = (0..ROLLS).map(rolled_from).collect();
+                records.extend(dinosaurs());
                 let rolled = Arc::new(Rolled {
                     built: records.iter().map(|_| OnceLock::new()).collect(),
                     records,
@@ -762,6 +806,16 @@ mod tests {
         (format!("{} {seed}", params.species), record)
     }
 
+    /// One of each species of dinosaur, which the rolls do not reach.
+    fn dinosaurs() -> impl Iterator<Item = (String, EngineAvatarRecord)> {
+        let all = symbios_avatar::animal::species::ALL.iter();
+        let these = all.filter(|own| own.family.is_dinosaur() && !own.family.flies());
+        these.map(|own| {
+            let body = crate::pds::avatar::locomotion::default_animal(own.name);
+            (own.name.to_owned(), body)
+        })
+    }
+
     fn world_of(avatar: &Avatar, joint: usize, seat: &Transform) -> Vec3 {
         avatar.rig.joints[joint].position + seat.translation
     }
@@ -808,7 +862,10 @@ mod tests {
                 })
                 .collect();
             let above = near.iter().map(|p| p.y - at.y).fold(f32::MIN, f32::max);
-            let below = near.iter().map(|p| at.y - p.y).fold(f32::MAX, f32::min);
+            // A pachycephalosaurus' dome has corners far apart, so by its faces.
+            let below = head
+                .under(at, span..=0.0)
+                .map_or(f32::MAX, |skin| at.y - skin);
             hold!(
                 wrong,
                 above < span * 0.15,
@@ -1016,6 +1073,20 @@ mod tests {
             let section = Section::cut(&Hide::of(avatar), spine, along, reach)
                 .expect("a trunk's skin")
                 .over_the_spine();
+            let has_blades = ["stegosaurus", "spinosaurus"].contains(&family);
+            if rig.flier().is_none() {
+                hold!(
+                    wrong,
+                    section.blades_from().is_some() == has_blades,
+                    "{family}: what stands on its back begins at {:?}",
+                    section.blades_from()
+                );
+            }
+            let section = if has_blades {
+                section.without_blades()
+            } else {
+                section
+            };
             let top = section.points.iter().fold(0.0f32, |top, p| top.max(p.y));
             let standing = (at - spine).dot(section.deep);
             hold!(

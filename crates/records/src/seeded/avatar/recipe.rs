@@ -47,7 +47,8 @@ pub const MAX_AVATAR_LINE: usize = 640;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum AvatarKind {
     Person,
-    /// An animal of a species, or a cross of two: on four legs, or a bird.
+    /// An animal of a species, or a cross of two: on four legs, a bird, a dinosaur,
+    /// an insect or a spider.
     Animal(Breed),
     Craft(CraftType),
 }
@@ -59,7 +60,10 @@ impl AvatarKind {
         let crafts = |all: &[CraftType]| all.iter().copied().map(Self::Craft).collect();
         match chassis {
             ChassisFamily::Humanoid => vec![Self::Person],
-            ChassisFamily::Beast | ChassisFamily::Winged => species::ALL
+            ChassisFamily::Beast
+            | ChassisFamily::Winged
+            | ChassisFamily::Dinosaur
+            | ChassisFamily::Bug => species::ALL
                 .iter()
                 .map(Breed::pure)
                 .filter(|breed| breed.chassis() == chassis)
@@ -75,11 +79,11 @@ impl AvatarKind {
 
     /// What `seed` makes of a body of `character`'s chassis in its style.
     fn drawn(character: &AvatarCharacter, seed: u64) -> Self {
-        let animal = |fly| Self::Animal(Breed::drawn(fly, &Rolls::new(seed as i64)));
         match character.chassis {
             ChassisFamily::Humanoid => Self::Person,
-            ChassisFamily::Beast => animal(false),
-            ChassisFamily::Winged => animal(true),
+            animal if animal.is_animal() => {
+                Self::Animal(Breed::drawn(animal, &Rolls::new(seed as i64)))
+            }
             _ => CraftType::for_character(&AvatarCharacter { seed, ..*character })
                 .map_or(Self::Person, Self::Craft),
         }
@@ -116,7 +120,7 @@ impl AvatarKind {
     }
 
     /// How a line of text has it: `person`, `beast/wolf+fox/0.4`, `winged/raven`,
-    /// `boat/longship`.
+    /// `dinosaur/triceratops`, `bug/honeybee`, `boat/longship`.
     fn written(self) -> String {
         let chassis = chassis_word(self.chassis());
         match self {
@@ -138,7 +142,7 @@ impl AvatarKind {
         let (kind, blend) = (words.next().unwrap_or(""), words.next());
         let said = match chassis {
             ChassisFamily::Humanoid => Some(Self::Person),
-            ChassisFamily::Beast | ChassisFamily::Winged => Breed::read(kind, blend)
+            animal if animal.is_animal() => Breed::read(kind, blend)
                 .or_else(|| Breed::of_old(kind))
                 .map(Self::Animal),
             craft => CraftType::all_of(craft)
@@ -157,6 +161,8 @@ fn chassis_word(chassis: ChassisFamily) -> &'static str {
         ChassisFamily::Humanoid => "person",
         ChassisFamily::Beast => "beast",
         ChassisFamily::Winged => "winged",
+        ChassisFamily::Dinosaur => "dinosaur",
+        ChassisFamily::Bug => "bug",
         ChassisFamily::Boat => "boat",
         ChassisFamily::Skiff => "skiff",
         ChassisFamily::Helicopter => "helicopter",
@@ -181,7 +187,11 @@ pub enum AvatarPart {
     Colouring,
     /// The hair and the beard; a beast's fur.
     Hair,
+    /// All that is worn but the hat.
     Clothes,
+    /// What is on the head: mostly nothing. Its own part, so that somebody takes
+    /// a hat off without changing their clothes.
+    Hat,
     /// What nobody is born with: ears, tails, horns, wings, marks.
     Extras,
     /// How somebody walks and stands.
@@ -189,7 +199,7 @@ pub enum AvatarPart {
 }
 
 impl AvatarPart {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Frame,
         Self::Age,
         Self::Build,
@@ -197,6 +207,7 @@ impl AvatarPart {
         Self::Colouring,
         Self::Hair,
         Self::Clothes,
+        Self::Hat,
         Self::Extras,
         Self::Walk,
     ];
@@ -243,6 +254,7 @@ impl AvatarPart {
             (Self::Face, _) => "Head",
             (Self::Hair, _) => "Hair",
             (Self::Clothes, _) => "Clothes",
+            (Self::Hat, _) => "Hat",
             (Self::Extras, _) => "Extras",
             (Self::Walk, _) => "Walk",
         }
@@ -258,6 +270,7 @@ impl AvatarPart {
             Self::Colouring => "colour-seed",
             Self::Hair => "hair-seed",
             Self::Clothes => "clothes-seed",
+            Self::Hat => "hat-seed",
             Self::Extras => "extras-seed",
             Self::Walk => "walk-seed",
         }
@@ -446,8 +459,20 @@ impl AvatarRecipe {
         for part in AvatarPart::ALL {
             next.roots[part as usize] = held(part).unwrap_or(root);
         }
-        if holds.style && held(AvatarPart::Clothes).is_none() {
+        let hat = held(AvatarPart::Hat);
+        if held(AvatarPart::Clothes).is_some() {
+            if hat.is_none() && next.kind == AvatarKind::Person {
+                // Another hat for the same clothes: one of their sort.
+                next.roots[AvatarPart::Hat as usize] =
+                    rolled::hat_like(next.root(AvatarPart::Clothes), root);
+            }
+        } else if holds.style {
             next.dress(root);
+        } else {
+            next.put_a_hat_on(None);
+        }
+        if let Some(hat) = hat {
+            next.roots[AvatarPart::Hat as usize] = hat;
         }
         next
     }
@@ -472,14 +497,15 @@ impl AvatarRecipe {
             AvatarPart::Colouring,
             AvatarPart::Hair,
             AvatarPart::Clothes,
+            AvatarPart::Hat,
         ] {
             holds.parts[part as usize] = false;
         }
         holds
     }
 
-    /// This recipe in another style: a person changes for it, a craft is built
-    /// for it.
+    /// This recipe in another style: a person changes for it, hat and all, a
+    /// craft is built for it.
     pub fn restyled(mut self, style: ThemeArchetype) -> Self {
         self.style = style;
         self.dress(self.root(AvatarPart::Clothes));
@@ -494,7 +520,7 @@ impl AvatarRecipe {
     }
 
     /// Clothes a person of its style would wear, the first found from `root`
-    /// on that go with the rest of them.
+    /// on that go with the rest of them, and now and then a hat to them.
     fn dress(&mut self, root: u64) {
         if self.kind == AvatarKind::Person {
             let beside = |part: AvatarPart| {
@@ -502,6 +528,15 @@ impl AvatarRecipe {
             };
             self.roots[AvatarPart::Clothes as usize] =
                 rolled::clothes_for(self.style, root, &beside);
+            self.put_a_hat_on(Some(self.style));
+        }
+    }
+
+    /// The hat that comes with a person's clothes, or one of `style`.
+    fn put_a_hat_on(&mut self, style: Option<ThemeArchetype>) {
+        if self.kind == AvatarKind::Person {
+            let (clothes, hair) = (self.root(AvatarPart::Clothes), self.root(AvatarPart::Hair));
+            self.roots[AvatarPart::Hat as usize] = rolled::hat_for(style, clothes, hair);
         }
     }
 
@@ -603,7 +638,8 @@ impl AvatarRecipe {
         }
         for (part, root) in AvatarPart::ALL.into_iter().zip(self.roots) {
             // A style alone chooses clothes ([`Self::with`]), so these are said.
-            let worn = part == AvatarPart::Clothes && (in_full || restyled);
+            let of_the_style = matches!(part, AvatarPart::Clothes | AvatarPart::Hat);
+            let worn = of_the_style && (in_full || restyled);
             if root != self.seed || worn {
                 say(part.seed_name(), &root);
             }
@@ -677,7 +713,11 @@ impl AvatarRecipe {
             self.kind = kind;
         }
         if style.is_some() && said(AvatarPart::Clothes.seed_name()).is_none() {
+            let hat = self.root(AvatarPart::Hat);
             self.dress(self.root(AvatarPart::Clothes));
+            if said(AvatarPart::Hat.seed_name()).is_some() {
+                self.roots[AvatarPart::Hat as usize] = hat;
+            }
         }
         self
     }

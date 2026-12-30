@@ -41,6 +41,7 @@ use crate::camera::WorldCamera;
 use crate::pds::RoomRecord;
 use crate::pds::avatar::wardrobe::engine_body_for_seed;
 use crate::pds::avatar::{AttachmentRecord, ResolvedAttachment};
+use crate::seeded::avatar::recipe::AvatarRecipe;
 use crate::state::{CurrentRoomDid, LiveRoomRecord, LocalSettings};
 use crate::terrain::{FinishedHeightMap, HeightMapSource, RoadPanelStats, SplatApplied};
 use crate::world_builder::WorldCompiled;
@@ -84,11 +85,11 @@ impl WorldSpec {
 /// `--walker`: rigged bodies crossing the world together.
 #[derive(Resource, Clone, Debug)]
 pub(super) struct WalkerSpec {
-    /// The seeds the bodies are rolled from - the same derivation a fresh
-    /// account's default look takes. The first is the lead the rig
-    /// follows, unless a file body leads; the rest walk beside it (see
-    /// [`companion_offset`]).
-    pub(super) seeds: Vec<u64>,
+    /// The recipes the bodies are rolled from - a seed alone takes the same
+    /// derivation as a fresh account's default look. The first is the lead
+    /// the rig follows, unless a file body leads; the rest walk beside it
+    /// (see [`companion_offset`]).
+    pub(super) recipes: Vec<AvatarRecipe>,
     /// `--walker-avatar` (#1482): the file whose rigged body leads the group,
     /// built before the app stood up and waiting in a [`FileBody`].
     pub(super) avatar: Option<String>,
@@ -105,7 +106,7 @@ pub(super) struct WalkerSpec {
     /// Seconds of walking before the first captured frame, so a clip opens
     /// mid-stride rather than on the first step.
     pub(super) lead: f32,
-    /// `--walker-outfit`, one per body in `seeds` order: the garments'
+    /// `--walker-outfit`, one per body in `recipes` order: the garments'
     /// colours and optionally their lengths, over the outfit the body's seed
     /// rolls. A body past the end of this list wears what it rolled.
     pub(super) outfits: Vec<WalkerOutfit>,
@@ -134,25 +135,20 @@ pub(super) struct WalkerSpec {
 pub(super) enum WalkerBody {
     /// `--walker-avatar`'s rigged body, dressed as its file says.
     File,
-    /// A `--walker` seed, and its place among the seeds - what
-    /// `--walker-outfit` counts by.
-    Seed { seed: u64, nth: usize },
+    /// A `--walker` recipe, by its place among them - what `--walker-outfit`
+    /// counts by.
+    Rolled { nth: usize },
 }
 
 impl WalkerSpec {
     /// The bodies that walk, the lead first: `--walker-avatar`'s when there
     /// is one - the body `--focus walker` follows is the agent's own - then
-    /// every seed in the order given.
+    /// every recipe in the order given.
     pub(super) fn bodies(&self) -> Vec<WalkerBody> {
         self.avatar
             .iter()
             .map(|_| WalkerBody::File)
-            .chain(
-                self.seeds
-                    .iter()
-                    .enumerate()
-                    .map(|(nth, &seed)| WalkerBody::Seed { seed, nth }),
-            )
+            .chain((0..self.recipes.len()).map(|nth| WalkerBody::Rolled { nth }))
             .collect()
     }
 }
@@ -167,15 +163,37 @@ pub(super) struct WalkerOutfit {
     pub(super) lengths: Option<(f32, f32)>,
 }
 
-/// The body one `--walker` seed rolls: the seed's default record - the
-/// same derivation a fresh account takes, outfit included since engine
-/// 0.10 rolls one (#358), and a beast or a winged body on a seed that rolls
-/// one (#1808, #1882) - in the colours and lengths asked for.
+/// What `--walker` was given: seeds and recipes, several to a word with commas
+/// between them. A recipe has commas of its own (`7:kind=beast/wolf,ornate=0.8`),
+/// so only what begins with a number begins another.
+pub(super) fn read_walkers(said: &[String]) -> Result<Vec<AvatarRecipe>, String> {
+    let mut lines: Vec<String> = Vec::new();
+    for word in said {
+        for (nth, piece) in word.split(',').enumerate() {
+            let begins = piece.trim_start().starts_with(|c: char| c.is_ascii_digit());
+            match lines.last_mut() {
+                Some(line) if nth > 0 && !begins => {
+                    line.push(',');
+                    line.push_str(piece);
+                }
+                _ => lines.push(piece.to_owned()),
+            }
+        }
+    }
+    lines.iter().map(|line| AvatarRecipe::read(line)).collect()
+}
+
+/// The body one `--walker` recipe rolls: for a seed alone its default record -
+/// the same derivation a fresh account takes, outfit included since engine
+/// 0.10 rolls one (#358), and an animal on a seed that rolls one (#1808,
+/// #1882) - in the colours and lengths asked for. A craft does not walk: its
+/// seed's person does.
 pub(super) fn walker_record(
-    seed: u64,
+    recipe: &AvatarRecipe,
     outfit: Option<WalkerOutfit>,
 ) -> crate::pds::avatar::EngineAvatarRecord {
-    let mut record = engine_body_for_seed(seed);
+    let mut record = crate::pds::avatar::rolled::body(recipe)
+        .unwrap_or_else(|| engine_body_for_seed(recipe.seed));
     if let Some(outfit) = outfit {
         record.outfit.top.colour = outfit.top;
         record.outfit.trousers.colour = outfit.trousers;
@@ -684,7 +702,7 @@ pub(super) fn spawn_walker(
                     worn: built.worn,
                 }
             }
-            WalkerBody::Seed { seed, nth } => seeded_walker(&spec, i, seed, nth),
+            WalkerBody::Rolled { nth } => rolled_walker(&spec, i, nth),
         };
         spawn_one_walker(
             &mut commands,
@@ -713,10 +731,10 @@ struct Dressed {
     worn: Vec<ResolvedAttachment>,
 }
 
-/// The body one `--walker` seed rolls, in its `--walker-outfit` (counted
-/// among the seeds, `nth`), dressed in every `--walker-wear` item; `index`
+/// The body the `nth` `--walker` recipe rolls, in its `--walker-outfit`, dressed in every `--walker-wear` item; `index`
 /// is its place in the whole group, which names its worn items.
-fn seeded_walker(spec: &WalkerSpec, index: usize, seed: u64, nth: usize) -> Dressed {
+fn rolled_walker(spec: &WalkerSpec, index: usize, nth: usize) -> Dressed {
+    let recipe = &spec.recipes[nth];
     let worn: Vec<ResolvedAttachment> = spec
         .wear
         .iter()
@@ -743,7 +761,7 @@ fn seeded_walker(spec: &WalkerSpec, index: usize, seed: u64, nth: usize) -> Dres
     // at a distance: `--dist` past `HairLod::switch` is exactly the shot the
     // switch exists for, and a body built without one draws its near hair at
     // every distance and shows nothing (#1358).
-    let body = walker_record(seed, spec.outfits.get(nth).copied());
+    let body = walker_record(recipe, spec.outfits.get(nth).copied());
     let avatar = symbios_avatar::Avatar::build_with(
         &body,
         &symbios_avatar::AvatarConfig {
@@ -752,10 +770,10 @@ fn seeded_walker(spec: &WalkerSpec, index: usize, seed: u64, nth: usize) -> Dres
             ..symbios_avatar::AvatarConfig::default()
         },
     )
-    .unwrap_or_else(|| panic!("--walker {seed}: the seeded body did not build"));
+    .unwrap_or_else(|| panic!("--walker {}: the body did not build", recipe.line()));
     Dressed {
-        name: seed.to_string(),
-        idle_seed: seed,
+        name: recipe.line(),
+        idle_seed: recipe.seed,
         avatar,
         worn,
     }
@@ -1066,8 +1084,11 @@ mod tests {
         assert!((eyes - Vec3::new(-seated.x, seated.y, -seated.z)).length() < 1e-5);
         assert!(eyes.z < -0.3, "ahead of the chassis' origin: {eyes}");
 
-        let person = symbios_avatar::Avatar::build_with(&walker_record(3, None), &config)
-            .expect("the person builds");
+        let person = symbios_avatar::Avatar::build_with(
+            &walker_record(&AvatarRecipe::for_seed(3), None),
+            &config,
+        )
+        .expect("the person builds");
         let landmark = person
             .rig
             .landmarks()
@@ -1134,9 +1155,34 @@ mod tests {
         }
     }
 
+    fn seeds(those: &[u64]) -> Vec<AvatarRecipe> {
+        those.iter().copied().map(AvatarRecipe::for_seed).collect()
+    }
+
+    /// Seeds and recipes stand side by side, and a recipe keeps its commas.
+    #[test]
+    fn walkers_are_said_as_seeds_and_as_recipes() {
+        let read = |said: &[&str]| {
+            let said: Vec<String> = said.iter().map(|&word| word.to_owned()).collect();
+            read_walkers(&said)
+        };
+        assert_eq!(read(&["3,7", "12"]), Ok(seeds(&[3, 7, 12])));
+        let wolf = "7:kind=beast/wolf,cartoon=0.9";
+        let ant = "9:kind=bug/ant";
+        let those = read(&[&format!("3,{wolf},{ant}"), wolf]).expect("four of them");
+        let one = |line: &str| AvatarRecipe::read(line).expect("a recipe");
+        assert_eq!(those, [one("3"), one(wolf), one(ant), one(wolf)]);
+        let own = walker_record(&those[2], None);
+        assert!(matches!(
+            &own.archetype,
+            symbios_avatar::Archetype::Animal(params) if params.kind().name == "ant"
+        ));
+        assert!(read(&["wolf"]).is_err());
+    }
+
     fn spec() -> WalkerSpec {
         WalkerSpec {
-            seeds: vec![3],
+            recipes: seeds(&[3]),
             avatar: None,
             pace: 1.4,
             from: None,
@@ -1159,7 +1205,7 @@ mod tests {
     fn companions_flank_the_lead_on_alternate_sides_and_hang_back() {
         let record = crate::worlds::build_room(3, "did:render:3");
         let mut s = spec();
-        s.seeds = vec![3, 7, 12];
+        s.recipes = seeds(&[3, 7, 12]);
         s.from = Some([0.0, 0.0]);
         s.to = Some([0.0, -10.0]);
         let starts = walker_starts(&s, &record, None);
@@ -1186,14 +1232,14 @@ mod tests {
     fn the_file_body_leads_the_walkers() {
         let record = crate::worlds::build_room(3, "did:render:3");
         let mut s = spec();
-        s.seeds = vec![3, 7];
+        s.recipes = seeds(&[3, 7]);
         s.avatar = Some("avatar.json".to_owned());
         assert_eq!(
             s.bodies(),
             [
                 WalkerBody::File,
-                WalkerBody::Seed { seed: 3, nth: 0 },
-                WalkerBody::Seed { seed: 7, nth: 1 },
+                WalkerBody::Rolled { nth: 0 },
+                WalkerBody::Rolled { nth: 1 },
             ]
         );
         s.from = Some([0.0, 0.0]);
@@ -1204,11 +1250,11 @@ mod tests {
             starts[0].0.length() < 1e-6,
             "the file's body is the lead, on the line"
         );
-        s.seeds.clear();
+        s.recipes.clear();
         assert_eq!(s.bodies(), [WalkerBody::File]);
         s.avatar = None;
-        s.seeds = vec![5];
-        assert_eq!(s.bodies(), [WalkerBody::Seed { seed: 5, nth: 0 }]);
+        s.recipes = seeds(&[5]);
+        assert_eq!(s.bodies(), [WalkerBody::Rolled { nth: 0 }]);
     }
 
     /// Since engine 0.10 a seed rolls its own outfit (#358), so two seeds
@@ -1217,19 +1263,19 @@ mod tests {
     /// exactly as the editor's own controls would.
     #[test]
     fn the_walker_outfit_replaces_the_outfit_a_seed_rolls() {
-        let plain = walker_record(3, None);
+        let plain = walker_record(&AvatarRecipe::for_seed(3), None);
         assert_eq!(
             plain.outfit,
             engine_body_for_seed(3).outfit,
             "no flag: the outfit the seed rolled"
         );
         assert_ne!(
-            walker_record(40, None).outfit,
+            walker_record(&AvatarRecipe::for_seed(40), None).outfit,
             plain.outfit,
             "another seed: another outfit"
         );
         let coloured = walker_record(
-            3,
+            &AvatarRecipe::for_seed(3),
             Some(WalkerOutfit {
                 top: [0.6, 0.45, 0.1],
                 trousers: [0.1, 0.2, 0.25],
@@ -1249,7 +1295,7 @@ mod tests {
             "nothing hides the top, and lengths not asked for keep"
         );
         let cut = walker_record(
-            3,
+            &AvatarRecipe::for_seed(3),
             Some(WalkerOutfit {
                 top: [0.6, 0.45, 0.1],
                 trousers: [0.1, 0.2, 0.25],

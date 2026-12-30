@@ -106,6 +106,7 @@ mod preset;
 mod reroll_tests;
 mod respawn;
 pub mod rigged;
+mod shell_seat;
 #[cfg(any(test, feature = "test-kit"))]
 pub mod sim;
 mod spawn;

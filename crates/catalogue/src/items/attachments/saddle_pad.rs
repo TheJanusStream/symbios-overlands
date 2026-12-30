@@ -65,7 +65,7 @@ impl CatalogueEntry for SaddlePad {
         "Saddle Pad"
     }
     fn description(&self) -> &'static str {
-        "A quilted cloth with a low leather seat - cut for a four-legged body, it fits itself \
+        "A quilted cloth with a low leather seat - cut for an animal that goes on its legs, it fits itself \
          to the back it lands on."
     }
     fn role(&self) -> StructureRole {

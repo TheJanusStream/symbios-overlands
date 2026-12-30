@@ -138,7 +138,7 @@ use bevy::prelude::*;
 use bevy_symbios_avatar::{Drive, GroundPatch};
 use symbios_avatar::{DriverConfig, FlightMode, FootingConfig, Rig};
 
-use super::stands_on_four;
+use super::follows_the_ground;
 use crate::pds::avatar::locomotion::LyingCapsule;
 use crate::terrain::{FinishedHeightMap, OutgoingTerrain, TerrainMesh};
 
@@ -1154,7 +1154,7 @@ fn wanted<'h>(
     rig: &Rig,
     heightmap: Option<&'h FinishedHeightMap>,
 ) -> Option<&'h FinishedHeightMap> {
-    heightmap.filter(|_| (stands_on_four(rig) || PEOPLE_STAND_ON_TERRAIN) && !drive.swimming)
+    heightmap.filter(|_| (follows_the_ground(rig) || PEOPLE_STAND_ON_TERRAIN) && !drive.swimming)
 }
 
 /// Whether the terrain is under a body posed at `root` (#1835 review): the
@@ -2207,7 +2207,7 @@ impl Underfoot<'_, '_> {
     /// rest on within [`SET_DOWN_FALL`].
     #[cfg(not(target_arch = "wasm32"))]
     pub fn set_down(&self, rig: &Rig, root: &GlobalTransform) -> Option<(f32, RestsOn)> {
-        if !stands_on_four(rig) {
+        if !follows_the_ground(rig) {
             return None;
         }
         let capsule = LyingCapsule::of(rig)?.collider();

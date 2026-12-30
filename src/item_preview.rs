@@ -1245,11 +1245,11 @@ fn stand_body(
 }
 
 /// Whether `record`'s body is turned as a beast is ([`body_facing`]), its
-/// flank to the camera: a body that goes on four legs, which is a beast and a
-/// winged body a bat or a glider leads (#1875). A bird stands up as a person
+/// flank to the camera: a body that lies level over its legs, which is a beast, an
+/// insect, a spider and a winged body a bat or a glider leads (#1875). A bird stands up as a person
 /// does, and is turned to show its face.
 fn shows_its_flank(record: &EngineAvatarRecord) -> bool {
-    crate::pds::avatar::RiggedKind::of_record(record).on_four()
+    crate::pds::avatar::RiggedKind::of_record(record).lies_level()
 }
 
 /// How the stand-in chassis turns a body so the camera sees it: a person's

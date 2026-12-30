@@ -122,8 +122,8 @@ pub fn socket_label(name: &str) -> &str {
     }
 }
 
-/// The sockets a four-legged beast is dressed at (#1803, owner decision
-/// D9): its collar, its back and between its ears. The engine's rig carries
+/// The sockets a beast is dressed at (#1803, owner decision D9), and an insect
+/// or a spider: its collar, its back and between its ears, or its feelers. The engine's rig carries
 /// a joint for most of the others too - a fore paw answers to a hand - but
 /// what a person wears there is cut for a person.
 pub const BEAST_SOCKETS: [symbios_avatar::Socket; 3] = [
@@ -144,7 +144,7 @@ pub const WINGED_SOCKETS: [symbios_avatar::Socket; 4] = [
 
 /// Whether a body of `kind` is dressed at `socket` at all (#1803): a person
 /// (and a body plan this build cannot read, drawn as one) at every socket
-/// their rig has, a four-legged beast only at [`BEAST_SOCKETS`], and a winged
+/// their rig has, a beast, an insect and a spider only at [`BEAST_SOCKETS`], and a winged
 /// body only at [`WINGED_SOCKETS`] (#1879) - asked by its kind, since a winged
 /// body's head and trunk are a beast's kind and an anatomy offered it a
 /// beast's three. The one answer the wear surfaces and the dresser
@@ -155,7 +155,7 @@ pub fn offers_socket(kind: super::RiggedKind, socket: symbios_avatar::Socket) ->
     use super::RiggedKind;
     match kind {
         RiggedKind::Person | RiggedKind::Unknown => true,
-        RiggedKind::Beast => BEAST_SOCKETS.contains(&socket),
+        RiggedKind::Beast | RiggedKind::Bug => BEAST_SOCKETS.contains(&socket),
         RiggedKind::Winged(_) => WINGED_SOCKETS.contains(&socket),
     }
 }
@@ -164,7 +164,7 @@ pub fn offers_socket(kind: super::RiggedKind, socket: symbios_avatar::Socket) ->
 /// counted (#1807, owner decision D9): the socket alone cannot say, because a
 /// banner names the same back a saddle pad does.
 ///
-/// A person wears whatever is not cut for an animal. A beast and a winged
+/// A person wears whatever is not cut for an animal. A beast, an insect and a winged
 /// body (#1879, the beast's cut reused) wear what is cut for one at any of
 /// their sockets, and at the crown whatever is seated there, which is how the
 /// circlet comes to be allowed at its authored size. Asked of the record
@@ -174,7 +174,7 @@ pub fn dresses(kind: super::RiggedKind, socket: symbios_avatar::Socket, fit_beas
     use super::RiggedKind;
     match kind {
         RiggedKind::Person | RiggedKind::Unknown => fit_beast_mm == 0,
-        RiggedKind::Beast | RiggedKind::Winged(_) => {
+        RiggedKind::Beast | RiggedKind::Bug | RiggedKind::Winged(_) => {
             offers_socket(kind, socket)
                 && (fit_beast_mm != 0 || socket == symbios_avatar::Socket::Crown)
         }
@@ -183,8 +183,8 @@ pub fn dresses(kind: super::RiggedKind, socket: symbios_avatar::Socket, fit_beas
 
 /// Who wears a prop cut for an animal at `socket` (#1879), as the catalogue's
 /// Fit line and a person's refusal say it: the bodies whose sockets offer it -
-/// a collar a four-legged or a winged body, a saddle pad a four-legged one, a
-/// leg band a winged one.
+/// a collar any animal, a saddle pad all but those that fly on their arms, a leg
+/// band a winged one.
 pub fn cut_wearers(socket: symbios_avatar::Socket) -> &'static str {
     use super::RiggedKind;
     let beast = offers_socket(RiggedKind::Beast, socket);
@@ -193,9 +193,9 @@ pub fn cut_wearers(socket: symbios_avatar::Socket) -> &'static str {
         socket,
     );
     match (beast, winged) {
-        (true, true) => "a four-legged or winged body",
+        (true, true) => "an animal",
         (false, true) => "a winged body",
-        _ => "a four-legged body",
+        _ => "an animal that goes on its legs",
     }
 }
 
@@ -1446,9 +1446,8 @@ pub fn attempt_prints(plan: &AvatarPublishPlan) -> Vec<u64> {
 /// DID, which is the whole contract - the rigged counterpart of
 /// `overlands_vehicles::avatar_for_did`, used when #1057 gives seeded
 /// defaults a rigged option. The archetype is the host's call and overlands
-/// says humanoid here, whichever family the DID's seed rolls - the seeded
-/// beast is [`engine_beast_for_seed`] and the seeded winged body
-/// [`engine_winged_for_seed`]; the name is a placeholder the identity's
+/// says humanoid here, whichever family the DID's seed rolls - a seeded
+/// animal is [`engine_animal_for_seed`]; the name is a placeholder the identity's
 /// handle replaces in UI, not on the record.
 pub fn engine_default_for_did(did: &str) -> EngineAvatarRecord {
     engine_default_for_seed(crate::seeded::fnv1a_64(did))
@@ -1522,12 +1521,16 @@ pub fn stop_test_body() -> EngineAvatarRecord {
 /// The engine body the seeded four-legged family builds through (#1808): an
 /// animal of the species the seed draws, as that seed rolls one of it.
 pub fn engine_beast_for_seed(seed: u64) -> EngineAvatarRecord {
-    engine_animal_for_seed(false, seed)
+    engine_animal_for_seed(crate::seeded::ChassisFamily::Beast, seed)
 }
 
-/// The one `seed` draws among the species that `fly`, or among those on foot.
-fn engine_animal_for_seed(fly: bool, seed: u64) -> EngineAvatarRecord {
-    let breed = Breed::drawn(fly, &symbios_avatar::plan::Rolls::new(seed as i64));
+/// The animal `seed` draws among those of `family`: the body a seeded dinosaur,
+/// insect or spider builds through, and a beast's and a winged one's.
+pub fn engine_animal_for_seed(
+    family: crate::seeded::ChassisFamily,
+    seed: u64,
+) -> EngineAvatarRecord {
+    let breed = Breed::drawn(family, &symbios_avatar::plan::Rolls::new(seed as i64));
     let kind = crate::seeded::AvatarKind::Animal(breed);
     super::rolled::donor(kind, seed).unwrap_or_default()
 }
@@ -1535,18 +1538,17 @@ fn engine_animal_for_seed(fly: bool, seed: u64) -> EngineAvatarRecord {
 /// The engine body the seeded winged family builds through (#1882): a bird, a
 /// bat or a glider of the species the seed draws.
 pub fn engine_winged_for_seed(seed: u64) -> EngineAvatarRecord {
-    engine_animal_for_seed(true, seed)
+    engine_animal_for_seed(crate::seeded::ChassisFamily::Winged, seed)
 }
 
-/// The engine body a seed gives its identity (#1808, #1882): its beast or its
-/// winged body on a seed that rolls one, and a person on any other, a
+/// The engine body a seed gives its identity (#1808, #1882): its animal, of
+/// whichever family, on a seed that rolls one, and a person on any other, a
 /// vehicle's among them, whose identity has no rigged body of its own to come
 /// back to.
 pub fn engine_body_for_seed(seed: u64) -> EngineAvatarRecord {
     use crate::seeded::ChassisFamily;
     match ChassisFamily::for_seed(seed) {
-        ChassisFamily::Beast => engine_beast_for_seed(seed),
-        ChassisFamily::Winged => engine_winged_for_seed(seed),
+        family if family.is_animal() => engine_animal_for_seed(family, seed),
         _ => engine_default_for_seed(seed),
     }
 }

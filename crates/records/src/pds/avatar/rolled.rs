@@ -12,8 +12,9 @@
 //! [`clothes_for`] try a few made from a seed, and take the first whose person
 //! is near enough to those already chosen.
 
-use symbios_avatar::dress::{NONE, OutfitParams};
+use symbios_avatar::dress::{GarmentParams, NONE, OutfitParams};
 use symbios_avatar::extras::Slider;
+use symbios_avatar::hair::ScalpStyle;
 use symbios_avatar::plan::{Category, CompositePriors, Rolls};
 use symbios_avatar::{Archetype, Composites, Extra, LockSet};
 
@@ -109,6 +110,7 @@ fn put_together(recipe: &AvatarRecipe) -> Option<EngineAvatarRecord> {
             body.composites.age = from(AvatarPart::Age)?.composites.age;
             body.hair = from(AvatarPart::Hair)?.hair;
             body.outfit = from(AvatarPart::Clothes)?.outfit;
+            body.outfit.head = from(AvatarPart::Hat)?.outfit.head;
             body.extras = extras_of(&body, recipe.root(AvatarPart::Extras));
             clear_the_back(&mut body);
             // The engine makes a face somebody's from the record's own seed.
@@ -167,7 +169,11 @@ pub(super) fn clear_the_back(body: &mut EngineAvatarRecord) {
         .extras
         .iter()
         .any(|piece| place_of(&piece.kind) == Place::Back);
-    if taken && matches!(body.outfit.over.style.as_str(), "cloak" | "hoodie") {
+    let hooded = matches!(
+        body.outfit.over.style.as_str(),
+        "cloak" | "hoodie" | "parka" | "raincoat"
+    );
+    if taken && hooded {
         body.outfit.over.style = NONE.to_owned();
     }
 }
@@ -360,6 +366,8 @@ impl Look {
             AvatarPart::Build => [true, true, false],
             AvatarPart::Hair => [true, true, true],
             AvatarPart::Clothes => [true, false, true],
+            // A hat keeps clear of the hair ([`hat_for`]) and of nothing here.
+            AvatarPart::Hat => [false; 3],
             AvatarPart::Face | AvatarPart::Colouring => [false, false, true],
             AvatarPart::Extras | AvatarPart::Walk => [false; 3],
         }
@@ -435,7 +443,7 @@ pub fn root_beside(seed: u64, chosen: Chosen<'_>) -> u64 {
 
 /// What a person can be dressed as, as the engine has it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Dressed {
+pub(super) enum Dressed {
     Everyday,
     /// For a feast, or as people dress elsewhere: a gown, a kimono, a poncho.
     Feast,
@@ -449,7 +457,7 @@ impl Dressed {
     /// As what `root` dresses somebody, on the engine's own streams: a robe is
     /// rare, and rolling a body for each number to find one would take
     /// milliseconds.
-    fn of(root: u64) -> Self {
+    pub(super) fn of(root: u64) -> Self {
         let rolls = Rolls::new(root as i64);
         if !rolls.chance(
             "outfit.look",
@@ -491,56 +499,143 @@ fn suits(outfit: &OutfitParams, style: ThemeArchetype) -> bool {
     use ThemeArchetype::*;
     let [top, over, legs, shoes, ..] = outfit.slots().map(|worn| worn.style.as_str());
     let bare = over == NONE;
-    let boots = matches!(shoes, "boots" | "tallboots" | "cowboy");
+    let boots = matches!(shoes, "boots" | "tallboots" | "cowboy" | "rainboots");
     match style {
-        AncientClassical => matches!(top, "tunic" | "dress") && !matches!(over, "mail" | "kimono"),
-        Medieval | Nordic | Fantasy => over != "kimono" && top != "pirate",
-        FeudalJapan => matches!(over, "kimono" | "gi"),
+        AncientClassical => {
+            matches!(top, "tunic" | "dress") && !matches!(over, "mail" | "kimono" | "plate")
+        }
+        // A caftan is for somebody who knows spells.
+        Medieval | Nordic => over != "kimono" && !matches!(top, "pirate" | "caftan"),
+        Fantasy => over != "kimono" && top != "pirate",
+        FeudalJapan => matches!(over, "kimono" | "gi") || legs == "hakama",
         Mesoamerican => over == "poncho" || (top == "tunic" && matches!(over, NONE | "cloak")),
         GothicHorror => matches!(over, "tailcoat" | "corset" | "cloak" | "robe") || top == "gown",
         Pirate => top == "pirate",
         ModernCity => matches!(
             over,
-            "jacket" | "coat" | "overcoat" | "waistcoat" | "blazer" | "trench" | "biker" | "puffer"
+            "jacket"
+                | "coat"
+                | "overcoat"
+                | "waistcoat"
+                | "blazer"
+                | "trench"
+                | "biker"
+                | "puffer"
+                | "bomber"
+                | "raincoat"
         ),
         CivicCampus => matches!(
             over,
-            "jacket" | "coat" | "overcoat" | "waistcoat" | "blazer" | "trench" | "cardigan"
+            "jacket"
+                | "coat"
+                | "overcoat"
+                | "waistcoat"
+                | "blazer"
+                | "trench"
+                | "cardigan"
+                | "labcoat"
         ),
         Suburban => {
-            matches!(over, "hoodie" | "shirt" | "cardigan" | "denim")
-                || (bare && matches!(top, "sweater" | "polo" | "turtleneck"))
+            matches!(over, "hoodie" | "shirt" | "cardigan" | "denim" | "bomber")
+                || (bare && matches!(top, "sweater" | "polo" | "turtleneck" | "jersey"))
         }
         RuralFarmland => {
-            legs == "dungarees"
+            matches!(legs, "dungarees" | "jumpsuit")
+                || over == "apron"
                 || (boots && (over == "shirt" || matches!(legs, "longskirt" | "cargo")))
         }
         IndustrialPark => {
-            boots
-                && matches!(legs, "cargo" | "jeans" | "dungarees")
-                && !matches!(over, "coat" | "trench" | "blazer" | "cardigan")
+            legs == "jumpsuit"
+                || (boots
+                    && matches!(legs, "cargo" | "jeans" | "dungarees")
+                    && !matches!(over, "coat" | "trench" | "blazer" | "cardigan" | "labcoat"))
         }
         CoastalResort => {
             bare && (matches!(top, "tank" | "dress" | "sundress")
                 || shoes == "sandals"
                 || outfit.trousers.length < 0.5)
         }
-        Roadside => matches!(over, "jacket" | "denim" | "biker") && legs == "jeans",
+        Roadside => matches!(over, "jacket" | "denim" | "biker" | "bomber") && legs == "jeans",
         SportsRec => {
-            shoes == "sneakers"
-                && (over == "hoodie" || (bare && matches!(top, "tank" | "tee" | "polo")))
+            matches!(shoes, "sneakers" | "hightops")
+                && (matches!(over, "hoodie" | "bomber")
+                    || legs == "joggers"
+                    || (bare && matches!(top, "tank" | "tee" | "polo" | "jersey")))
         }
         Steampunk => {
             matches!(over, "corset" | "tailcoat")
                 || (matches!(over, "waistcoat" | "overcoat" | "coat") && boots)
         }
-        PostApoc => boots && legs == "cargo",
+        PostApoc => boots && matches!(legs, "cargo" | "jumpsuit"),
         WildWest => {
             over == "poncho"
                 || (shoes == "cowboy" && matches!(over, NONE | "denim"))
                 || (boots && matches!(over, "waistcoat" | "shirt" | "overcoat"))
         }
         _ => true,
+    }
+}
+
+/// A garment that says a style at once and is seldom met by drawing numbers:
+/// some of its people are given it on purpose.
+struct Telling {
+    /// Of a hundred people, how many are asked to wear it.
+    often: u64,
+    dressed: Dressed,
+    /// Whether a number may draw it, on the engine's own streams: rolling a body
+    /// for every number would take too long.
+    may: fn(&Rolls) -> bool,
+    slot: usize,
+    garment: &'static str,
+}
+
+impl Telling {
+    const fn new(
+        often: u64,
+        dressed: Dressed,
+        (slot, garment): (usize, &'static str),
+        may: fn(&Rolls) -> bool,
+    ) -> Self {
+        Self {
+            often,
+            dressed,
+            may,
+            slot,
+            garment,
+        }
+    }
+
+    fn of(style: ThemeArchetype) -> Option<Self> {
+        use ThemeArchetype::*;
+        const LEGS: usize = 2;
+        let jumpsuit = |often| {
+            Self::new(often, Dressed::Everyday, (LEGS, "jumpsuit"), |rolls| {
+                rolls.chance("outfit.more.jumpsuit", 0.38)
+            })
+        };
+        Some(match style {
+            AncientClassical => Self::new(40, Dressed::Feast, (1, "toga"), |_| true),
+            FeudalJapan => Self::new(40, Dressed::Feast, (LEGS, "hakama"), |_| true),
+            Medieval => Self::new(25, Dressed::Fabled, (1, "plate"), |rolls| {
+                rolls.chance("outfit.more.plate", 0.45)
+            }),
+            IndustrialPark => jumpsuit(35),
+            SpaceOutpost => jumpsuit(25),
+            RuralFarmland => Self::new(20, Dressed::Everyday, (1, "apron"), |rolls| {
+                rolls.pick("outfit.more.work", &[95.0, 2.6, 2.4]) == 1
+            }),
+            CivicCampus => Self::new(25, Dressed::Everyday, (1, "labcoat"), |rolls| {
+                rolls.pick("outfit.more.work", &[95.0, 2.6, 2.4]) == 2
+            }),
+            SportsRec => Self::new(35, Dressed::Everyday, (0, "jersey"), |rolls| {
+                rolls.chance("outfit.more.jersey", 0.12)
+            }),
+            _ => return None,
+        })
+    }
+
+    fn is_worn(&self, outfit: &OutfitParams) -> bool {
+        outfit.slots()[self.slot].style == self.garment
     }
 }
 
@@ -554,11 +649,269 @@ const CLOTHES_LOOKED_AT: usize = 60;
 /// found.
 pub fn clothes_for(style: ThemeArchetype, root: u64, chosen: Chosen<'_>) -> u64 {
     let beside = Beside::new(chosen, |part| part == AvatarPart::Clothes);
+    let first = |may: &dyn Fn(u64) -> bool, is_it: &dyn Fn(&OutfitParams) -> bool| {
+        (0..CLOTHES_TRIES)
+            .map(|k| nth(root, k))
+            .filter(|&root| may(root) && beside.misfit(root) == 0.0)
+            .take(CLOTHES_LOOKED_AT)
+            .find(|&root| is_it(&engine_default_for_seed(root).outfit))
+    };
+    let telling = Telling::of(style)
+        .filter(|telling| nth(root, TELLING_FROM) % 100 < telling.often)
+        .and_then(|telling| {
+            let may = |root| {
+                Dressed::of(root) == telling.dressed && (telling.may)(&Rolls::new(root as i64))
+            };
+            first(&may, &|outfit| telling.is_worn(outfit))
+        });
     let kinds = Dressed::in_style(style);
-    (0..CLOTHES_TRIES)
-        .map(|k| nth(root, k))
-        .filter(|&root| kinds.contains(&Dressed::of(root)) && beside.misfit(root) == 0.0)
-        .take(CLOTHES_LOOKED_AT)
-        .find(|&root| suits(&engine_default_for_seed(root).outfit, style))
+    telling
+        .or_else(|| {
+            first(&|root| kinds.contains(&Dressed::of(root)), &|outfit| {
+                suits(outfit, style)
+            })
+        })
         .unwrap_or(root)
+}
+
+/// Which of the numbers made from one decide whether somebody wears what tells
+/// a style, and which hat.
+const TELLING_FROM: u64 = 0x2151_0001;
+const HAT_FROM: u64 = 0x2151_0002;
+
+/// Numbers whose people wear each hat. The rarest is drawn by one number in a
+/// thousand, too few to look for while somebody waits; a test holds each to its
+/// hat, and `print_who_wears_which_hat` finds them anew after the engine drew
+/// otherwise.
+pub(super) const HAT_WEARERS: [(&str, [u64; 8]); 15] = [
+    ("beanie", [40, 41, 88, 114, 130, 139, 159, 162]),
+    ("cap", [17, 42, 84, 404, 458, 577, 579, 774]),
+    ("beret", [83, 123, 184, 200, 323, 496, 553, 727]),
+    ("bucket", [39, 205, 502, 1170, 1505, 1525, 1924, 2076]),
+    ("straw", [79, 152, 370, 399, 475, 479, 724, 877]),
+    ("felt", [51, 244, 263, 374, 524, 712, 739, 792]),
+    ("furhat", [570, 729, 1381, 1562, 1573, 1706, 1711, 2035]),
+    ("tophat", [57, 870, 874, 1084, 1207, 1503, 3887, 4287]),
+    ("turban", [109, 118, 246, 295, 654, 1242, 1283, 1811]),
+    ("headscarf", [99, 165, 290, 363, 449, 452, 456, 586]),
+    ("sedge", [230, 305, 582, 689, 1105, 1133, 2234, 2328]),
+    ("tricorne", [48, 67, 325, 466, 697, 849, 1031, 1312]),
+    ("wizard", [332, 403, 969, 1293, 1963, 1990, 2667, 3256]),
+    ("helm", [18, 316, 932, 1033, 1334, 1401, 1966, 2049]),
+    ("kabuto", [1175, 1698, 3057, 3154, 4471, 5202, 5667, 6519]),
+];
+
+/// The hats people of `style` wear to these clothes, and how many of a hundred
+/// wear one. A hat stays a surprise: most go without.
+fn hats_of(style: ThemeArchetype, outfit: &OutfitParams) -> (u64, &'static [&'static str]) {
+    use ThemeArchetype::*;
+    let [_, over, legs, ..] = outfit.slots().map(|worn| worn.style.as_str());
+    let armed = matches!(over, "breastplate" | "mail" | "plate");
+    match style {
+        AncientClassical | Medieval | Nordic | Fantasy if armed => (40, &["helm"]),
+        Fantasy if over == "robe" => (45, &["wizard"]),
+        Nordic if over != "robe" => (30, &["furhat"]),
+        FeudalJapan if legs == "hakama" => (20, &["sedge", "kabuto"]),
+        FeudalJapan => (10, &["sedge"]),
+        Mesoamerican if over == "poncho" => (35, &["straw"]),
+        Pirate => (25, &["tricorne"]),
+        Steampunk | GothicHorror
+            if matches!(over, "tailcoat" | "corset" | "waistcoat" | "overcoat") =>
+        {
+            (35, &["tophat"])
+        }
+        WildWest => (35, &["felt"]),
+        RuralFarmland => (30, &["straw", "straw", "cap"]),
+        CoastalResort => (25, &["straw", "bucket"]),
+        IndustrialPark => (25, &["cap", "beanie"]),
+        SportsRec | Roadside => (25, &["cap"]),
+        PostApoc => (25, &["beanie", "cap"]),
+        _ => (0, &[]),
+    }
+}
+
+/// Whether a hat does a head of hair no harm: what stands high or is put up on
+/// the crown is there to be seen. The engine rolls no hat on these either.
+fn takes_a_hat(hair: &ScalpStyle) -> bool {
+    !matches!(
+        hair,
+        ScalpStyle::Afro { .. }
+            | ScalpStyle::Crest { .. }
+            | ScalpStyle::Bun { .. }
+            | ScalpStyle::TopKnot
+            | ScalpStyle::Coily
+    )
+}
+
+/// The number of the hat of somebody in the clothes and the hair of these two
+/// numbers: that of the clothes themselves, one people of `style` wear to them
+/// now and then, or none on hair that would suffer under it.
+pub fn hat_for(style: Option<ThemeArchetype>, clothes: u64, hair: u64) -> u64 {
+    if style.is_none() && clothes == hair {
+        return clothes;
+    }
+    let outfit = engine_default_for_seed(clothes).outfit;
+    let has_one = outfit.head.style != NONE;
+    if !takes_a_hat(&engine_default_for_seed(hair).hair.scalp.style) {
+        let bare = |root: &u64| engine_default_for_seed(*root).outfit.head.style == NONE;
+        let mut others = (0..TRIES).map(|k| nth(clothes, k));
+        return others.find(bare).unwrap_or(clothes);
+    }
+    let Some(style) = style.filter(|_| !has_one) else {
+        return clothes;
+    };
+    let dice = nth(clothes, HAT_FROM);
+    let (often, hats) = hats_of(style, &outfit);
+    if hats.is_empty() || dice % 100 >= often {
+        return clothes;
+    }
+    let hat = hats[(dice / 100) as usize % hats.len()];
+    let wearers = HAT_WEARERS.iter().find(|(name, _)| *name == hat);
+    let Some((_, wearers)) = wearers else {
+        return clothes;
+    };
+    // Of a few the one whose colour goes best with the rest.
+    let from = (dice / 1000) as usize;
+    let few = (0..4).map(|k| wearers[(from + k) % wearers.len()]);
+    let ill = |root: &u64| clash(&engine_default_for_seed(*root).outfit.head, &outfit);
+    few.min_by(|a, b| ill(a).total_cmp(&ill(b)))
+        .unwrap_or(clothes)
+}
+
+/// Another number for a hat to the `clothes` that stay: from `root` on the first
+/// whose people are dressed for the same sort of day.
+pub fn hat_like(clothes: u64, root: u64) -> u64 {
+    let sort = Dressed::of(clothes);
+    let mut roots = (0..TRIES).map(|k| nth(root, k));
+    roots
+        .find(|&root| Dressed::of(root) == sort)
+        .unwrap_or(root)
+}
+
+/// How ill a hat's colour goes with an outfit: how far it is from the nearest
+/// that is worn. A quiet one goes with everything.
+pub(super) fn clash(hat: &GarmentParams, outfit: &OutfitParams) -> f32 {
+    let spread = |rgb: [f32; 3]| {
+        rgb.iter().copied().fold(f32::MIN, f32::max) - rgb.iter().copied().fold(f32::MAX, f32::min)
+    };
+    let far = |a: [f32; 3], b: [f32; 3]| {
+        let sum: f32 = a.iter().zip(b).map(|(a, b)| (a - b).powi(2)).sum();
+        sum.sqrt()
+    };
+    let [top, over, legs, shoes, ..] = outfit.slots();
+    let worn = [top, over, legs, shoes].into_iter();
+    let worn = worn.filter(|garment| garment.style != NONE);
+    let colours = worn.flat_map(|garment| [Some(garment.colour), garment.accent]);
+    let nearest = colours
+        .flatten()
+        .map(|own| far(hat.colour, own))
+        .fold(1.0f32, f32::min);
+    nearest.min(0.10 + spread(hat.colour))
+}
+
+/// Whether somebody in everyday clothes may wear a hat by `root`: the engine
+/// draws that first, oftener in the cold, and on this stream.
+pub(super) fn may_wear_a_hat(root: u64) -> bool {
+    Dressed::of(root) != Dressed::Everyday || Rolls::new(root as i64).chance("outfit.hat", 0.26)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What is asked of the engine's streams before a body is rolled is so: no
+    /// number is passed over that would have drawn it.
+    #[test]
+    fn nothing_is_passed_over_that_would_have_been_worn() {
+        let mut met = [0; 2];
+        for root in 0..6000 {
+            let outfit = engine_default_for_seed(root).outfit;
+            let rolls = Rolls::new(root as i64);
+            if outfit.head.style != NONE {
+                assert!(may_wear_a_hat(root), "{root}: {}", outfit.head.style);
+                met[0] += 1;
+            }
+            for style in ThemeArchetype::ALL {
+                if let Some(telling) = Telling::of(style)
+                    && telling.is_worn(&outfit)
+                {
+                    assert!((telling.may)(&rolls), "{root}: {}", telling.garment);
+                    assert_eq!(Dressed::of(root), telling.dressed, "{root}");
+                    met[1] += 1;
+                }
+            }
+        }
+        assert!(met[0] > 300 && met[1] > 100, "{met:?}");
+    }
+
+    #[test]
+    fn who_is_said_to_wear_a_hat_wears_it() {
+        let hats: Vec<&str> = HAT_WEARERS.iter().map(|(hat, _)| *hat).collect();
+        assert_eq!(hats, symbios_avatar::dress::HEADS[1..]);
+        for (hat, wearers) in HAT_WEARERS {
+            for root in wearers {
+                let worn = engine_default_for_seed(root).outfit.head.style;
+                assert_eq!(worn, hat, "{root}: run print_who_wears_which_hat");
+            }
+        }
+    }
+
+    /// PRINT-ONLY: the table of [`HAT_WEARERS`].
+    /// `cargo test --profile test-release -p overlands-records --lib print_who_wears -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "prints a table"]
+    fn print_who_wears_which_hat() {
+        let mut found: Vec<(&str, Vec<u64>)> = symbios_avatar::dress::HEADS[1..]
+            .iter()
+            .map(|hat| (*hat, vec![]))
+            .collect();
+        for root in 0..60_000 {
+            if found.iter().all(|(_, roots)| roots.len() >= 8) {
+                break;
+            }
+            if !may_wear_a_hat(root) {
+                continue;
+            }
+            let hat = engine_default_for_seed(root).outfit.head;
+            let own = found.iter_mut().find(|(name, _)| *name == hat.style);
+            if let Some((_, roots)) = own
+                && roots.len() < 8
+            {
+                roots.push(root);
+            }
+        }
+        for (hat, roots) in found {
+            println!("    (\"{hat}\", {roots:?}),");
+        }
+    }
+
+    /// Hats are a surprise and not a uniform, in every style; and a head of hair
+    /// that is there to be seen has none.
+    #[test]
+    fn a_style_puts_a_hat_on_a_few() {
+        let mut lines = Vec::new();
+        for style in ThemeArchetype::ALL {
+            let mut hats = 0;
+            let count = 150;
+            for seed in 0..count {
+                let person = AvatarRecipe::for_seed(seed * 31 + 7).with("kind=person");
+                let body = body(&person.restyled(style)).expect("a person");
+                if body.outfit.head.style != NONE {
+                    assert!(
+                        takes_a_hat(&body.hair.scalp.style),
+                        "{style:?} {seed}: {} on {:?}",
+                        body.outfit.head.style,
+                        body.hair.scalp.style
+                    );
+                    hats += 1;
+                }
+            }
+            let share = hats as f32 / count as f32;
+            lines.push((share, format!("{style:?} {share:.2}")));
+        }
+        for (share, line) in &lines {
+            println!("{line}");
+            assert!(*share < 0.50, "{line}: {lines:?}");
+        }
+    }
 }

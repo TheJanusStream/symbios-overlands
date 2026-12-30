@@ -59,7 +59,8 @@ pub(super) const NO_FLIGHT_SECTION: &str = "This record carries no flight sectio
 pub(super) enum OnFootBody {
     /// A person, offered their capsule to tune.
     Person,
-    /// A four-legged beast, its collider read out ([`carries_beast`]).
+    /// A beast, a spider or an insect without wings, its collider read out
+    /// ([`carries_beast`]).
     Beast,
     /// A body that flies, a bird or a griffin: its collider read out, as
     /// fitted, and its flight.
@@ -78,7 +79,9 @@ impl OnFootBody {
                 RiggedKind::Person => Self::WingedPerson,
                 _ => Self::Winged,
             }
-        } else if carries_beast(body, p) {
+        } else if carries_beast(body, p)
+            || body.is_some_and(|body| RiggedKind::of_record(body) == RiggedKind::Bug)
+        {
             Self::Beast
         } else {
             Self::Person

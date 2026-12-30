@@ -1954,6 +1954,26 @@ const WING_ROWS: &[ControlRow] = &[
         action: "in the air: fold the wings and dive",
     },
 ];
+/// The rows of an insect that flies (#2151), in place of [`WING_ROWS`]. Mirrors
+/// `player::flight::hover`'s keys - change both together.
+const HOVER_ROWS: &[ControlRow] = &[
+    ControlRow {
+        keys: "Space",
+        action: "take off · in the air: climb",
+    },
+    ControlRow {
+        keys: "W / S",
+        action: "in the air: fly forward / backward (no key: it stays where it is)",
+    },
+    ControlRow {
+        keys: "A / D",
+        action: "in the air: turn left / right",
+    },
+    ControlRow {
+        keys: "Shift",
+        action: "in the air: sink, and land",
+    },
+];
 const BOAT_ROWS: &[ControlRow] = &[
     ControlRow {
         keys: "W / S  or  ⬆ / ⬇",
@@ -2394,7 +2414,15 @@ pub fn controls_hint_ui(
                             crate::pds::LocomotionConfig::Humanoid(p) if p.flies()
                         )
                     });
-                let wings = if flies { WING_ROWS } else { &[] };
+                let hovers = live.as_deref().is_some_and(|live| {
+                    use crate::pds::avatar::locomotion::worn_flier;
+                    worn_flier(&live.0) == Some(symbios_avatar::anim::Flier::Insect)
+                });
+                let wings = match (flies, hovers) {
+                    (false, _) => &[],
+                    (true, true) => HOVER_ROWS,
+                    (true, false) => WING_ROWS,
+                };
                 // Camera controls are the same on every chassis.
                 let own = movement_rows(chassis).iter().chain(wings);
                 let own = own.chain(CAMERA_ROWS).map(|row| (row.keys, row.action));
@@ -2650,6 +2678,7 @@ mod tests {
         let all = [
             ON_FOOT_ROWS,
             WING_ROWS,
+            HOVER_ROWS,
             BOAT_ROWS,
             SKIFF_ROWS,
             AIRSHIP_ROWS,

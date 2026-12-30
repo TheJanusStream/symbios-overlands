@@ -536,11 +536,9 @@ fn build_seeded(seed: u64, livery: Option<usize>) -> (RecordBody, LocomotionConf
     if family == ChassisFamily::Humanoid {
         return build_humanoid_for_seed(seed);
     }
-    if family == ChassisFamily::Beast {
-        return (RecordBody::beast_seeded(seed), beast_locomotion(seed));
-    }
-    if family == ChassisFamily::Winged {
-        return (RecordBody::winged_seeded(seed), winged_locomotion(seed));
+    if family.is_animal() {
+        let body = RecordBody::animal_seeded(family, seed);
+        return (body, animal_locomotion(family, seed));
     }
     build_craft(seed.into(), livery)
 }
@@ -567,7 +565,11 @@ fn build_craft(seed: AvatarSeed, livery: Option<usize>) -> (RecordBody, Locomoti
         ChassisFamily::Airplane => (airplanes::build(seed, livery), airplane_locomotion(seed)),
         // The rigged families never come here ([`build_seeded`]); a family added
         // later lands here loudly rather than silently assembling nothing.
-        ChassisFamily::Humanoid | ChassisFamily::Beast | ChassisFamily::Winged => {
+        ChassisFamily::Humanoid
+        | ChassisFamily::Beast
+        | ChassisFamily::Winged
+        | ChassisFamily::Dinosaur
+        | ChassisFamily::Bug => {
             unreachable!("a rigged body is not a craft")
         }
     };
@@ -651,7 +653,11 @@ fn engine_stature(seed: u64) -> f32 {
 fn fx_mount(aura: ParticleAura, family: ChassisFamily, seed: AvatarSeed) -> [f32; 3] {
     match family {
         // A tight aura around the torso (chest height), not floating overhead.
-        ChassisFamily::Humanoid | ChassisFamily::Beast | ChassisFamily::Winged => [0.0, 0.45, 0.0],
+        ChassisFamily::Humanoid
+        | ChassisFamily::Beast
+        | ChassisFamily::Winged
+        | ChassisFamily::Dinosaur
+        | ChassisFamily::Bug => [0.0, 0.45, 0.0],
         // A boat's aura is read off her own hull by the craft type that
         // drew it (#1363) - a wake leaves the transom of the boat that is
         // actually there, not a fraction of a nominal one.
@@ -710,21 +716,14 @@ fn humanoid_locomotion(seed: u64) -> LocomotionConfig {
     p.into_config()
 }
 
-/// On-foot locomotion cut to the beast the seed rolls (#1808): the fit is all
-/// of it, the collider lying along its trunk, the run its legs give it, its
-/// weight and its jump. A person's run reads the seeded gait cadence; a beast's
-/// is its size's own (owner decision D4).
-fn beast_locomotion(seed: u64) -> LocomotionConfig {
-    let body = crate::pds::avatar::wardrobe::engine_beast_for_seed(seed);
-    crate::pds::avatar::fit_on_foot(&body, &HumanoidParams::default()).into_config()
-}
-
-/// On-foot locomotion fitted to the winged body the seed rolls (#1882), on the
-/// beast's terms: the fit is all of it - the collider by the body's own
-/// posture, upright for a bird and lying for a bat or a glider, and the flight
-/// section the body gives it (#1875).
-fn winged_locomotion(seed: u64) -> LocomotionConfig {
-    let body = crate::pds::avatar::wardrobe::engine_winged_for_seed(seed);
+/// On-foot locomotion cut to the animal of `family` the seed rolls (#1808,
+/// #1882): the fit is all of it - the collider by the body's own posture,
+/// upright for a bird and lying along the trunk of any other, the run its legs
+/// give it, its weight and its jump, and the flight section of one that flies
+/// (#1875). A person's run reads the seeded gait cadence; an animal's is its
+/// size's own (owner decision D4).
+fn animal_locomotion(family: ChassisFamily, seed: u64) -> LocomotionConfig {
+    let body = crate::pds::avatar::wardrobe::engine_animal_for_seed(family, seed);
     crate::pds::avatar::fit_on_foot(&body, &HumanoidParams::default()).into_config()
 }
 
@@ -1209,7 +1208,9 @@ fn gait_of(seed: AvatarSeed) -> GaitParams {
         ChassisFamily::Airship
         | ChassisFamily::Humanoid
         | ChassisFamily::Beast
-        | ChassisFamily::Winged => {}
+        | ChassisFamily::Winged
+        | ChassisFamily::Dinosaur
+        | ChassisFamily::Bug => {}
     }
     g
 }
@@ -2138,9 +2139,11 @@ mod tests {
             let expected = match fam {
                 ChassisFamily::Boat => "hover_boat",
                 ChassisFamily::Airship | ChassisFamily::Helicopter => "helicopter",
-                ChassisFamily::Humanoid | ChassisFamily::Beast | ChassisFamily::Winged => {
-                    "humanoid"
-                }
+                ChassisFamily::Humanoid
+                | ChassisFamily::Beast
+                | ChassisFamily::Winged
+                | ChassisFamily::Dinosaur
+                | ChassisFamily::Bug => "humanoid",
                 ChassisFamily::Skiff => "car",
                 ChassisFamily::Airplane => "airplane",
             };
@@ -2555,13 +2558,65 @@ mod tests {
         );
     }
 
+    /// The first `count` seeds that roll one of `family`.
+    fn seeds_of(family: ChassisFamily, count: usize) -> Vec<u64> {
+        (0u64..)
+            .filter(|&s| ChassisFamily::for_seed(s) == family)
+            .take(count)
+            .collect()
+    }
+
     /// The first `count` seeds that roll a beast, a family about one seed in
     /// 48 lands in.
     fn beast_seeds(count: usize) -> Vec<u64> {
-        (0u64..)
-            .filter(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Beast)
-            .take(count)
-            .collect()
+        seeds_of(ChassisFamily::Beast, count)
+    }
+
+    /// A seeded dinosaur, insect or spider is rolled locally as a beast is, of
+    /// every family of its own, lying on a collider of its own, with nothing for
+    /// its own client to correct; and one draws out of all their families.
+    #[test]
+    fn the_seeded_dinosaurs_and_insects_are_of_every_family_and_settled() {
+        use symbios_avatar::animal::species::Family;
+        for family in [ChassisFamily::Dinosaur, ChassisFamily::Bug] {
+            let is_one = |own: Family| match family {
+                ChassisFamily::Dinosaur => own.is_dinosaur(),
+                _ => own.is_shelled(),
+            };
+            let mut met = std::collections::HashSet::new();
+            for seed in seeds_of(family, 150) {
+                let record = crate::pds::avatar::wardrobe::engine_animal_for_seed(family, seed);
+                let symbios_avatar::Archetype::Animal(params) = &record.archetype else {
+                    panic!("seed {seed} rolled no animal");
+                };
+                assert!(record.extras.is_empty(), "seed {seed}: {:?}", record.extras);
+                met.insert(params.kind().family);
+            }
+            for own in Family::all() {
+                assert_eq!(met.contains(&own), is_one(own), "{}", own.name());
+            }
+            for seed in seeds_of(family, 40) {
+                let record = crate::avatar_for_seed(seed);
+                assert_eq!(
+                    (record.body.clone(), record.locomotion.clone()),
+                    build_for_seed(seed)
+                );
+                let LocomotionConfig::Humanoid(p) = &record.locomotion else {
+                    panic!("seed {seed} walks on {}", record.locomotion.kind_tag());
+                };
+                assert!(p.is_lying(), "seed {seed} stands in a person's capsule");
+                let mut again = record.clone();
+                again.sanitize();
+                assert_eq!(again, record, "seed {seed}: the sanitiser moved it");
+                assert!(
+                    !crate::pds::avatar::locomotion::restore_body_shape(&mut again),
+                    "seed {seed}: its owner's client refitted it"
+                );
+                let wire = serde_json::to_string(&record.locomotion).expect("it writes");
+                let decoded: LocomotionConfig = serde_json::from_str(&wire).expect("it reads");
+                assert_eq!(decoded, record.locomotion, "seed {seed}: the wire moved it");
+            }
+        }
     }
 
     /// #1060's contract on four legs (#1808): a beast is rolled locally from
@@ -2635,7 +2690,8 @@ mod tests {
         }
         for family in Family::all() {
             let met = families.get(&family).copied().unwrap_or(0);
-            assert_eq!(met > 9, !family.flies(), "{met} {} of 600", family.name());
+            let other = family.flies() || family.is_dinosaur() || family.is_shelled();
+            assert_eq!(met > 9, !other, "{met} {} of 600", family.name());
         }
         assert!(species.len() > 28, "{species:?}");
         assert!((40..=120).contains(&crosses), "{crosses} crosses of 600");
@@ -2685,10 +2741,7 @@ mod tests {
     /// The first `count` seeds that roll a winged body, a family about one seed
     /// in 55 lands in.
     fn winged_seeds(count: usize) -> Vec<u64> {
-        (0u64..)
-            .filter(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Winged)
-            .take(count)
-            .collect()
+        seeds_of(ChassisFamily::Winged, count)
     }
 
     /// #1060's contract with wings (#1882): a winged body is rolled locally
@@ -2720,7 +2773,7 @@ mod tests {
             assert!(p.flies(), "seed {seed}: a winged body that cannot fly");
             assert_eq!(
                 p.is_lying(),
-                kind.on_four(),
+                kind.lies_level(),
                 "seed {seed}: a {kind:?} in the wrong posture's collider"
             );
             assert_eq!(

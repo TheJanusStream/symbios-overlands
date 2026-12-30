@@ -392,6 +392,8 @@ mod inert_panel_tests {
             ChassisFamily::Humanoid,
             ChassisFamily::Beast,
             ChassisFamily::Winged,
+            ChassisFamily::Dinosaur,
+            ChassisFamily::Bug,
         ] {
             let mut pins = AvatarPins::default();
             pins.set_chassis(Some(family));

@@ -38,7 +38,7 @@ impl CatalogueEntry for Collar {
         "Leather Collar"
     }
     fn description(&self) -> &'static str {
-        "A buckled leather collar with a brass tag - cut for a four-legged or winged body, \
+        "A buckled leather collar with a brass tag - cut for an animal, \
          it fits itself to the neck it lands on."
     }
     fn role(&self) -> StructureRole {

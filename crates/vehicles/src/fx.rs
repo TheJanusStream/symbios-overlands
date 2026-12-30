@@ -389,9 +389,11 @@ pub(super) fn drive_of(family: ChassisFamily, seed: impl Into<AvatarSeed>) -> Pr
         ChassisFamily::Helicopter => super::helicopters::propulsion(seed),
         ChassisFamily::Airplane => super::airplanes::propulsion(seed),
         ChassisFamily::Airship => super::airships::propulsion(seed),
-        ChassisFamily::Humanoid | ChassisFamily::Beast | ChassisFamily::Winged => {
-            Propulsion::Engine
-        }
+        ChassisFamily::Humanoid
+        | ChassisFamily::Beast
+        | ChassisFamily::Winged
+        | ChassisFamily::Dinosaur
+        | ChassisFamily::Bug => Propulsion::Engine,
     }
 }
 
@@ -513,7 +515,9 @@ pub(super) fn voice_label(seed: impl Into<AvatarSeed>) -> String {
             ChassisFamily::Skiff
             | ChassisFamily::Humanoid
             | ChassisFamily::Beast
-            | ChassisFamily::Winged,
+            | ChassisFamily::Winged
+            | ChassisFamily::Dinosaur
+            | ChassisFamily::Bug,
         ) => "putter",
         (Propulsion::Rolling, _) => "roll and creak",
         (Propulsion::Poled, _) => "lap and sweep creak",
@@ -598,7 +602,9 @@ fn family_drive(
             ChassisFamily::Skiff
             | ChassisFamily::Humanoid
             | ChassisFamily::Beast
-            | ChassisFamily::Winged,
+            | ChassisFamily::Winged
+            | ChassisFamily::Dinosaur
+            | ChassisFamily::Bug,
         ) => skiff_putter(g, detune),
         (Propulsion::Rolling, _) => wagon_roll(g),
         (Propulsion::Poled, _) => scow_lap(g),

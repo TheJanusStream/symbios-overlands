@@ -10,9 +10,12 @@
 //! gives it. A winged body is sized by its sort's posture - a bat or a glider
 //! as a beast is, a bird standing upright in a capsule as tall as it is - and
 //! given the `flight` section its body flies by, its wingbeat
-//! the engine's own.
+//! the engine's own. An insect, a spider or a scorpion lies in a capsule along
+//! its body as well, cut from what of it is no leg, feeler or wing, and one with
+//! wings flies by them.
 
 use symbios_avatar::anim::Flier;
+use symbios_avatar::anim::crawl::Crawl;
 use symbios_avatar::anim::winged::flight::RATE_EXPONENT;
 use symbios_avatar::plan::Zone;
 use symbios_avatar::{Archetype, Rig, Speed, WingedFamily};
@@ -42,6 +45,7 @@ pub(crate) const RUN_FROUDE: f32 = 3.586;
 /// a glider only glides, off a strong leap); a griffin as a bird, and so the
 /// dragon that swims through the air, which beats with its whole body (#2132),
 /// and a person with wings, whichever they are and however small.
+/// An insect fully as well.
 fn flap_power(by: Flier) -> f32 {
     match by {
         Flier::Bat => WEAKEST_PUSH,
@@ -75,6 +79,21 @@ const WEAKEST_PUSH: f32 = 0.7;
 /// it, it leaps about 1.35 m and glides about 3.7 m.
 const GLIDER_TAKEOFF: f32 = 2.0;
 
+/// How slowly an insect flies beside a bird as tall: the speed it goes at and the
+/// one a bird of its size would stall at, as shares of that bird's. It hovers
+/// (`flight::hover`), and circles a flower where a crow would fall.
+const INSECT_SPEEDS: [f32; 2] = [0.9, 0.5];
+
+/// For how long an insect can climb before it has to rest its wings, in
+/// seconds. A stamina is counted in beats, and a bee makes eleven a second: a
+/// bird's two dozen would have it down after two.
+const INSECT_BEATS_FOR: f32 = 25.0;
+
+/// How many beats an insect's stamina holds at `rate` beats a second.
+fn insect_beats(rate: Fp) -> Fp {
+    Fp(rate.0 * INSECT_BEATS_FOR).on_wire()
+}
+
 /// What `body` stands on when it goes on foot: `base` with the collider and
 /// everything sized by the body refitted, and every other tuning - the
 /// dampings, the controller's rates, the water speeds - kept.
@@ -96,7 +115,11 @@ const GLIDER_TAKEOFF: f32 = 2.0;
 ///   quantised onto the wire's grid as it is fitted, so the record a peer
 ///   decodes is the one this client stands on. One that flies, on the wings
 ///   its species has or its owner gave it, gets a `flight` section as a winged
-///   body does (#2132). A beast whose skeleton does not rig keeps `base`.
+///   body does (#2132). A beast whose skeleton does not rig keeps `base`. A dinosaur
+///   that goes on its hind legs is one too: its trunk lies as level over them.
+/// * **An insect, a spider or a scorpion** gets a capsule lying along its body
+///   from the end of its hind part to its head, as thick as its trunk, and is
+///   sized from it as a beast is, its run by how far its legs reach.
 /// * **A winged body** (#1875) is fitted by its sort's posture. A bat or a
 ///   glider goes on four legs and is fitted as a beast is. A bird stands
 ///   upright in a capsule of its own: as tall as the bird stands to the top of
@@ -116,6 +139,7 @@ const GLIDER_TAKEOFF: f32 = 2.0;
 pub fn fit_on_foot(body: &EngineAvatarRecord, base: &HumanoidParams) -> HumanoidParams {
     match (RiggedKind::of_record(body), &body.archetype) {
         (RiggedKind::Beast, _) => beast(body, base).unwrap_or_else(|| base.clone()),
+        (RiggedKind::Bug, _) => bug(body, base).unwrap_or_else(|| base.clone()),
         (RiggedKind::Winged(sort), _) => winged(body, sort, base).unwrap_or_else(|| base.clone()),
         (_, Archetype::Humanoid(params)) => flying(body, person(params.height, base), base),
         _ => person(UNKNOWN_STATURE, base),
@@ -145,27 +169,42 @@ fn beast(body: &EngineAvatarRecord, base: &HumanoidParams) -> Option<HumanoidPar
 fn lying(rig: &Rig, base: &HumanoidParams) -> Option<HumanoidParams> {
     let trunk = Trunk::of(rig)?;
     let mut p = base.clone();
-    p.capsule_radius = Fp(trunk.radius).on_wire();
-    p.capsule_length = Fp(trunk.span).on_wire();
-    p.shape = OnFootShape::Lying {
-        height: Fp(trunk.top),
-        ahead: Fp(trunk.middle),
-    };
-    sized(&mut p, rig, trunk.radius, trunk.span);
+    trunk.lies_in(&mut p);
+    let run = Speed::from_froude(RUN_FROUDE).metres_per_second(rig);
+    sized(&mut p, run, trunk.radius, trunk.span);
     Some(p)
 }
 
-/// `p`'s run, mass and jump sized by the body on `rig`, whose collider is a
-/// capsule of `radius` and `length`: the mass is the default person's for
-/// the default person's capsule, scaled by this one's volume; the run
-/// [`RUN_FROUDE`] on its legs; the jump the default person's change of speed
-/// on the mass as the record holds it.
-fn sized(p: &mut HumanoidParams, rig: &Rig, radius: f32, length: f32) {
+/// An insect's, a spider's or a scorpion's fit, or `None` for a body that is none
+/// or does not rig.
+fn bug(body: &EngineAvatarRecord, base: &HumanoidParams) -> Option<HumanoidParams> {
+    let crawl = body.crawl()?;
+    let trunk = Trunk::of_a_bug(&crawl)?;
+    let mut p = base.clone();
+    trunk.lies_in(&mut p);
+    // The engine paces its steps by how far its feet stand out from their hips,
+    // which it reads off the crawl: a skeleton alone does not say it.
+    let mut rig = Rig::from_skeleton(&body.skeleton()).ok()?;
+    rig.crawl = Some(crawl);
+    let run = Speed::from_froude(RUN_FROUDE).metres_per_second(&rig);
+    sized(&mut p, run, trunk.radius, trunk.span);
+    if body.flier().is_none() {
+        // A section was sized for the wings of what it was before.
+        p.flight = None;
+    }
+    Some(flying(body, p, base))
+}
+
+/// `p`'s run, mass and jump sized by a body that runs `run` metres a second,
+/// whose collider is a capsule of `radius` and `length`: the mass is the default
+/// person's for the default person's capsule, scaled by this one's volume; the
+/// jump the default person's change of speed on the mass as the record holds it.
+fn sized(p: &mut HumanoidParams, run: f32, radius: f32, length: f32) {
     let person = HumanoidParams::default();
     let mass = person.mass.0 * capsule_volume(radius, length)
         / capsule_volume(person.capsule_radius.0, person.capsule_length.0);
     p.mass = Fp(mass).on_wire();
-    p.walk_speed = Fp(Speed::from_froude(RUN_FROUDE).metres_per_second(rig)).on_wire();
+    p.walk_speed = Fp(run).on_wire();
     // Clamped as the record is, and the shape quantised with it, so the fit
     // round-trips the wire unchanged.
     p.sanitize();
@@ -206,7 +245,18 @@ fn flying(
     };
     let mut flight = winged_flight(by, body.wingbeat(), p.stand_height());
     if let Some(owned) = &base.flight {
+        let its_own = flight.stamina_beats;
         flight.keep_handling(owned);
+        // A stamina nobody tuned is the body's: a crow's two dozen beats would
+        // have the bee it is made down again at once, and a bee's three hundred
+        // carry a crow for minutes.
+        let untouched = [
+            FlightParams::default().stamina_beats,
+            insect_beats(owned.wingbeat_rate),
+        ];
+        if untouched.contains(&owned.stamina_beats) {
+            flight.stamina_beats = its_own;
+        }
     }
     p.flight = Some(flight);
     p.sanitize();
@@ -238,7 +288,8 @@ fn upright(rig: &Rig, base: &HumanoidParams) -> Option<HumanoidParams> {
     p.capsule_radius = Fp(radius).on_wire();
     p.capsule_length = Fp(length).on_wire();
     p.shape = OnFootShape::Upright;
-    sized(&mut p, rig, radius, length);
+    let run = Speed::from_froude(RUN_FROUDE).metres_per_second(rig);
+    sized(&mut p, run, radius, length);
     Some(p)
 }
 
@@ -285,6 +336,12 @@ fn winged_flight(by: Flier, rate: Option<f32>, stand_height: f32) -> FlightParam
     if flight.can_flap() {
         flight.beat_speed =
             Fp(flight.beat_speed.0 * (WEAKEST_PUSH / flight.flight_power.0).max(1.0));
+        if by == Flier::Insect {
+            let [trim, stall] = INSECT_SPEEDS;
+            flight.trim_speed = Fp(flight.trim_speed.0 * trim);
+            flight.stall_speed = Fp(flight.stall_speed.0 * stall);
+            flight.stamina_beats = insect_beats(flight.wingbeat_rate);
+        }
         if by != Flier::Bat {
             let least = LEAST_PUSH / flight.wingbeat_rate.0;
             flight.beat_speed = Fp(flight.beat_speed.0.max(least));
@@ -311,6 +368,33 @@ struct Trunk {
 }
 
 impl Trunk {
+    /// `p`'s collider, lying along it.
+    fn lies_in(&self, p: &mut HumanoidParams) {
+        p.capsule_radius = Fp(self.radius).on_wire();
+        p.capsule_length = Fp(self.span).on_wire();
+        p.shape = OnFootShape::Lying {
+            height: Fp(self.top),
+            ahead: Fp(self.middle),
+        };
+    }
+
+    /// An insect's or a spider's, by the engine's own measure of it: from the end
+    /// of its hind part to the front of its head, no leg, feeler, wing or
+    /// scorpion's tail counted, and as thick as it is from its back to its belly,
+    /// or for a flat one, a scorpion, to the half of its breadth.
+    fn of_a_bug(crawl: &Crawl) -> Option<Self> {
+        let [back, front] = crawl.ends;
+        let long = front - back;
+        let deep = crawl.tall * (1.0 - crawl.down);
+        let radius = (0.5 * deep).max(0.5 * crawl.wide).min(0.5 * long);
+        (radius > 0.0).then_some(Self {
+            span: long - 2.0 * radius,
+            radius,
+            top: crawl.tall,
+            middle: (back + front) * 0.5,
+        })
+    }
+
     /// Read off `rig`: the girdles are the trunk joints its legs hang from,
     /// and the depth is the reach of every trunk ring between them, up and
     /// down, through its own section (a ring's vertical reach is its radius
@@ -369,7 +453,10 @@ pub struct LyingCapsule {
 impl LyingCapsule {
     /// `rig`'s, or `None` for a rig with no trunk to lie along.
     pub fn of(rig: &Rig) -> Option<Self> {
-        let trunk = Trunk::of(rig)?;
+        let trunk = match &rig.crawl {
+            Some(crawl) => Trunk::of_a_bug(crawl)?,
+            None => Trunk::of(rig)?,
+        };
         let half = trunk.span * 0.5;
         Some(Self {
             radius: trunk.radius,
@@ -392,7 +479,8 @@ fn capsule_volume(radius: f32, length: f32) -> f32 {
 }
 
 /// Whether the on-foot preset `p` carries a four-legged beast under `body`
-/// (#1803, #1804): a four-legged body always, a person never, a winged body
+/// (#1803, #1804): a four-legged body always, a person never, an insect or a
+/// spider never, which has its own words ([`bug_on_foot`]), a winged body
 /// never - a bat or a glider goes on four legs and lies on a beast's capsule,
 /// but is framed as a winged body (#1875), told a winged body's words (#1878,
 /// `crate::player::emote::WingedEmote`) and dressed at a winged body's
@@ -403,7 +491,7 @@ fn capsule_volume(radius: f32, length: f32) -> f32 {
 pub fn carries_beast(body: Option<&EngineAvatarRecord>, p: &HumanoidParams) -> bool {
     match body.map(RiggedKind::of_record) {
         Some(RiggedKind::Beast) => true,
-        Some(RiggedKind::Person | RiggedKind::Winged(_)) => false,
+        Some(RiggedKind::Person | RiggedKind::Bug | RiggedKind::Winged(_)) => false,
         Some(RiggedKind::Unknown) | None => p.is_lying(),
     }
 }
@@ -437,6 +525,18 @@ pub fn winged_on_foot(record: &crate::pds::AvatarRecord) -> Option<&HumanoidPara
     };
     worn_body(record)
         .is_some_and(|body| RiggedKind::of_record(body).is_winged())
+        .then_some(&**p)
+}
+
+/// The on-foot preset of `record` when the body it resolves is an insect, a spider
+/// or a scorpion, whether or not it has wings; `None` for any other body, a
+/// vehicle and a body not resolved yet.
+pub fn bug_on_foot(record: &crate::pds::AvatarRecord) -> Option<&HumanoidParams> {
+    let super::LocomotionConfig::Humanoid(p) = &record.locomotion else {
+        return None;
+    };
+    worn_body(record)
+        .is_some_and(|body| RiggedKind::of_record(body) == RiggedKind::Bug)
         .then_some(&**p)
 }
 
@@ -553,11 +653,11 @@ pub fn restore_body_shape(record: &mut crate::pds::AvatarRecord) -> bool {
         RiggedKind::Person if !p.flies() && flies_by_itself(body) => {
             Some(flying(body, (**p).clone(), p))
         }
-        RiggedKind::Beast | RiggedKind::Winged(_) => {
-            let on_four = kind.on_four();
+        RiggedKind::Beast | RiggedKind::Bug | RiggedKind::Winged(_) => {
+            let level = kind.lies_level();
             let fit = fit_on_foot(body, p);
-            if p.is_lying() != on_four {
-                Some(fit).filter(|fit| fit.is_lying() == on_four)
+            if p.is_lying() != level {
+                Some(fit).filter(|fit| fit.is_lying() == level)
             } else if is_of_another_body(p, &fit) {
                 Some(carried_over(p, fit))
             } else if !p.flies() && flies_by_itself(body) {
@@ -696,7 +796,7 @@ pub fn follow(
     let flew = before.is_some_and(flies_by_itself);
     let kind = RiggedKind::of_record(body);
     let fit = match kind {
-        RiggedKind::Beast | RiggedKind::Winged(_) => {
+        RiggedKind::Beast | RiggedKind::Bug | RiggedKind::Winged(_) => {
             let derive = |body: &EngineAvatarRecord| match RiggedKind::of_record(body) {
                 RiggedKind::Beast => beast(body, p).map(|mut fit| {
                     // A section was sized for the wings it had: without any
@@ -707,13 +807,16 @@ pub fn follow(
                     fit
                 }),
                 RiggedKind::Winged(sort) => winged(body, sort, p),
+                RiggedKind::Bug => bug(body, p),
                 _ => None,
             };
             let mut fit = derive(body)?;
             // The body before the edit, when the preset was fitted to its
             // kind: a lying beast's, a flying winged body's.
             let was = before.filter(|before| match (kind, RiggedKind::of_record(before)) {
-                (RiggedKind::Beast, RiggedKind::Beast) => p.is_lying(),
+                (RiggedKind::Beast, RiggedKind::Beast) | (RiggedKind::Bug, RiggedKind::Bug) => {
+                    p.is_lying()
+                }
                 (RiggedKind::Winged(_), RiggedKind::Winged(_)) => p.flies(),
                 _ => false,
             });
@@ -850,6 +953,16 @@ pub fn default_beast(beast: Beast) -> EngineAvatarRecord {
     }
 }
 
+/// A plain animal of the species `name`.
+#[cfg(any(test, feature = "test-kit"))]
+pub fn default_animal(name: &str) -> EngineAvatarRecord {
+    let species = symbios_avatar::animal::species::named(name).expect("a species");
+    EngineAvatarRecord {
+        archetype: Archetype::Animal(symbios_avatar::AnimalParams::of(species)),
+        ..EngineAvatarRecord::default()
+    }
+}
+
 /// A plain one of each sort that flies (#1875): an eagle owl, a fruit bat and a
 /// sugar glider.
 #[cfg(any(test, feature = "test-kit"))]
@@ -859,11 +972,7 @@ pub fn default_winged(family: WingedFamily) -> EngineAvatarRecord {
         WingedFamily::Bat => "fruit bat",
         WingedFamily::Glider => "sugar glider",
     };
-    let species = symbios_avatar::animal::species::named(name).expect("a species that flies");
-    EngineAvatarRecord {
-        archetype: Archetype::Animal(symbios_avatar::AnimalParams::of(species)),
-        ..EngineAvatarRecord::default()
-    }
+    default_animal(name)
 }
 
 /// `body`, an animal, with its slider for the size at `size`, `-1..=1`.
@@ -1441,8 +1550,9 @@ mod tests {
         for (name, winged) in flying_beasts() {
             let plain = without_wings(&winged);
             if flies_by_itself(&plain) {
-                // An eastern dragon swims through the air without any.
-                assert_eq!(name, "eastern dragon");
+                // An eastern dragon swims through the air without any, and a
+                // pteranodon's are its arms.
+                assert!(["eastern dragon", "pteranodon"].contains(&name), "{name}");
                 continue;
             }
             let on_foot = fit_on_foot(&plain, &HumanoidParams::default());

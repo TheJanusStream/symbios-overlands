@@ -144,14 +144,21 @@ impl AvatarBody {
     /// The seeded default's four-legged body (#1808), on the terms of
     /// [`Self::rigged_seeded`]: every peer derives the same beast for a DID.
     pub fn beast_seeded(seed: u64) -> Self {
-        Self::seeded_wearing(seed, super::wardrobe::engine_beast_for_seed(seed))
+        Self::animal_seeded(crate::seeded::ChassisFamily::Beast, seed)
+    }
+
+    /// The seeded default's animal of `family`, on the terms of
+    /// [`Self::rigged_seeded`]: every peer derives the same one for a DID.
+    pub fn animal_seeded(family: crate::seeded::ChassisFamily, seed: u64) -> Self {
+        let body = super::wardrobe::engine_animal_for_seed(family, seed);
+        Self::seeded_wearing(seed, body)
     }
 
     /// The seeded default's winged body (#1882), on the terms of
     /// [`Self::rigged_seeded`]: every peer derives the same bird, bat or
     /// glider for a DID.
     pub fn winged_seeded(seed: u64) -> Self {
-        Self::seeded_wearing(seed, super::wardrobe::engine_winged_for_seed(seed))
+        Self::animal_seeded(crate::seeded::ChassisFamily::Winged, seed)
     }
 
     /// The engine body a recipe says, on the terms of [`Self::rigged_seeded`],

@@ -5,7 +5,7 @@ use symbios_avatar::anim::driver::Hold;
 use symbios_avatar::rig::Role;
 use symbios_avatar::{Heading, Rig, Zone};
 
-use crate::player::emote::{BeastEmote, Emote, EmoteRequest, WingedEmote};
+use crate::player::emote::{BeastEmote, BugEmote, Emote, EmoteRequest, WingedEmote};
 use crate::player::humanoid::{WaterColumn, WaterState, humanoid_water_state, water_state};
 use crate::state::{LiveAvatarRecord, LocalPlayer, RemotePeer};
 use crate::terrain::FinishedHeightMap;
@@ -279,12 +279,13 @@ pub(in crate::player) fn fill_rigged_drive(
             continue;
         };
         let local = locals.contains(child_of.parent());
-        // What is drawn here (#1875): a beast or a winged peer is held still
+        // What is drawn here (#1875): a peer that is an animal is held still
         // while it rests (#1878), and every body that is not a person is hung
         // from its record's collider.
         let kind = body.map(|body| RiggedKind::of_rig(&body.avatar.rig));
         let beast = kind == Some(RiggedKind::Beast);
-        let not_a_person = beast || kind.is_some_and(RiggedKind::is_winged);
+        let not_a_person =
+            beast || kind == Some(RiggedKind::Bug) || kind.is_some_and(RiggedKind::is_winged);
         let position = transform.translation();
         let moved_far = trail
             .last
@@ -623,7 +624,8 @@ pub(in crate::player) fn fill_rigged_drive(
 /// **The body that stands here chooses** (#1806), read off the rig that is
 /// drawn as the hang is ([`RiggedKind::of_rig`]): what a beast plays, what a
 /// person plays, what a winged body plays by the name its leading family's
-/// roster gives it (#1878, [`WingedEmote::gesture_name`]), and nothing when
+/// roster gives it (#1878, [`WingedEmote::gesture_name`]), what an insect or a
+/// spider plays, and nothing when
 /// the message asked this body for nothing. Never another kind's: a bat once
 /// heard a beast's "yes" as its leg count read it.
 pub(in crate::player) fn start_emotes(
@@ -637,6 +639,7 @@ pub(in crate::player) fn start_emotes(
             }
             let name = match body.map(|body| RiggedKind::of_rig(&body.avatar.rig)) {
                 Some(RiggedKind::Beast) => request.beast.map(BeastEmote::gesture_name),
+                Some(RiggedKind::Bug) => request.bug.map(BugEmote::gesture_name),
                 Some(RiggedKind::Winged(family)) => request
                     .winged
                     .and_then(|emote| WingedEmote::gesture_name(emote, family)),

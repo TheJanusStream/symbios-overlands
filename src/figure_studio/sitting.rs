@@ -307,7 +307,7 @@ impl Sitting {
                     fills,
                 };
                 let view = match kind {
-                    Some(kind) if kind.on_four() => View::ON_FOUR,
+                    Some(kind) if kind.lies_level() => View::ON_FOUR,
                     Some(kind) if kind.is_winged() => View::BIRD,
                     _ => View::UPRIGHT,
                 };

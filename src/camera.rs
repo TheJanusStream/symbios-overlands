@@ -1239,7 +1239,7 @@ const LANDED_FOCUS_WITHIN: f32 = 1e-3;
 const LANDED_LAG_MAX_M: f32 = 2.5;
 
 /// The local body's framing by its own size (#1804, #1880): the on-foot
-/// preset of a four-legged beast or a winged body, of any family, and the
+/// preset of a beast, an insect, a spider or a winged body, of any family, and the
 /// kind its built body has to be for its eyes to be read - `None` for a
 /// person, a vehicle and a body the record does not resolve yet. A bird-led
 /// body stands upright as a person does, but at 0.67 m an owl framed as one
@@ -1248,9 +1248,10 @@ const LANDED_LAG_MAX_M: f32 = 2.5;
 fn framed_by_size(
     record: &crate::pds::AvatarRecord,
 ) -> Option<(&crate::pds::HumanoidParams, RiggedKind)> {
-    use crate::pds::avatar::locomotion::{beast_on_foot, winged_on_foot};
+    use crate::pds::avatar::locomotion::{beast_on_foot, bug_on_foot, winged_on_foot};
     beast_on_foot(record)
         .map(|p| (p, RiggedKind::Beast))
+        .or_else(|| bug_on_foot(record).map(|p| (p, RiggedKind::Bug)))
         .or_else(|| {
             winged_on_foot(record)
                 .map(|p| (p, RiggedKind::Winged(symbios_avatar::WingedFamily::Bird)))

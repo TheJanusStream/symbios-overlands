@@ -1252,6 +1252,8 @@ mod tests {
                 ChassisFamily::Humanoid
                 | ChassisFamily::Beast
                 | ChassisFamily::Winged
+                | ChassisFamily::Dinosaur
+                | ChassisFamily::Bug
                 | ChassisFamily::Airplane => {
                     raised += usize::from(height > crate::basis::bodies::SPAWN_HEIGHT_OFFSET);
                 }

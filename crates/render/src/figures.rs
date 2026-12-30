@@ -54,6 +54,18 @@ pub(super) fn read(said: &[String]) -> Result<Vec<AvatarRecipe>, String> {
     Ok(recipes)
 }
 
+/// `--dump` beside `--figures`: what each recipe rolls as its record, a line of JSON each, and nothing is drawn. Of a
+/// person or an animal it is the engine's own record, so a figure that looks wrong can be looked at with its tools.
+pub(super) fn dump(recipes: &[AvatarRecipe]) {
+    for recipe in recipes {
+        let said = match crate::pds::avatar::rolled::body(recipe) {
+            Some(body) => serde_json::to_string(&body),
+            None => serde_json::to_string(&crate::vehicles::avatar_for_recipe(recipe)),
+        };
+        println!("{}", said.expect("a record is JSON"));
+    }
+}
+
 /// The views of `--figures-large`.
 fn looks() -> Vec<Look> {
     let turned = (0..6).map(|step| Look {

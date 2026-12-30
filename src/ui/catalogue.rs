@@ -2908,6 +2908,9 @@ mod tests {
         for (query, family) in [
             ("animal", crate::seeded::ChassisFamily::Beast),
             ("winged", crate::seeded::ChassisFamily::Winged),
+            ("dinosaur", crate::seeded::ChassisFamily::Dinosaur),
+            ("insect", crate::seeded::ChassisFamily::Bug),
+            ("spider", crate::seeded::ChassisFamily::Bug),
             ("airship", crate::seeded::ChassisFamily::Airship),
             ("people", crate::seeded::ChassisFamily::Humanoid),
         ] {

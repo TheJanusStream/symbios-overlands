@@ -443,6 +443,10 @@ fn a_flare_leaves_a_griffin_and_a_person_level() {
     let (mut level, mut tipped) = (0, 0);
     for (name, record) in winged_bodies() {
         let by = worn_flier(&record).expect("it flies");
+        if by == Flier::Insect {
+            // It hangs there and comes down only when it is told to.
+            continue;
+        }
         let (flight, wings) = params(&record);
         let mut bench = launched(
             &record,
@@ -1505,4 +1509,118 @@ fn probe_approaches_to_a_hill() {
             &sank[..sank.len().min(4)]
         );
     }
+}
+
+/// Every insect that flies, fitted as the editor fits it.
+fn hoverers() -> Vec<(String, AvatarRecord)> {
+    use crate::pds::avatar::locomotion::worn_flier;
+    let mut all = winged_bodies();
+    all.retain(|(_, record)| worn_flier(record) == Some(Flier::Insect));
+    assert!(all.len() >= 12, "the premise: {} of them", all.len());
+    all
+}
+
+/// **An insect hangs where it is left, and goes where its keys say** (#2151): it
+/// takes off, climbs while Space is held, stays in the air within a hand's breadth
+/// with no key, flies forward at its trim speed and backward slower, turns on the
+/// spot, and sinks onto its feet with Shift.
+#[test]
+fn an_insect_hovers_and_goes_where_its_keys_say() {
+    for (name, record) in hoverers() {
+        let (flight, wings) = params(&record);
+        let mut bench = FlightBench::set_down(&record, 0.0, 0.0);
+        fly(&mut bench, 0.5, |_| {});
+        bench.hold(&[KeyCode::Space]);
+        bench.tap();
+        bench.step();
+        assert_eq!(bench.flight().mode(), FlightMode::Takeoff, "{name}");
+        fly(&mut bench, 3.0, |_| {});
+        let high = feet_over_floor(&bench, &wings);
+        assert!(high > 3.0, "{name} climbs {high} m in 3 s");
+        assert!(bench.flight().stamina() < 0.95, "{name} climbs for nothing");
+
+        bench.hold(&[]);
+        fly(&mut bench, 1.5, |_| {});
+        let hangs = bench.position();
+        let mut modes = vec![];
+        fly(&mut bench, 4.0, |bench| modes.push(bench.flight().mode()));
+        let off = bench.position().distance(hangs);
+        assert!(off < 0.1, "{name} drifts {off} m in 4 s");
+        assert!(modes.iter().all(|mode| *mode == FlightMode::Flap), "{name}");
+        assert!(!bench.flight().stalled(), "{name}");
+
+        bench.hold(&[KeyCode::KeyW]);
+        fly(&mut bench, 2.0, |_| {});
+        let ahead = bench.velocity();
+        let nose = bench.flight().level_nose();
+        let speed = ahead.dot(nose);
+        assert!(
+            (speed / flight.trim_speed.0 - 1.0).abs() < 0.05,
+            "{name}: {speed} m/s"
+        );
+        assert!(
+            ahead.y.abs() < 0.1,
+            "{name} leaves its height by {} m/s",
+            ahead.y
+        );
+        bench.hold(&[KeyCode::KeyS]);
+        fly(&mut bench, 2.0, |_| {});
+        assert!(bench.velocity().dot(nose) < -0.5, "{name} backs");
+
+        bench.hold(&[KeyCode::KeyA]);
+        fly(&mut bench, 2.0, |_| {});
+        let from = bench.flight().attitude().0;
+        fly(&mut bench, 0.5, |_| {});
+        let turned = (bench.flight().attitude().0 - from).rem_euclid(std::f32::consts::TAU);
+        assert!((1.0..1.4).contains(&turned), "{name} turns {turned} left");
+
+        bench.hold(&[KeyCode::ShiftLeft]);
+        let mut flared = false;
+        fly(&mut bench, 12.0, |bench| {
+            flared |= bench.flight().mode() == FlightMode::Flare
+        });
+        assert_eq!(bench.flight().mode(), FlightMode::Ground, "{name} lands");
+        assert!(flared, "{name} reaches for the ground");
+        let under = bench.underside();
+        assert!(under.abs() < 0.05, "{name} stands {under} m off the ground");
+    }
+}
+
+/// **A climb tires an insect, and hanging there rests it** (#2151): held up for longer
+/// than its stamina lasts it stops climbing and stays where it is, and does not fall.
+#[test]
+fn a_tired_insect_stops_climbing_and_hangs_there() {
+    let (name, record) = hoverers().swap_remove(0);
+    let record = with_stamina(&record, 12.0);
+    let mut bench = FlightBench::set_down(&record, 0.0, 0.0);
+    fly(&mut bench, 0.5, |_| {});
+    bench.hold(&[KeyCode::Space]);
+    bench.tap();
+    let mut tired = 0;
+    let mut least = 0.0f32;
+    fly(&mut bench, 8.0, |bench| {
+        tired += usize::from(bench.flight().exhausted);
+        least = least.min(bench.velocity().y);
+    });
+    assert!(tired > 60, "{name} is never tired");
+    assert!(least > -0.3, "{name} falls at {least} m/s");
+    bench.hold(&[]);
+    fly(&mut bench, 10.0, |_| {});
+    assert!(bench.flight().stamina() > 0.99, "{name} never rests");
+}
+
+/// **Off a ledge an insect stays in the air** (#2151).
+#[test]
+fn an_insect_walks_off_a_ledge_into_the_air() {
+    let (name, record) = hoverers().swap_remove(0);
+    let mut bench = launched(&record, Vec3::Y * 6.0, FlightMode::Ground, 0.0, Vec3::ZERO);
+    fly(&mut bench, 3.0, |_| {});
+    let high = bench.position().y;
+    assert_eq!(bench.flight().mode(), FlightMode::Flap, "{name}");
+    fly(&mut bench, 2.0, |_| {});
+    let off = bench.position().y - high;
+    assert!(
+        high > 2.0 && off.abs() < 0.05,
+        "{name} at {high} m moves {off} m"
+    );
 }

@@ -249,6 +249,39 @@ mod tests {
         assert_eq!(memo.0.len(), HatMemo::KEPT, "and the oldest are let go");
     }
 
+    /// Somebody dressed in a top hat who puts a helmet on wears the helmet
+    /// alone, and stands in the top hat again when it comes off: the outfit is
+    /// never told, only the body built beside it.
+    #[test]
+    fn a_hat_put_on_goes_before_the_outfits_own() {
+        let mut dressed = person();
+        dressed.outfit.head.style = "tophat".into();
+        let cloth_of = |body: &EngineAvatarRecord, props: &[ResolvedAttachment]| {
+            let hat = hat_worn(body, props);
+            let job = crate::player::visuals::rigged_build_job(body, 64, hat);
+            let crate::offload::GenResult::Avatar(built) = job.run() else {
+                panic!("a build answers with a body");
+            };
+            let built = built.expect("a body");
+            let cloth = built
+                .meshes
+                .iter()
+                .filter(|part| part.kind == symbios_avatar::MeshKind::Cloth);
+            cloth
+                .flat_map(|part| part.mesh.positions.iter().copied())
+                .collect::<Vec<_>>()
+        };
+        let up_to = |cloth: &[Vec3]| cloth.iter().map(|at| at.y).fold(f32::MIN, f32::max);
+        let own = cloth_of(&dressed, &[]);
+        let bare = cloth_of(&person(), &[]);
+        assert!(up_to(&own) > up_to(&bare) + 0.2, "a top hat stands tall");
+        let helmet = [worn("headlamp_helmet")];
+        let under_it = cloth_of(&dressed, &helmet);
+        assert!(under_it == cloth_of(&person(), &helmet), "nothing of it");
+        assert!(cloth_of(&dressed, &[]) == own, "and it is back");
+        assert_eq!(dressed.outfit.head.style, "tophat");
+    }
+
     #[test]
     fn a_beast_wears_no_persons_hat() {
         let beast = EngineAvatarRecord::new(

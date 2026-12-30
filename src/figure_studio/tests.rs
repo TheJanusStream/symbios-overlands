@@ -75,7 +75,7 @@ fn left_over(app: &mut App) -> (usize, usize, usize) {
     )
 }
 
-/// A person, a beast, a winged body and a craft all come out, named, and the stage is empty after them.
+/// A person, an animal of each family and a craft all come out, named, and the stage is empty after them.
 #[test]
 fn every_kind_of_avatar_has_its_picture_and_leaves_nothing_behind() {
     let mut app = app();
@@ -88,6 +88,8 @@ fn every_kind_of_avatar_has_its_picture_and_leaves_nothing_behind() {
         ChassisFamily::Humanoid,
         ChassisFamily::Beast,
         ChassisFamily::Winged,
+        ChassisFamily::Dinosaur,
+        ChassisFamily::Bug,
         ChassisFamily::Boat,
     ]
     .map(|chassis| Sitter::from(&some_of(chassis)))

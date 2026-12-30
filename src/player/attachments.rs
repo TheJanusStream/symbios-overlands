@@ -33,7 +33,9 @@
 //!   - a beast (#1807) → only what [`crate::pds::avatar::dresses`] allows,
 //!     seated by its own rules in [`super::beast_seat`];
 //!   - a winged body (#1879) → the same, at its own sockets, seated by its
-//!     own rules in [`super::winged_seat`].
+//!     own rules in [`super::winged_seat`];
+//!   - an insect or a spider → the same at its crown, neck and back, where the
+//!     engine says those are on it, in [`super::shell_seat`].
 //!
 //! Props spawn through [`spawn_attachment_tree`] - the same avatar-mode
 //! pipeline as generator bodies, colliders and room tags suppressed - always
@@ -467,11 +469,12 @@ pub(super) fn sync_rigged_attachments(
 }
 
 /// The joint an animal wears a socket at ([`super::beast_seat::carrier`],
-/// [`super::winged_seat::carrier`]).
+/// [`super::winged_seat::carrier`], [`super::shell_seat::carrier`]).
 type Carrier = fn(&symbios_avatar::Avatar, symbios_avatar::Socket) -> Option<usize>;
 
 /// An animal's seat at a socket, on that joint, for a cut
-/// ([`super::beast_seat::seat`], [`super::winged_seat::seat`]).
+/// ([`super::beast_seat::seat`], [`super::winged_seat::seat`],
+/// [`super::shell_seat::seat`]).
 type Seat = fn(&symbios_avatar::Avatar, symbios_avatar::Socket, usize, u32) -> Option<Transform>;
 
 /// The head measure of a body that brought none with it.
@@ -535,13 +538,17 @@ pub fn placements<'a>(
             continue;
         }
         // A beast is measured by its own rules (#1807), and a winged body by
-        // its own (#1879): nothing below reads a person's head, and an
+        // its own (#1879), and an insect by the engine's: nothing below reads a person's head, and an
         // authored offset is read in the joint the seat rides, since the
         // gizmo commits against that one.
         let animal = match kind {
             crate::pds::avatar::RiggedKind::Beast => Some((
                 super::beast_seat::carrier as Carrier,
                 super::beast_seat::seat as Seat,
+            )),
+            crate::pds::avatar::RiggedKind::Bug => Some((
+                super::shell_seat::carrier as Carrier,
+                super::shell_seat::seat as Seat,
             )),
             crate::pds::avatar::RiggedKind::Winged(_) => Some((
                 super::winged_seat::carrier as Carrier,

@@ -140,6 +140,10 @@ impl Thing {
                 ChassisFamily::Humanoid => "person human body character",
                 ChassisFamily::Beast => "animal pet body character",
                 ChassisFamily::Winged => "animal body character fly",
+                ChassisFamily::Dinosaur => {
+                    "animal body character dinosaur dino prehistoric reptile extinct jurassic"
+                }
+                ChassisFamily::Bug => "animal body character insect bug creepy crawly",
                 ChassisFamily::Boat => "ship vehicle",
                 ChassisFamily::Skiff => "car vehicle automobile",
                 ChassisFamily::Helicopter => "vehicle fly aircraft",
@@ -314,6 +318,53 @@ const EVERYDAY: &[(&str, &[&str])] = &[
     ),
     ("washing clothesline", &["laundry_line", "drying_rack"]),
     ("bee honey", &["beehive"]),
+    // --- Animals by another name ---
+    ("ladybug", &["avatar_animal_ladybird"]),
+    (
+        "bee honey bumble",
+        &["avatar_animal_honeybee", "avatar_animal_bumblebee"],
+    ),
+    ("hornet yellowjacket", &["avatar_animal_wasp"]),
+    ("dung beetle egyptian", &["avatar_animal_scarab"]),
+    ("hercules beetle", &["avatar_animal_rhinoceros_beetle"]),
+    ("cricket locust", &["avatar_animal_grasshopper"]),
+    ("mantid", &["avatar_animal_praying_mantis"]),
+    (
+        "arachnid",
+        &[
+            "avatar_animal_jumping_spider",
+            "avatar_animal_tarantula",
+            "avatar_animal_garden_spider",
+            "avatar_animal_black_widow",
+            "avatar_animal_scorpion",
+        ],
+    ),
+    (
+        "wings flying fly",
+        &[
+            "avatar_animal_ladybird",
+            "avatar_animal_stag_beetle",
+            "avatar_animal_rhinoceros_beetle",
+            "avatar_animal_scarab",
+            "avatar_animal_bumblebee",
+            "avatar_animal_honeybee",
+            "avatar_animal_wasp",
+            "avatar_animal_grasshopper",
+            "avatar_animal_praying_mantis",
+            "avatar_animal_butterfly",
+            "avatar_animal_moth",
+            "avatar_animal_dragonfly",
+            "avatar_animal_pteranodon",
+        ],
+    ),
+    ("trex rex tyrant", &["avatar_animal_tyrannosaurus"]),
+    ("raptor", &["avatar_animal_velociraptor"]),
+    ("pterodactyl pterosaur", &["avatar_animal_pteranodon"]),
+    (
+        "longneck brontosaurus sauropod",
+        &["avatar_animal_brachiosaurus"],
+    ),
+    ("hadrosaur", &["avatar_animal_parasaurolophus"]),
     ("post letters", &["mailbox"]),
     // --- Things ---
     (
@@ -764,6 +815,15 @@ mod tests {
     #[test]
     fn the_words_people_typed_find_what_they_meant() {
         for (query, wanted) in [
+            ("ladybug", "avatar_animal_ladybird"),
+            ("bee", "avatar_animal_honeybee"),
+            ("spider", "avatar_animal_tarantula"),
+            ("insect", "avatar_animal_ant"),
+            ("beetle", "avatar_animal_stag_beetle"),
+            ("dinosaur", "avatar_animal_triceratops"),
+            ("t-rex", "avatar_animal_tyrannosaurus"),
+            ("raptor", "avatar_animal_velociraptor"),
+            ("pterodactyl", "avatar_animal_pteranodon"),
             ("tree", "lsys_oak"),
             ("trees", "lsys_apple"),
             ("treasure", "play_coin"),

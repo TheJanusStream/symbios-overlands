@@ -73,6 +73,8 @@ fn family_name(chassis: ChassisFamily) -> &'static str {
         ChassisFamily::Humanoid => "People",
         ChassisFamily::Beast => "Animals",
         ChassisFamily::Winged => "Birds and bats",
+        ChassisFamily::Dinosaur => "Dinosaurs",
+        ChassisFamily::Bug => "Insects and spiders",
         ChassisFamily::Boat => "Boats",
         ChassisFamily::Skiff => "On wheels",
         ChassisFamily::Helicopter => "Helicopters",
@@ -87,6 +89,8 @@ pub(super) fn any_of(chassis: ChassisFamily) -> &'static str {
         ChassisFamily::Humanoid => "any person",
         ChassisFamily::Beast => "any animal",
         ChassisFamily::Winged => "any bird or bat",
+        ChassisFamily::Dinosaur => "any dinosaur",
+        ChassisFamily::Bug => "any insect or spider",
         ChassisFamily::Boat => "any boat",
         ChassisFamily::Skiff => "anything on wheels",
         ChassisFamily::Helicopter => "any helicopter",
@@ -339,8 +343,12 @@ impl Picks {
             }
             AvatarLine::Part(part) => {
                 let before = looks(made, part);
-                // Thirteen in fourteen have no extras: it is asked for some.
-                let tries = if part == AvatarPart::Extras { 120 } else { 4 };
+                // Thirteen in fourteen have no extras, and nine in ten no hat: it
+                // is asked for some.
+                let tries = match part {
+                    AvatarPart::Extras | AvatarPart::Hat => 120,
+                    _ => 4,
+                };
                 let mut next = *made;
                 for _ in 0..tries {
                     next = self.redrawn(part, made, dice);
@@ -434,7 +442,14 @@ impl Picks {
             }
             Pick::Style(Some(style)) => {
                 self.holds.style = true;
-                made.restyled(style)
+                let hat = AvatarPart::Hat;
+                let next = made.restyled(style);
+                if self.holds.parts[hat as usize] {
+                    // The hat of the new clothes stays on its hook.
+                    next.with_root(hat, made.root(hat))
+                } else {
+                    next
+                }
             }
             Pick::Style(None) => {
                 self.holds.style = false;
@@ -507,6 +522,8 @@ impl Picks {
             ChassisFamily::Humanoid,
             ChassisFamily::Beast,
             ChassisFamily::Winged,
+            ChassisFamily::Dinosaur,
+            ChassisFamily::Bug,
             ChassisFamily::Boat,
             ChassisFamily::Skiff,
             ChassisFamily::Helicopter,
@@ -616,18 +633,21 @@ fn shows_all(holds: &AvatarHolds, kind: AvatarKind) -> bool {
 /// its crosses with the others of its family. Each cross of every two would be
 /// a list nobody reads.
 fn kinds_of(chassis: ChassisFamily, made: AvatarKind) -> Vec<(Option<String>, Vec<AvatarKind>)> {
-    if !matches!(chassis, ChassisFamily::Beast | ChassisFamily::Winged) {
+    if !chassis.is_animal() {
         return vec![(None, AvatarKind::all_of(chassis))];
     }
     let mut groups: Vec<(Option<String>, Vec<AvatarKind>)> = Vec::new();
-    let flying = chassis == ChassisFamily::Winged;
-    let families = Family::all().into_iter();
-    for family in families.filter(|family| family.flies() == flying) {
-        let its = family.species().map(Breed::pure).map(AvatarKind::Animal);
-        groups.push((Some(capital(family.name())), its.collect()));
+    for family in Family::all() {
+        let its = family.species().map(Breed::pure);
+        let its = its.filter(|breed| breed.chassis() == chassis);
+        let its: Vec<_> = its.map(AvatarKind::Animal).collect();
+        if its.is_empty() {
+            continue;
+        }
+        groups.push((Some(capital(family.name())), its));
     }
     if let AvatarKind::Animal(breed) = made
-        && breed.flies() == flying
+        && breed.chassis() == chassis
     {
         let own = breed.species;
         let crosses = own

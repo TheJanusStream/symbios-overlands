@@ -542,14 +542,9 @@ pub(super) fn draw_attachments_tab(
                             // entry, and the computed scale to the body.
                             if attachment.record.fit_beast_mm != 0 {
                                 ui.small(format!(
-                                    "fitted: {} mm authored, scaled to {} while the offset \
-                                     stays engine-seated",
+                                    "fitted: {} mm authored, scaled to this body while the \
+                                     offset stays engine-seated",
                                     attachment.record.fit_beast_mm,
-                                    if kind.is_winged() {
-                                        "a winged body"
-                                    } else {
-                                        "a four-legged body"
-                                    }
                                 ));
                             }
                             if attachment.record.fit_band_mm != 0
@@ -825,7 +820,7 @@ pub(super) fn beast_unworn_line(socket: symbios_avatar::Socket) -> String {
     };
     let [first, second, last] = crate::pds::avatar::BEAST_SOCKETS.map(label);
     format!(
-        "Not worn - a four-legged body is dressed only at its {first}, {second} and {last}, \
+        "Not worn - an animal is dressed only at its {first}, {second} and {last}, \
          not at the {}. The prop stays in your outfit for a body that is.",
         label(socket)
     )
@@ -931,17 +926,17 @@ pub fn wear_refused_reason(
 /// row and the disabled Wear buttons say it in their own sentences. Only asked
 /// of a socket the body offers: one it does not is [`unworn_line`]'s. A
 /// person is told who wears an animal's cut there (#1879,
-/// [`crate::pds::avatar::cut_wearers`]): a collar a four-legged or a winged
-/// body, a pad a four-legged one, a leg band a winged one.
+/// [`crate::pds::avatar::cut_wearers`]): a collar any animal, a pad one that goes
+/// on its legs, a leg band a winged one.
 fn cut_for(kind: crate::pds::avatar::RiggedKind, socket: symbios_avatar::Socket) -> String {
     use crate::pds::avatar::RiggedKind;
     match kind {
         RiggedKind::Person | RiggedKind::Unknown => {
             format!("cut for {}", crate::pds::avatar::cut_wearers(socket))
         }
-        RiggedKind::Beast => String::from(
-            "cut for a person - a four-legged body wears what is cut for one, and a crown",
-        ),
+        RiggedKind::Beast | RiggedKind::Bug => {
+            String::from("cut for a person - an animal wears what is cut for one, and a crown")
+        }
         RiggedKind::Winged(_) => String::from(
             "cut for a person - a winged body wears what is cut for an animal, and a crown",
         ),
@@ -1907,7 +1902,7 @@ mod beast_socket_tests {
             (Socket::Crown, 140),
         ] {
             let line = refused(&person, socket, cut).expect("a beast's cut");
-            assert!(line.contains("four-legged"), "{line}");
+            assert!(line.contains("cut for an animal"), "{line}");
         }
         assert_eq!(wear_refused_reason(None, "back", 0), None);
         assert_eq!(wear_refused_reason(Some(&beast), "no-such-socket", 0), None);
@@ -1989,11 +1984,11 @@ mod beast_socket_tests {
         );
         assert_eq!(
             wear_refused_reason(Some(&person), "neck", 200).as_deref(),
-            Some("This is cut for a four-legged or winged body.")
+            Some("This is cut for an animal.")
         );
         assert_eq!(
             wear_refused_reason(Some(&person), "back", 600).as_deref(),
-            Some("This is cut for a four-legged body.")
+            Some("This is cut for an animal that goes on its legs.")
         );
     }
 

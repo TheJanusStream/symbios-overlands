@@ -593,6 +593,9 @@ fn holds(generator: &Generator, is: &dyn Fn(&GeneratorKind) -> bool) -> bool {
 /// what it is all the same (#1809): its collider and what it can wear are not a
 /// person's. So is a winged body (#1875), `winged`, whichever family leads it
 /// - a bat on four legs too: what it can do is a winged body's, not a beast's.
+///
+/// A dinosaur that goes on its hind legs is `two_legged`, and an insect, a spider
+/// and a scorpion are `many_legged`, with wings or without.
 pub(super) fn locomotion_word(record: &crate::pds::AvatarRecord) -> &'static str {
     match &record.locomotion {
         LocomotionConfig::Humanoid(_)
@@ -601,9 +604,18 @@ pub(super) fn locomotion_word(record: &crate::pds::AvatarRecord) -> &'static str
             "winged"
         }
         LocomotionConfig::Humanoid(_)
+            if crate::pds::avatar::locomotion::bug_on_foot(record).is_some() =>
+        {
+            "many_legged"
+        }
+        LocomotionConfig::Humanoid(_)
             if crate::pds::avatar::locomotion::beast_on_foot(record).is_some() =>
         {
-            "four_legged"
+            if on_its_hind_legs(record) {
+                "two_legged"
+            } else {
+                "four_legged"
+            }
         }
         LocomotionConfig::Humanoid(_) => "humanoid",
         LocomotionConfig::Car(_) => "car",
@@ -612,6 +624,16 @@ pub(super) fn locomotion_word(record: &crate::pds::AvatarRecord) -> &'static str
         LocomotionConfig::Helicopter(_) => "helicopter",
         LocomotionConfig::Unknown => "unknown",
     }
+}
+
+/// Whether the beast `record` wears goes on its hind legs, as a tyrannosaurus does.
+fn on_its_hind_legs(record: &crate::pds::AvatarRecord) -> bool {
+    let body = record
+        .body
+        .rigged_ref()
+        .and_then(|rig| rig.resolved.as_ref());
+    body.and_then(|body| symbios_avatar::Rig::from_skeleton(&body.body.skeleton()).ok())
+        .is_some_and(|rig| rig.ground_contacts().len() == 2)
 }
 
 /// A winged body's flight (#1861), or `null` for a body that does not fly:
@@ -717,6 +739,16 @@ mod tests {
         use crate::vehicles::beast_record;
         for family in crate::pds::avatar::locomotion::Beast::ALL {
             assert_eq!(super::locomotion_word(&beast_record(family)), "four_legged");
+        }
+        use crate::pds::avatar::locomotion::{default_animal, fitted_record};
+        for (name, word) in [
+            ("triceratops", "four_legged"),
+            ("tyrannosaurus", "two_legged"),
+            ("tarantula", "many_legged"),
+            ("honeybee", "many_legged"),
+        ] {
+            let record = fitted_record(default_animal(name));
+            assert_eq!(super::locomotion_word(&record), word, "{name}");
         }
         let mut person = crate::vehicles::avatar_for_did("did:plc:status-test");
         person.locomotion = crate::pds::HumanoidParams::default().into_config();

@@ -564,6 +564,19 @@ impl EyeLine {
     /// landmark. The eyes cross the web's worker as everything drawn does.
     fn of_body(root: Entity, avatar: &symbios_avatar::Avatar) -> Option<Self> {
         let rig = &avatar.rig;
+        // An insect's eyes are part of its shell and no globes that turn. It looks
+        // from the front of its head, at the height of the joint that carries it.
+        if let Some(crawl) = &rig.crawl
+            && let Some(head) = rig.joints.get(crawl.head)
+        {
+            let offset = Vec3::Z * (crawl.face.z - head.position.z).max(0.0);
+            return Some(Self {
+                root,
+                head: crawl.head,
+                offset,
+                rest: head.position + offset,
+            });
+        }
         match &avatar.parts.eyes {
             Some(eyes)
                 if RiggedKind::of_rig(rig) != RiggedKind::Person

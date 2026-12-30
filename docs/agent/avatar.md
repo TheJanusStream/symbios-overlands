@@ -56,7 +56,9 @@ body, or a worn item by its record) and the node's place in it.
 - A recipe is a line of text such as `7:kind=beast/fox,cartoon=0.8`: a seed and
   the lines that are not its own. Change one and use it: `kind`, `style`,
   `ornate`, `wear`, `strange`, `cartoon` say themselves; a part such as `hair`
-  is a number, and another number is other hair.
+  is a number, and another number is other hair. `hat` is a part of its own:
+  `--keep clothes` rolls other hats, and `hat-seed` in a recipe changes the hat
+  alone.
 - To choose by looking, open the window: Avatar, "New avatar...". There each
   part is chosen by name, "Long", "Ginger", "Hoodie".
 - Put away a body you care about first (`stash-avatar`, `save inventory`): an
@@ -278,23 +280,30 @@ wrong and the offsets need tuning".
   cut, root and tip colours, and a skin layer (stubble); a chin and flank
   skin density of 0.8/0.7 darkened the whole lower face, 0.52/0.26 read as
   a close shave.
-- **An outfit has six slots** (engine 0.32): `top`, `over`, `trousers`,
-  `shoes`, `hands` and `neck`, each `{"style", "colour", "accent", "length",
-  "fit", "texture"}`. The styles, with `none` for an empty slot:
-  - `top`: tee, top, sweater, tank, turtleneck, polo, blouse, dress, sundress;
-    tunic, gown, pirate (under a dress, a sundress and a gown no
-    trousers are drawn)
+- **An outfit has seven slots** (engine 0.33): `top`, `over`, `trousers`,
+  `shoes`, `hands`, `neck` and `head`, each `{"style", "colour", "accent",
+  "length", "fit", "texture"}`. The styles, with `none` for an empty slot:
+  - `top`: tee, top, sweater, tank, turtleneck, polo, blouse, dress, sundress,
+    jersey; tunic, gown, pirate, hanbok, cheongsam, caftan (under a dress, a
+    sundress, a gown and the last three no trousers are drawn)
   - `over`: jacket, shirt, coat, overcoat, hoodie, waistcoat, biker, denim,
-    trench, blazer, parka, cardigan, puffer; robe, cloak, breastplate, suit,
-    kimono, poncho, mail, tailcoat, gi, corset, sari (under a kimono and a sari
-    no skirt is drawn)
+    trench, blazer, parka, cardigan, puffer, bomber, labcoat, apron, raincoat;
+    robe, cloak, breastplate, suit, kimono, poncho, mail, tailcoat, gi, corset,
+    sari, toga, plate (under a kimono and a sari no skirt is drawn; a toga goes
+    over a tunic)
   - `trousers`: jeans, slims, cargo, skirt, longskirt, wide, dungarees,
-    pleated; kilt
-  - `shoes`: sneakers, boots, tallboots, sandals, loafers, heels, cowboy;
-    techboots, greaves
-  - `hands`: gloves, mittens; gauntlets
-  - `neck`: scarf, tie, bow. A tie and a bow bring their own white collar and
-    are drawn on a tee alone, and not under a hoodie, a suit or a breastplate.
+    pleated, jumpsuit, leggings, joggers; kilt, breeches, harem, hakama, tutu,
+    cuisses (a jumpsuit goes over a top, as dungarees do)
+  - `shoes`: sneakers, boots, tallboots, sandals, loafers, heels, cowboy,
+    hightops, flats, rainboots; techboots, greaves, clogs, geta
+  - `hands`: gloves, mittens, fingerless; gauntlets, evening
+  - `neck`: scarf, tie, bow, bandana; ruff, garland. A tie and a bow bring
+    their own white collar and are drawn on a tee alone, and not under a hoodie,
+    a suit or a breastplate.
+  - `head`: beanie, cap, beret, bucket, straw, felt, turban, headscarf; furhat,
+    tophat, sedge, tricorne, wizard, helm, kabuto. `fit` is a hat's size. The
+    hair lies flat under it and falls out below, horns and ears come through, and
+    a headscarf hides all hair and whatever is round the neck.
 
   What stands after a semicolon is for feasts, other times and other places.
   `length` is a sleeve, a leg or a coat's hem; `fit` runs from -1000, skin-tight,
@@ -336,7 +345,9 @@ wrong and the offsets need tuning".
   the mass and the jump stay what they were. In a game's course somebody who can
   fly counts as `air`, as a griffin does, and not as `foot`.
 - **Something worn at the `crown` that goes round the head** (the circlet, the
-  headlamp helmet) is told to the engine, and the hair lies flat under it.
+  headlamp helmet) is told to the engine, and the hair lies flat under it. It is
+  worn instead of the outfit's hat, and so is a crown among the extras; the
+  outfit keeps its hat, and it is back when the other comes off.
 - **A worn thing that orbits the head**: Atrium's survey drone is a hub
   hidden inside the head turning about +Y, the drone 0.42 m out on it; a
   hub over the crown showed as a speck. The `crown` socket sits at the
@@ -467,14 +478,16 @@ wrong and the offsets need tuning".
 ## A four-legged body
 
 A rigged body can be an animal instead of a person: one of a **species**, or a
-cross of two of one family (#2128). There are 100 species, 72 of them on four
+cross of two of one family (#2128). There are 129 species, 72 of them on four
 legs in 22 families, real and fabled side by side: dogs (a nine-tailed fox and a
 three-headed hound among them), cats (from the house cat to the lion, the
 griffin and the manticore), bears, horses (with donkey, zebra, unicorn, pegasus
 and hippogriff), deer, cattle, pigs, hares, rodents, martens, hedgehogs,
 elephants, camels, giraffes and more, and lizards, crocodiles, tortoises,
-salamanders and dragons. The other 28 are birds, bats and the glider ("A winged
-body", below).
+salamanders and dragons. Another 28 are birds, bats and the glider ("A winged
+body", below), eleven are dinosaurs with a flying reptile among them ("A
+dinosaur"), and eighteen are insects, spiders and a scorpion ("An insect or a
+spider").
 
 - **By name**: `A avatar use "7:kind=beast/wolf"`, or
   `kind=beast/wolf+fox/0.4` for a cross that is four tenths a fox; a name of
@@ -662,6 +675,72 @@ and the render tool's `--family-seeds winged` lists more seeds (`--outfit
 - **`render --rigged`** draws a winged body and what it wears from its file,
   as for a person ("Seeing it before anyone else does").
 
+## A dinosaur
+
+Eleven species: triceratops, stegosaurus, ankylosaurus, brachiosaurus,
+tyrannosaurus, velociraptor, carnotaurus, spinosaurus, parasaurolophus,
+pachycephalosaurus, and the pteranodon, which is no dinosaur and flies.
+
+- **By name**: `A avatar use "7:kind=dinosaur/tyrannosaurus"`, and
+  `kind=dinosaur/tyrannosaurus+carnotaurus/0.4` for a cross within a family. The
+  Catalogue has one of each.
+- **It looks as science sees it today**, so the velociraptor is in feathers; the
+  bare scales the films gave it are the `sand velociraptor` under the Body tab's
+  `coat`.
+- **It goes on two legs or on four, as its species does.** On two legs it leans
+  forward over its hips with its tail held out behind, and `status.locomotion`
+  reads `two_legged`; on four it reads `four_legged`. Its collider lies along its
+  trunk either way, sized by its body, and its feet are set on the real ground.
+- **It gestures and wears as a four-legged body does**: `sit`, `lie down`, `get
+  up`, and what is cut for an animal at its neck, its back and its crown.
+- **The pteranodon** walks on two legs with its wings folded, takes off with Space
+  and flies by the keys of a griffin; `status.flight` reads it.
+
+## An insect or a spider
+
+Eighteen species, from the size of a cat to that of a horse: ladybird, stag
+beetle, rhinoceros beetle, scarab, bumblebee, honeybee, wasp, ant, praying
+mantis, grasshopper, butterfly, moth and dragonfly on six legs; jumping spider,
+tarantula, garden spider, black widow and scorpion on eight.
+
+- **By name**: `A avatar use "7:kind=bug/honeybee"`, and
+  `kind=bug/bumblebee+honeybee/0.4` for a cross within a family; several words
+  take hyphens, `bug/praying-mantis`. The Catalogue has one of each.
+- **In the Avatar window's Body tab** its sliders are its own - how long its legs
+  are, how large its jaws, its horn, its feelers - and its shell has three colours
+  where a beast has six for its fur. It has no ears, no tail to choose and none of
+  a beast's extras.
+- `status.locomotion` reads `many_legged`. It walks a `walk-to` and arrives as a
+  person does, sets each foot on the real ground, and its collider lies along its
+  body.
+- **What has wings flies** ("A body that flies", below): the beetles open their
+  wing cases for it. Space takes it off, holding Space beats, and it glides
+  between, as a bird does; none of them stands still in the air. Its strength is
+  counted in seconds of beating, about 25, because its wings beat much faster than
+  a bird's. In water it swims and cannot take off. The ant, the spiders and the scorpion stay
+  on the ground.
+- **It gestures at what it says**, by a list of its own:
+
+  | Words | Gesture |
+  | --- | --- |
+  | a greeting (`hi`, `hello`, `bye`, ...), a yes (`yes`, `ok`, ...) | Greeting: it waves its fore legs |
+  | a thanks (`thanks`, `bow`, ...), `groom`, `preen` | Groom |
+  | `dance` | Dance: a bee waggles, a spider lifts its legs |
+  | `threaten`, `back off` | Threaten: it rears with its fore legs spread |
+  | `open wings`, `stretch` | Open Wings, on one that has some |
+  | `lie down`, `sit`, `rest` | Lie Down, held until it moves or says `get up` |
+  | `get up`, `up` | gets up |
+  | a no (`no`, `nope`, ...) | nothing |
+
+- **It wears what is cut for an animal at three places**: a hat or a bow on its
+  head, a collar behind its head, the `saddle_pad` on its back. On a spider the
+  collar sits at the narrow place between its two halves and the pad on the hind
+  one; on a scorpion the collar goes round the root of its tail.
+
+An account can start as either: of the persons the winged bodies leave, one in ten
+is a dinosaur and one in ten an insect or a spider, each about one avatar in 78.
+The render tool's `--family-seeds dinosaur` and `--family-seeds bug` list seeds.
+
 ## A body that flies
 
 An on-foot body can fly (#1861): its preset's optional `flight` section says
@@ -698,6 +777,11 @@ mode (`ground`, `takeoff`, `flap`, `glide`, `dive`, `flare`, `land`),
   it; Shift folds the wings and dives. Walked off a ledge, it opens its wings
   after a moment's fall. An agent cannot fly it yet: `walk-to` walks it, and
   `drive`, which holds keys segment by segment, takes only a body on wheels.
+- **An insect hovers** (#2151): with no key it hangs where it is and never
+  stalls. W and S fly it forward at its `trim_speed` and slowly backward, A and
+  D turn it, Space climbs out of its stamina and Shift lets it sink until it
+  stands on what is under it. `glide_ratio`, `stall_speed`, `max_bank` say
+  nothing on one.
 - **The numbers** (scaled ints, as every record number): `flight_power` 0 to 1
   (1 a bird, about 0.7 a bat, 0 a glider: under 0.25 it cannot flap at all and
   leaps 1.6 times as hard), `glide_ratio` and `trim_speed` (a hands-off glide

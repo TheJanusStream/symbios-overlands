@@ -18,10 +18,9 @@
 //! with.
 //!
 //! **Coverage.** Every [`CraftType`] is its own entry, named for its type.
-//! A person, a beast and a winged body are rigged engine bodies, and the
+//! A person and an animal are rigged engine bodies, and the
 //! seeded builder hands them to the engine's own roll
-//! (`engine_default_for_seed`, `engine_beast_for_seed`,
-//! `engine_winged_for_seed`): the style, ornateness and wear axes feed only
+//! (`engine_default_for_seed`, `engine_animal_for_seed`): the style, ornateness and wear axes feed only
 //! the vehicle builders, so pinning them would choose nothing a person can
 //! see. What the engine roll varies is a person's frame (masculine to
 //! feminine), age and build. So a person's entry carries a [`Look`], the part
@@ -277,6 +276,32 @@ impl AvatarEntry {
         own
     }
 
+    /// `species`, a dinosaur or a flying reptile, as `seed` rolls one.
+    const fn dinosaur(
+        slug: &'static str,
+        name: &'static str,
+        description: &'static str,
+        species: &'static str,
+        seed: u64,
+    ) -> Self {
+        let mut own = Self::animal(slug, name, description, species, seed);
+        own.pins = pins(ChassisFamily::Dinosaur, None);
+        own
+    }
+
+    /// `species`, an insect, a spider or a scorpion, as `seed` rolls one.
+    const fn bug(
+        slug: &'static str,
+        name: &'static str,
+        description: &'static str,
+        species: &'static str,
+        seed: u64,
+    ) -> Self {
+        let mut own = Self::animal(slug, name, description, species, seed);
+        own.pins = pins(ChassisFamily::Bug, None);
+        own
+    }
+
     /// The family the entry is pinned to.
     pub fn family(&self) -> ChassisFamily {
         self.pins.chassis.unwrap_or(ChassisFamily::Humanoid)
@@ -287,8 +312,7 @@ impl AvatarEntry {
         self.pins.craft
     }
 
-    /// Whether the entry is a rigged body - a person, a beast or a winged
-    /// body - rather than a vehicle's tree.
+    /// Whether the entry is a rigged body - a person or an animal - rather than a vehicle's tree.
     pub fn is_rigged(&self) -> bool {
         self.family().is_rigged()
     }
@@ -398,6 +422,8 @@ pub fn family_label(family: ChassisFamily) -> &'static str {
         ChassisFamily::Humanoid => "Person",
         ChassisFamily::Beast => "Animal",
         ChassisFamily::Winged => "Winged",
+        ChassisFamily::Dinosaur => "Dinosaur",
+        ChassisFamily::Bug => "Insect or spider",
         ChassisFamily::Boat => "Boat",
         ChassisFamily::Skiff => "Land-skiff",
         ChassisFamily::Helicopter => "Helicopter",
@@ -412,6 +438,8 @@ pub fn family_group(family: ChassisFamily) -> &'static str {
         ChassisFamily::Humanoid => "People",
         ChassisFamily::Beast => "Animals",
         ChassisFamily::Winged => "Birds and bats",
+        ChassisFamily::Dinosaur => "Dinosaurs",
+        ChassisFamily::Bug => "Insects and spiders",
         ChassisFamily::Boat => "Boats",
         ChassisFamily::Skiff => "Land-skiffs",
         ChassisFamily::Helicopter => "Helicopters",
@@ -422,10 +450,12 @@ pub fn family_group(family: ChassisFamily) -> &'static str {
 
 /// The order the browse tree lists the families in: the rigged bodies
 /// first, then the vehicles by medium.
-pub const FAMILY_ORDER: [ChassisFamily; 8] = [
+pub const FAMILY_ORDER: [ChassisFamily; 10] = [
     ChassisFamily::Humanoid,
     ChassisFamily::Beast,
     ChassisFamily::Winged,
+    ChassisFamily::Dinosaur,
+    ChassisFamily::Bug,
     ChassisFamily::Boat,
     ChassisFamily::Skiff,
     ChassisFamily::Helicopter,
@@ -434,7 +464,7 @@ pub const FAMILY_ORDER: [ChassisFamily; 8] = [
 ];
 
 /// Every avatar the Catalogue offers, in browse order.
-pub static AVATARS: [AvatarEntry; 134] = [
+pub static AVATARS: [AvatarEntry; 163] = [
     // ---- People: the engine's frame, age and build ----
     AvatarEntry::person(
         "avatar_person_young_woman",
@@ -1184,6 +1214,211 @@ pub static AVATARS: [AvatarEntry; 134] = [
         "manticore",
         3,
     ),
+    // ---- Dinosaurs, and a flying reptile of their time ----
+    AvatarEntry::dinosaur(
+        "avatar_animal_triceratops",
+        "Triceratops",
+        "A triceratops with three horns before a great frill of bone.",
+        "triceratops",
+        201_001,
+    ),
+    AvatarEntry::dinosaur(
+        "avatar_animal_stegosaurus",
+        "Stegosaurus",
+        "A stegosaurus, two rows of plates down its back and four spikes on its tail.",
+        "stegosaurus",
+        202_017,
+    ),
+    AvatarEntry::dinosaur(
+        "avatar_animal_ankylosaurus",
+        "Ankylosaurus",
+        "An ankylosaurus, low and broad in its armour, with a club for a tail.",
+        "ankylosaurus",
+        203_007,
+    ),
+    AvatarEntry::dinosaur(
+        "avatar_animal_brachiosaurus",
+        "Brachiosaurus",
+        "A brachiosaurus that looks over the treetops, no taller here than a horse at the back.",
+        "brachiosaurus",
+        204_040,
+    ),
+    AvatarEntry::dinosaur(
+        "avatar_animal_tyrannosaurus",
+        "Tyrannosaurus",
+        "A tyrannosaurus: a huge head, small arms and a long stride.",
+        "tyrannosaurus",
+        205_001,
+    ),
+    AvatarEntry::dinosaur(
+        "avatar_animal_velociraptor",
+        "Velociraptor",
+        "A velociraptor in feathers, as it is known today, a sickle claw on each foot.",
+        "velociraptor",
+        206_001,
+    ),
+    AvatarEntry::dinosaur(
+        "avatar_animal_carnotaurus",
+        "Carnotaurus",
+        "A carnotaurus, a fast hunter with a horn over each eye.",
+        "carnotaurus",
+        207_001,
+    ),
+    AvatarEntry::dinosaur(
+        "avatar_animal_spinosaurus",
+        "Spinosaurus",
+        "A spinosaurus with a sail on its back and the jaws of a crocodile.",
+        "spinosaurus",
+        208_001,
+    ),
+    AvatarEntry::dinosaur(
+        "avatar_animal_parasaurolophus",
+        "Parasaurolophus",
+        "A parasaurolophus with a long crest swept back from its head.",
+        "parasaurolophus",
+        209_006,
+    ),
+    AvatarEntry::dinosaur(
+        "avatar_animal_pachycephalosaurus",
+        "Pachycephalosaurus",
+        "A pachycephalosaurus, a dome of bone on its head and spikes round it.",
+        "pachycephalosaurus",
+        210_001,
+    ),
+    AvatarEntry::dinosaur(
+        "avatar_animal_pteranodon",
+        "Pteranodon",
+        "A pteranodon, a flying reptile of the dinosaurs' time, crested and on wide wings of skin.",
+        "pteranodon",
+        211_001,
+    ),
+    // ---- Insects, spiders and a scorpion ----
+    AvatarEntry::bug(
+        "avatar_animal_ladybird",
+        "Ladybird",
+        "A ladybird, red with seven black spots, that opens its shell to fly.",
+        "ladybird",
+        221_002,
+    ),
+    AvatarEntry::bug(
+        "avatar_animal_stag_beetle",
+        "Stag beetle",
+        "A stag beetle with jaws like antlers.",
+        "stag beetle",
+        222_036,
+    ),
+    AvatarEntry::bug(
+        "avatar_animal_rhinoceros_beetle",
+        "Rhinoceros beetle",
+        "A rhinoceros beetle with a long horn on its head.",
+        "rhinoceros beetle",
+        223_001,
+    ),
+    AvatarEntry::bug(
+        "avatar_animal_scarab",
+        "Scarab",
+        "A scarab, a round beetle with a digger's fore legs.",
+        "scarab",
+        224_001,
+    ),
+    AvatarEntry::bug(
+        "avatar_animal_bumblebee",
+        "Bumblebee",
+        "A bumblebee, round and in thick fur.",
+        "bumblebee",
+        225_033,
+    ),
+    AvatarEntry::bug(
+        "avatar_animal_honeybee",
+        "Honeybee",
+        "A honeybee, banded in brown and gold.",
+        "honeybee",
+        226_039,
+    ),
+    AvatarEntry::bug(
+        "avatar_animal_wasp",
+        "Wasp",
+        "A wasp with a narrow waist, in yellow and black.",
+        "wasp",
+        227_034,
+    ),
+    AvatarEntry::bug(
+        "avatar_animal_ant",
+        "Ant",
+        "An ant as large as a dog.",
+        "ant",
+        228_015,
+    ),
+    AvatarEntry::bug(
+        "avatar_animal_praying_mantis",
+        "Praying mantis",
+        "A praying mantis, its fore legs folded, that turns its head after you.",
+        "praying mantis",
+        229_022,
+    ),
+    AvatarEntry::bug(
+        "avatar_animal_grasshopper",
+        "Grasshopper",
+        "A grasshopper with long hind legs.",
+        "grasshopper",
+        230_001,
+    ),
+    AvatarEntry::bug(
+        "avatar_animal_butterfly",
+        "Butterfly",
+        "A butterfly on wide painted wings.",
+        "butterfly",
+        231_001,
+    ),
+    AvatarEntry::bug(
+        "avatar_animal_moth",
+        "Moth",
+        "A moth in soft fur, with feelers like feathers.",
+        "moth",
+        232_001,
+    ),
+    AvatarEntry::bug(
+        "avatar_animal_dragonfly",
+        "Dragonfly",
+        "A dragonfly on four clear wings.",
+        "dragonfly",
+        233_001,
+    ),
+    AvatarEntry::bug(
+        "avatar_animal_jumping_spider",
+        "Jumping spider",
+        "A small, stout spider with large eyes in front.",
+        "jumping spider",
+        234_001,
+    ),
+    AvatarEntry::bug(
+        "avatar_animal_tarantula",
+        "Tarantula",
+        "A large hairy spider on thick legs.",
+        "tarantula",
+        235_001,
+    ),
+    AvatarEntry::bug(
+        "avatar_animal_garden_spider",
+        "Garden spider",
+        "A garden spider with a pale cross on its back.",
+        "garden spider",
+        236_035,
+    ),
+    AvatarEntry::bug(
+        "avatar_animal_black_widow",
+        "Black widow",
+        "A shiny black spider with a red mark under it.",
+        "black widow",
+        237_027,
+    ),
+    AvatarEntry::bug(
+        "avatar_animal_scorpion",
+        "Scorpion",
+        "A scorpion with pincers and its sting raised over its back.",
+        "scorpion",
+        238_001,
+    ),
     // ---- Boats ----
     AvatarEntry::craft(
         "avatar_boat_sloop",
@@ -1414,6 +1649,8 @@ mod tests {
             ChassisFamily::Humanoid => AvatarKind::Person,
             ChassisFamily::Beast => AvatarKind::Beast,
             ChassisFamily::Winged => AvatarKind::Winged,
+            ChassisFamily::Dinosaur => AvatarKind::Dinosaur,
+            ChassisFamily::Bug => AvatarKind::Bug,
             ChassisFamily::Boat => AvatarKind::Boat,
             ChassisFamily::Skiff => AvatarKind::Skiff,
             ChassisFamily::Airplane => AvatarKind::Airplane,
@@ -1480,12 +1717,23 @@ mod tests {
                 assert_eq!(n, 1, "{} has {n} entries", craft.label());
             }
         }
-        let flies = |own: &&species::Species| own.family.flies();
-        let fliers = species::ALL.iter().filter(flies).count();
+        let of = |chassis| crate::seeded::AvatarKind::all_of(chassis).len();
+        let species_of: usize = [
+            ChassisFamily::Beast,
+            ChassisFamily::Winged,
+            ChassisFamily::Dinosaur,
+            ChassisFamily::Bug,
+        ]
+        .map(of)
+        .iter()
+        .sum();
+        assert_eq!(species_of, species::ALL.len(), "a species of no family");
         for (family, entries) in [
             (ChassisFamily::Humanoid, 6),
-            (ChassisFamily::Beast, species::ALL.len() - fliers),
-            (ChassisFamily::Winged, fliers),
+            (ChassisFamily::Beast, of(ChassisFamily::Beast)),
+            (ChassisFamily::Winged, of(ChassisFamily::Winged)),
+            (ChassisFamily::Dinosaur, of(ChassisFamily::Dinosaur)),
+            (ChassisFamily::Bug, of(ChassisFamily::Bug)),
         ] {
             let n = AVATARS.iter().filter(|e| e.family() == family).count();
             assert_eq!(n, entries, "{} has {n} entries", family_group(family));
@@ -1639,6 +1887,35 @@ mod tests {
                 "avatar_animal_wolpertinger",
                 "avatar_animal_qilin",
                 "avatar_animal_manticore",
+                "avatar_animal_triceratops",
+                "avatar_animal_stegosaurus",
+                "avatar_animal_ankylosaurus",
+                "avatar_animal_brachiosaurus",
+                "avatar_animal_tyrannosaurus",
+                "avatar_animal_velociraptor",
+                "avatar_animal_carnotaurus",
+                "avatar_animal_spinosaurus",
+                "avatar_animal_parasaurolophus",
+                "avatar_animal_pachycephalosaurus",
+                "avatar_animal_pteranodon",
+                "avatar_animal_ladybird",
+                "avatar_animal_stag_beetle",
+                "avatar_animal_rhinoceros_beetle",
+                "avatar_animal_scarab",
+                "avatar_animal_bumblebee",
+                "avatar_animal_honeybee",
+                "avatar_animal_wasp",
+                "avatar_animal_ant",
+                "avatar_animal_praying_mantis",
+                "avatar_animal_grasshopper",
+                "avatar_animal_butterfly",
+                "avatar_animal_moth",
+                "avatar_animal_dragonfly",
+                "avatar_animal_jumping_spider",
+                "avatar_animal_tarantula",
+                "avatar_animal_garden_spider",
+                "avatar_animal_black_widow",
+                "avatar_animal_scorpion",
                 "avatar_boat_sloop",
                 "avatar_boat_longship",
                 "avatar_boat_steamtug",
@@ -1726,6 +2003,35 @@ mod tests {
         assert!(!look.holds(Some(&half)), "a cross is no barn owl");
     }
 
+    /// **Dinosaurs, insects and spiders are built whole**, stand on a collider that
+    /// lies along them, fly where they have wings to, and copy to an item of their
+    /// own kind.
+    #[test]
+    fn the_dinosaurs_and_the_insects_build() {
+        use crate::pds::LocomotionConfig;
+        let small = symbios_avatar::AvatarConfig {
+            atlas: 16,
+            ..Default::default()
+        };
+        for entry in &AVATARS {
+            let slug = entry.slug;
+            if !matches!(entry.family(), ChassisFamily::Dinosaur | ChassisFamily::Bug) {
+                continue;
+            }
+            let built = entry.built().expect("builds");
+            let body = engine_body(&built.record).expect("a rigged body");
+            let LocomotionConfig::Humanoid(p) = &built.record.locomotion else {
+                panic!("{slug}: on {}", built.record.locomotion.kind_tag());
+            };
+            assert!(p.is_lying(), "{slug} stands in a person's capsule");
+            assert_eq!(p.flies(), body.flier().is_some(), "{slug}");
+            let item = built.item.as_ref().expect("copies to an item");
+            assert_eq!(item.kind(), kind_of(entry.family()), "{slug}");
+            let avatar = symbios_avatar::Avatar::build_with(body, &small).expect(slug);
+            assert_eq!(avatar.rig.flier(), body.flier(), "{slug}");
+        }
+    }
+
     /// **The Catalogue's winged entries are winged bodies that fly** (#1882):
     /// each builds a winged engine body on the
     /// preset fitted to it - its flight section with it, upright under a bird
@@ -1757,7 +2063,7 @@ mod tests {
             assert!(p.flies(), "{slug} cannot fly");
             assert_eq!(
                 p.is_lying(),
-                kind.on_four(),
+                kind.lies_level(),
                 "{slug}: a {kind:?}'s collider"
             );
             let item = built.item.as_ref().expect("copies to an item");

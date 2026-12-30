@@ -227,7 +227,11 @@ impl CraftType {
             ChassisFamily::Helicopter => &Self::HELICOPTERS,
             ChassisFamily::Airplane => &Self::AIRPLANES,
             ChassisFamily::Airship => &Self::AIRSHIPS,
-            ChassisFamily::Humanoid | ChassisFamily::Beast | ChassisFamily::Winged => &[],
+            ChassisFamily::Humanoid
+            | ChassisFamily::Beast
+            | ChassisFamily::Winged
+            | ChassisFamily::Dinosaur
+            | ChassisFamily::Bug => &[],
         }
     }
 
@@ -292,9 +296,11 @@ pub fn craft_axis(c: &AvatarCharacter) -> Result<CraftType, &'static str> {
             c.style, c.seed,
         ))),
         ChassisFamily::Airship => Ok(CraftType::Airship(AirshipType::for_style(c.style, c.seed))),
-        ChassisFamily::Humanoid | ChassisFamily::Beast | ChassisFamily::Winged => {
-            Err("a rigged avatar has no craft types")
-        }
+        ChassisFamily::Humanoid
+        | ChassisFamily::Beast
+        | ChassisFamily::Winged
+        | ChassisFamily::Dinosaur
+        | ChassisFamily::Bug => Err("a rigged avatar has no craft types"),
     }
 }
 
@@ -1215,9 +1221,14 @@ mod tests {
                 | (ChassisFamily::Helicopter, Some(CraftType::Helicopter(_)))
                 | (ChassisFamily::Airplane, Some(CraftType::Airplane(_)))
                 | (ChassisFamily::Airship, Some(CraftType::Airship(_))) => families += 1,
-                (ChassisFamily::Humanoid | ChassisFamily::Beast | ChassisFamily::Winged, None) => {
-                    families += 1
-                }
+                (
+                    ChassisFamily::Humanoid
+                    | ChassisFamily::Beast
+                    | ChassisFamily::Winged
+                    | ChassisFamily::Dinosaur
+                    | ChassisFamily::Bug,
+                    None,
+                ) => families += 1,
                 (fam, craft) => panic!("seed {s}: {fam:?} got craft {craft:?}"),
             }
         }

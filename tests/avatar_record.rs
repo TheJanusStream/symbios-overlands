@@ -18,7 +18,7 @@ use symbios_overlands::seeded::ChassisFamily;
 fn default_avatar_locomotion_matches_seeded_chassis_family() {
     // The default is DID-seeded: each chassis family maps to the
     // locomotion preset that matches its visuals (boat → HoverBoat,
-    // airship and helicopter → Helicopter, humanoid and beast → Humanoid,
+    // airship and helicopter → Helicopter, humanoid and every animal → Humanoid,
     // skiff → Car, airplane → Airplane) - see
     // `vehicles::build_for_did`.
     for did in [
@@ -31,9 +31,9 @@ fn default_avatar_locomotion_matches_seeded_chassis_family() {
         let expected = match ChassisFamily::for_did(did) {
             ChassisFamily::Boat => "hover_boat",
             ChassisFamily::Airship | ChassisFamily::Helicopter => "helicopter",
-            ChassisFamily::Humanoid | ChassisFamily::Beast | ChassisFamily::Winged => "humanoid",
+            on_foot if on_foot.is_rigged() => "humanoid",
             ChassisFamily::Skiff => "car",
-            ChassisFamily::Airplane => "airplane",
+            _ => "airplane",
         };
         assert_eq!(
             a.locomotion.kind_tag(),

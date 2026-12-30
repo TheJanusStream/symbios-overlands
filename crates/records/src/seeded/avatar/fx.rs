@@ -102,7 +102,11 @@ impl ParticleAura {
             ChassisFamily::Skiff | ChassisFamily::Helicopter | ChassisFamily::Airplane => {
                 Self::Exhaust
             }
-            ChassisFamily::Humanoid | ChassisFamily::Beast | ChassisFamily::Winged => Self::None,
+            ChassisFamily::Humanoid
+            | ChassisFamily::Beast
+            | ChassisFamily::Winged
+            | ChassisFamily::Dinosaur
+            | ChassisFamily::Bug => Self::None,
         }
     }
 
@@ -118,6 +122,8 @@ impl ParticleAura {
             | ChassisFamily::Humanoid
             | ChassisFamily::Beast
             | ChassisFamily::Winged
+            | ChassisFamily::Dinosaur
+            | ChassisFamily::Bug
             | ChassisFamily::Airplane => false,
         }
     }

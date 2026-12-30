@@ -3,9 +3,9 @@
 //! Sampled into the [`AvatarCharacter`](super::AvatarCharacter) anchor so the
 //! rest of the avatar pipeline can branch: a DID resolves to exactly one
 //! visual family (hover-boat, airship, humanoid, four-legged beast, winged
-//! body, land-skiff, helicopter, airplane), and only that family's build path
-//! runs. Locomotion follows the family (boat → HoverBoat, airship and
-//! helicopter → Helicopter, humanoid, beast and winged → Humanoid, skiff →
+//! body, dinosaur, insect or spider, land-skiff, helicopter, airplane), and
+//! only that family's build path runs. Locomotion follows the family (boat → HoverBoat, airship and
+//! helicopter → Helicopter, humanoid and every animal → Humanoid, skiff →
 //! Car, airplane → Airplane) so the default chassis *feels* like what it looks
 //! like.
 //!
@@ -52,11 +52,19 @@
 //! neither stage on foot can move), the first forty seeds' persons and the
 //! persons the Catalogue's entries and the character hunt pin, stays one.
 //!
+//! # And a fifth, inside the persons left then
+//!
+//! One seed in ten of the persons the winged stage leaves is a dinosaur and one
+//! in ten an insect or a spider, each about one in 78 of all avatars: one draw on
+//! a salt of its own, taking only from what the fourth stage left
+//! [`ChassisFamily::Humanoid`]. Its salt was hunted as the fourth's was, over the
+//! same persons and those that were named since.
+//!
 //! Diversity inside a family is NOT one mechanism. A vehicle - a boat, a
 //! skiff, a helicopter, an airplane or an airship - rolls a
 //! [`CraftType`](super::CraftType) and is drawn by that type's own builder
 //! over one profile (#1363, #1364, #1614, #1617, #1657); a humanoid, a beast
-//! or a winged body is a seeded `symbios-avatar` engine record (#1060, #1808,
+//! or any other animal is a seeded `symbios-avatar` engine record (#1060, #1808,
 //! #1882). See [`super`]'s header for the two routes.
 
 use rand_chacha::ChaCha8Rng;
@@ -82,6 +90,11 @@ const AVATAR_BEAST_SALT: u64 = 0xBEA5_7F00_0000_0AA2;
 /// near as hex can, and the low half is the first under which every person
 /// the tree names stays one (hunted; see the module header).
 const AVATAR_WINGED_SALT: u64 = 0xA1A7_ED00_0000_05E1;
+
+/// The fifth stage's salt: the high half spells BEETLE and SAUR, as near as hex
+/// can, and the low half is the first under which every person the tree names
+/// stays one (hunted; see the module header).
+const AVATAR_ANCIENT_SALT: u64 = 0xBEE7_5A0A_36D2_6BAA;
 
 /// One sixth of the seed space, as the first stage deals it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,6 +142,22 @@ const PERSON_SHARES: [ChassisFamily; 8] = [
     ChassisFamily::Humanoid,
 ];
 
+/// The fifth stage's ten equal shares of the persons the fourth left: a
+/// dinosaur, an insect or a spider, and eight persons. One share for all the
+/// insects together, or so many of them would drown the rest.
+const LAST_SHARES: [ChassisFamily; 10] = [
+    ChassisFamily::Dinosaur,
+    ChassisFamily::Bug,
+    ChassisFamily::Humanoid,
+    ChassisFamily::Humanoid,
+    ChassisFamily::Humanoid,
+    ChassisFamily::Humanoid,
+    ChassisFamily::Humanoid,
+    ChassisFamily::Humanoid,
+    ChassisFamily::Humanoid,
+    ChassisFamily::Humanoid,
+];
+
 /// Discrete visual family of the default avatar. Picked first; how the
 /// silhouette follows from it is the family's own affair - see the module
 /// header.
@@ -151,6 +180,12 @@ pub enum ChassisFamily {
     /// engine's own roll mixes them, on the on-foot preset fitted to the body,
     /// its flight section with it (#1882).
     Winged,
+    /// A dinosaur, or a flying reptile of their time: on the on-foot preset cut to
+    /// its trunk, as a beast's is.
+    Dinosaur,
+    /// An insect, a spider or a scorpion, on the on-foot preset lying along its
+    /// body.
+    Bug,
     /// Land vehicle - one of six seeded craft types, from a roadster to a
     /// six-wheeled rover ([`SkiffType`](super::SkiffType)).
     Skiff,
@@ -164,12 +199,14 @@ pub enum ChassisFamily {
 
 impl ChassisFamily {
     /// Every family, for a picker or a census.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::Boat,
         Self::Airship,
         Self::Humanoid,
         Self::Beast,
         Self::Winged,
+        Self::Dinosaur,
+        Self::Bug,
         Self::Skiff,
         Self::Helicopter,
         Self::Airplane,
@@ -193,6 +230,8 @@ impl ChassisFamily {
             }
             Self::Beast => "Four-legged",
             Self::Winged => "Winged",
+            Self::Dinosaur => "Dinosaur",
+            Self::Bug => "Insect or spider",
             Self::Skiff => "Land-skiff",
             Self::Helicopter => "Helicopter",
             Self::Airplane => "Airplane",
@@ -202,7 +241,15 @@ impl ChassisFamily {
     /// Whether this family is a rigged `symbios-avatar` body rather than a
     /// generator tree: no craft type, no seeded FX and no voice.
     pub fn is_rigged(self) -> bool {
-        matches!(self, Self::Humanoid | Self::Beast | Self::Winged)
+        self == Self::Humanoid || self.is_animal()
+    }
+
+    /// Whether this family is one of the engine's animals, whatever it stands on.
+    pub fn is_animal(self) -> bool {
+        matches!(
+            self,
+            Self::Beast | Self::Winged | Self::Dinosaur | Self::Bug
+        )
     }
 
     pub fn for_did(did: &str) -> Self {
@@ -222,17 +269,28 @@ impl ChassisFamily {
                     Self::Humanoid => {
                         let mut third = ChaCha8Rng::seed_from_u64(seed ^ AVATAR_BEAST_SALT);
                         match pick(&ON_FOOT_SHARES, &mut third) {
-                            Self::Humanoid => {
-                                let mut fourth =
-                                    ChaCha8Rng::seed_from_u64(seed ^ AVATAR_WINGED_SALT);
-                                pick(&PERSON_SHARES, &mut fourth)
-                            }
+                            Self::Humanoid => Self::among_persons(seed),
                             beast => beast,
                         }
                     }
                     family => family,
                 }
             }
+        }
+    }
+}
+
+impl ChassisFamily {
+    /// The fourth and the fifth stage: what `seed` is of those the third left
+    /// persons.
+    fn among_persons(seed: u64) -> Self {
+        let mut fourth = ChaCha8Rng::seed_from_u64(seed ^ AVATAR_WINGED_SALT);
+        match pick(&PERSON_SHARES, &mut fourth) {
+            Self::Humanoid => {
+                let mut fifth = ChaCha8Rng::seed_from_u64(seed ^ AVATAR_ANCIENT_SALT);
+                pick(&LAST_SHARES, &mut fifth)
+            }
+            winged => winged,
         }
     }
 }
@@ -251,16 +309,16 @@ mod tests {
 
     #[test]
     fn all_families_reachable() {
-        // 1 500 seeds: the rarest family is one in 55 of them, so the odds
-        // of one never appearing are (54/55)^1500, about 10^-12 - a miss means
+        // 2 500 seeds: the rarest family is one in 78 of them, so the odds
+        // of one never appearing are (77/78)^2500, about 10^-14 - a miss means
         // the sampler is broken, not unlucky.
-        let mut seen = [false; 8];
-        for s in 0u64..1_500 {
+        let mut seen = [false; 10];
+        for s in 0u64..2_500 {
             let f = ChassisFamily::for_did(&format!("did:test:{s}"));
             let i = ChassisFamily::ALL.iter().position(|x| *x == f).unwrap();
             seen[i] = true;
         }
-        assert_eq!(seen, [true; 8], "some chassis family never sampled");
+        assert_eq!(seen, [true; 10], "some chassis family never sampled");
     }
 
     /// The pick before the aircraft, written out: the second stage alone.
@@ -308,7 +366,7 @@ mod tests {
 
     /// Decision 1's promise: a seed is a helicopter, an airplane, or EXACTLY
     /// the family it was before the aircraft came - never a different one of
-    /// the four, a person's beast or wings aside (see below) - and each aircraft family
+    /// the four, a person made an animal aside (see below) - and each aircraft family
     /// takes a sixth of the fleet. Over 24 000 seeds a sixth is 4 000 with a
     /// standard deviation of about 58, so each band is five of them wide. (CI
     /// runs this at opt-level 0: kept small.)
@@ -320,7 +378,7 @@ mod tests {
             match ChassisFamily::for_seed(s) {
                 ChassisFamily::Helicopter => helicopters += 1,
                 ChassisFamily::Airplane => airplanes += 1,
-                ChassisFamily::Beast | ChassisFamily::Winged => {
+                animal if animal.is_animal() => {
                     assert_eq!(pre_aircraft(s), ChassisFamily::Humanoid, "seed {s}")
                 }
                 f => assert_eq!(f, pre_aircraft(s), "seed {s} changed family"),
@@ -337,8 +395,8 @@ mod tests {
     /// Decision D10's promise: a beast is one seed in eight of those on foot.
     /// Over 24 000 seeds about 4 000 are on foot and an eighth of those is 500,
     /// with a standard deviation of about 21, so the band is five of them wide.
-    /// A winged body is one of them too: the fourth stage draws from the
-    /// persons the third left, so it moves no seed on or off foot.
+    /// The other animals are among them too: the fourth and the fifth stage draw
+    /// from the persons the third left, so they move no seed on or off foot.
     #[test]
     fn a_beast_is_an_eighth_of_the_seeds_on_foot() {
         const N: u64 = 24_000;
@@ -346,7 +404,7 @@ mod tests {
         for s in 0..N {
             match ChassisFamily::for_seed(s) {
                 ChassisFamily::Beast => beasts += 1,
-                ChassisFamily::Humanoid | ChassisFamily::Winged => persons += 1,
+                family if family.is_rigged() => persons += 1,
                 _ => {}
             }
         }
@@ -373,7 +431,8 @@ mod tests {
         for s in 0..N {
             match ChassisFamily::for_seed(s) {
                 ChassisFamily::Winged => winged += 1,
-                ChassisFamily::Humanoid => persons += 1,
+                ChassisFamily::Beast => {}
+                family if family.is_rigged() => persons += 1,
                 _ => {}
             }
         }
@@ -443,6 +502,9 @@ mod tests {
                     assert_eq!(was, ChassisFamily::Humanoid, "seed {seed} grew wings");
                     winged += 1;
                 }
+                ChassisFamily::Dinosaur | ChassisFamily::Bug => {
+                    assert_eq!(was, ChassisFamily::Humanoid, "seed {seed} grew a shell");
+                }
                 now => assert_eq!(now, was, "seed {seed} changed family"),
             }
         }
@@ -453,9 +515,66 @@ mod tests {
         );
         for s in 200u64..24_000 {
             match (pre_winged(s), ChassisFamily::for_seed(s)) {
-                (ChassisFamily::Humanoid, ChassisFamily::Winged) => {}
+                (ChassisFamily::Humanoid, now) if now.is_animal() => {
+                    assert_ne!(now, ChassisFamily::Beast, "seed {s} went down on four");
+                }
                 (was, now) => assert_eq!(now, was, "seed {s} changed family"),
             }
+        }
+    }
+
+    /// The pick before the fifth stage, written out, as [`pre_winged`] is the
+    /// fourth's.
+    fn pre_ancient(seed: u64) -> ChassisFamily {
+        match pre_winged(seed) {
+            ChassisFamily::Humanoid => {
+                let mut fourth = ChaCha8Rng::seed_from_u64(seed ^ AVATAR_WINGED_SALT);
+                pick(&PERSON_SHARES, &mut fourth)
+            }
+            family => family,
+        }
+    }
+
+    /// The seeds under 200 that were a person before the fifth stage and are none
+    /// now, read off the pick as it came in: a salt edited or a share added moves
+    /// them, and a person who made one of these theirs would be moved with them.
+    const TURNED_UNDER_200: &[(u64, ChassisFamily)] = &[
+        (104, ChassisFamily::Bug),
+        (111, ChassisFamily::Bug),
+        (131, ChassisFamily::Bug),
+    ];
+
+    /// The fifth stage takes from the persons alone: a tenth of those left for the
+    /// dinosaurs, a tenth for the insects and the spiders, and every other seed
+    /// keeps the family it had. Over 24 000 seeds about 3 060 are persons before it
+    /// and a tenth is 306, with a standard deviation of about 17, so each band is
+    /// five of them wide.
+    #[test]
+    fn a_dinosaur_and_an_insect_are_a_tenth_each_of_the_persons_left() {
+        use ChassisFamily::{Bug, Dinosaur, Humanoid};
+        let (mut dinosaurs, mut bugs) = (0u64, 0u64);
+        let mut turned = Vec::new();
+        for s in 0u64..24_000 {
+            let (was, now) = (pre_ancient(s), ChassisFamily::for_seed(s));
+            match now {
+                Dinosaur => dinosaurs += 1,
+                Bug => bugs += 1,
+                _ => {
+                    assert_eq!(now, was, "seed {s} changed family");
+                    continue;
+                }
+            }
+            assert_eq!(was, Humanoid, "seed {s} became a {now:?}");
+            if s < 200 {
+                turned.push((s, now));
+            }
+        }
+        assert_eq!(turned, TURNED_UNDER_200);
+        for (count, family) in [(dinosaurs, "dinosaurs"), (bugs, "insects and spiders")] {
+            assert!(
+                (220..=392).contains(&count),
+                "{count} {family}, expected about a tenth of the persons left"
+            );
         }
     }
 
@@ -493,7 +612,8 @@ mod tests {
     /// stage's salt keeps the persons here without wings, Kairos among them,
     /// and the one stand-in with wings is hunted against it the same way: its
     /// DID's last two letters are the first to roll a bird, an owl (which
-    /// `wardrobe`'s fresh-body test holds).
+    /// `wardrobe`'s fresh-body test holds). The fifth stage's salt keeps them
+    /// all, and with them every DID the tests name and the first forty seeds.
     #[test]
     fn the_stand_ins_keep_their_families() {
         use ChassisFamily::*;
@@ -571,8 +691,8 @@ mod tests {
         }
     }
 
-    /// **The Chassis pin row offers the three rigged bodies**, each by its own
-    /// word (#1808, owner decision D7; #1882), beside each other.
+    /// **The Chassis pin row offers the rigged bodies**, each by its own word
+    /// (#1808, owner decision D7; #1882), beside each other.
     #[test]
     fn the_chassis_row_tells_the_rigged_bodies_apart() {
         let labels = ChassisFamily::ALL.map(ChassisFamily::label);
@@ -584,6 +704,8 @@ mod tests {
                 "On foot",
                 "Four-legged",
                 "Winged",
+                "Dinosaur",
+                "Insect or spider",
                 "Land-skiff",
                 "Helicopter",
                 "Airplane",

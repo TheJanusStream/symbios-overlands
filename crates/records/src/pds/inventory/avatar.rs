@@ -86,6 +86,14 @@ pub struct Wearable {
     pub wear: WearMeta,
 }
 
+/// Whether `body` is a dinosaur's, which stands and walks as a beast.
+fn is_dinosaur(body: &crate::pds::avatar::EngineAvatarRecord) -> bool {
+    matches!(
+        &body.archetype,
+        symbios_avatar::Archetype::Animal(params) if params.kind().family.is_dinosaur()
+    )
+}
+
 /// What an avatar is, as far as its record can tell (#1838) - the kind
 /// tag an avatar row shows and the default name it is saved under.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,6 +102,10 @@ pub enum AvatarKind {
     Person,
     /// A rigged four-legged body.
     Beast,
+    /// A dinosaur, or a flying reptile of their time.
+    Dinosaur,
+    /// An insect, a spider or a scorpion.
+    Bug,
     /// A rigged winged body (#1875): a bird, a bat or a glider.
     Winged,
     /// A generator body on the hover-boat preset.
@@ -120,6 +132,8 @@ impl AvatarKind {
         match self {
             Self::Person => "person",
             Self::Beast => "beast",
+            Self::Dinosaur => "dinosaur",
+            Self::Bug => "insect or spider",
             Self::Winged => "winged",
             Self::Boat => "boat",
             Self::Skiff => "skiff",
@@ -298,7 +312,9 @@ impl AvatarItem {
             // A body plan this build cannot read is drawn as a person, and
             // labelled one, as it always was.
             AvatarItemBody::Rigged(rigged) => match RiggedKind::of_record(&rigged.record) {
+                RiggedKind::Beast if is_dinosaur(&rigged.record) => AvatarKind::Dinosaur,
                 RiggedKind::Beast => AvatarKind::Beast,
+                RiggedKind::Bug => AvatarKind::Bug,
                 RiggedKind::Winged(_) => AvatarKind::Winged,
                 RiggedKind::Person | RiggedKind::Unknown => AvatarKind::Person,
             },

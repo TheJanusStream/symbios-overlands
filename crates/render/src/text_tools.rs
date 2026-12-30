@@ -16,11 +16,12 @@ use super::Args;
 
 /// Print the first `count` u64 seeds whose
 /// [`ChassisFamily`] matches `fam`
-/// (case-insensitive `humanoid` | `beast` | `winged` | `boat` | `airship` |
-/// `skiff` | `helicopter` | `airplane`). A survey aid for the avatar overhaul -
+/// (case-insensitive `humanoid` | `beast` | `winged` | `dinosaur` | `bug` |
+/// `boat` | `airship` | `skiff` | `helicopter` | `airplane`). A survey aid for the avatar overhaul -
 /// a helicopter and an airplane are a sixth of the seeds each, the other four
 /// share the rest (#1614, #1617), a beast is an eighth of the humanoid's
-/// share (#1808) and a winged body an eighth of the persons left (#1882), so
+/// share (#1808), a winged body an eighth of the persons left (#1882), and a
+/// dinosaur and an insect or a spider a tenth each of those left then, so
 /// scanning a few thousand always finds enough.
 pub(super) fn print_family_seeds(fam: &str, count: usize, craft: Option<&str>) {
     use crate::seeded::ChassisFamily;
@@ -28,6 +29,8 @@ pub(super) fn print_family_seeds(fam: &str, count: usize, craft: Option<&str>) {
         "humanoid" => ChassisFamily::Humanoid,
         "beast" => ChassisFamily::Beast,
         "winged" => ChassisFamily::Winged,
+        "dinosaur" => ChassisFamily::Dinosaur,
+        "bug" => ChassisFamily::Bug,
         "boat" => ChassisFamily::Boat,
         "airship" => ChassisFamily::Airship,
         "skiff" => ChassisFamily::Skiff,
@@ -36,7 +39,7 @@ pub(super) fn print_family_seeds(fam: &str, count: usize, craft: Option<&str>) {
         other => {
             panic!(
                 "unknown family {other:?} \
-                 (humanoid|beast|winged|boat|airship|skiff|helicopter|airplane)"
+                 (humanoid|beast|winged|dinosaur|bug|boat|airship|skiff|helicopter|airplane)"
             )
         }
     };
@@ -56,8 +59,8 @@ pub(super) fn print_family_seeds(fam: &str, count: usize, craft: Option<&str>) {
             seeds.len()
         );
     }
-    // Humanoid seeds are rigged bodies since #1060, beast seeds since #1808
-    // and winged seeds since #1882 - there is no generator tree to render
+    // Humanoid seeds are rigged bodies since #1060, and so are the seeds of every
+    // animal - there is no generator tree to render
     // and no stylization tier to exemplify, so say where the instrument for
     // them lives instead of printing a table about parts that no longer
     // exist.
@@ -202,13 +205,14 @@ pub(super) fn print_outfit(subject: &str) {
     // craft it is drawn as. The readout used to carry a second answer - "not
     // built yet, drawn as the <floor>" - for a pick nothing drew; that state
     // no longer exists and #1382 removed it with the seam.
-    if character.chassis == ChassisFamily::Beast {
-        let record = crate::pds::avatar::wardrobe::engine_beast_for_seed(character.seed);
-        println!("  beast: {}", animal_line(&record));
-    }
-    if character.chassis == ChassisFamily::Winged {
-        let record = crate::pds::avatar::wardrobe::engine_winged_for_seed(character.seed);
-        println!("  winged: {}", animal_line(&record));
+    let family = character.chassis;
+    if family.is_animal() {
+        let record = crate::pds::avatar::wardrobe::engine_animal_for_seed(family, character.seed);
+        println!(
+            "  {}: {}",
+            family.label().to_lowercase(),
+            animal_line(&record)
+        );
     }
     if let Some(craft) = craft_for(subject) {
         println!("  craft type: {}", craft.label());

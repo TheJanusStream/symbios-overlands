@@ -877,7 +877,7 @@ mod tests {
         let mut persons = 0;
         for did in (0..400).map(|n| format!("did:plc:eyes-{n}")) {
             let family = ChassisFamily::for_did(&did);
-            if matches!(family, ChassisFamily::Beast | ChassisFamily::Winged) {
+            if family.is_animal() {
                 continue;
             }
             let body = crate::vehicles::avatar_for_did(&did).locomotion;

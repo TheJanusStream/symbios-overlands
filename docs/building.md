@@ -773,7 +773,8 @@ walker's body spawned 100 m from the origin - is not drawn for the view when
 the camera finally turns to it. A frond-less palm or a body-less walker in a
 clip whose sheet or later frames look right is this, not a missing asset.
 
-`--walker <seed,...>` (with `--world`) rolls each seed's default body and
+`--walker <seed|recipe,...>` (with `--world`) rolls each seed's default body, or
+the body a recipe says (`7:kind=beast/wolf`, as for `--figures`, #2151), and
 walks them from the record's landing toward the origin (`--walk-from x,z` /
 `--walk-to x,z` override the line, `--walker-pace` the speed,
 `--walker-wear satchel,circlet` dresses every seeded body, and `--walker-outfit
@@ -984,7 +985,7 @@ an entry that has no wear socket at all - without it such a slug is refused by
 name. Sheets are labelled `wear-<slug>-<socket>`.
 
 `--rigged FILE` (#1482) draws one rigged body from its record - a person, a
-four-legged beast or a winged body (#1879): the file
+animal of any kind (#1879): the file
 `agent avatar get ""` prints, or its `value` alone as `rec.py pull avatar`
 writes it, `{record, body, worn}`. The body is built by the game's own job
 (the full atlas and the far hair tier), hung under its chassis by the game's
@@ -1022,7 +1023,9 @@ line of text (`"7:kind=person,strange=0.9"`, `"3:kind=boat/junk,wear=0.8"`:
 its line, and then the time to the first picture and to the last, the longest
 frame and every frame over 20 ms, with the game's world camera drawing beside
 it. `--figures-large` shows the first recipe as the large figure instead, turned
-a step further from tile to tile and then brought closer.
+a step further from tile to tile and then brought closer. With `--dump` nothing
+is drawn: what each recipe rolls is printed as its record, a line of JSON each,
+of a person or an animal the engine's own, which the engine's tools read.
 
 `--avatar` draws `Generator` trees, so it covers the *vehicle* seeds only -
 boat, skiff, helicopter, airplane and airship. A humanoid seed rolls a rigged
@@ -1141,7 +1144,7 @@ cargo run --bin render -- --diff-sessions old.jsonl new.jsonl
 # Road-network graph diagnostics for a seed or DID:
 cargo run --bin render -- --road-dump 1
 # List seeds that produce a given avatar chassis family (boat, airship,
-# humanoid, beast, winged, skiff, helicopter or airplane):
+# humanoid, beast, winged, dinosaur, bug, skiff, helicopter or airplane):
 cargo run --bin render -- --family-seeds skiff --family-count 8
 # ...narrowed to one seeded craft type (#1362) - the survey each craft-type
 # slice opens with. A craft type is a property of the SEED, so this answers
@@ -1721,7 +1724,7 @@ give`.
 
 **Whole avatars and worlds** (#1843). The inventory holds them beside things,
 in one namespace and under one cap, and `inventory` says what each item
-`is`: a `thing`, an `avatar` (with its `kind` - person, beast, winged, boat -
+`is`: a `thing`, an `avatar` (with its `kind` - person, beast, winged, dinosaur, insect or spider, boat -
 and `worn` when it is the avatar on) or a `world` (its `kind`, its name, its
 counts and size). Each command goes through the game's own path and answers
 any refusal with the game's own sentence. `stash-avatar [name]` copies the

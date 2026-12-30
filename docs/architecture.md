@@ -531,11 +531,13 @@ almost everything downstream:
 - **`#rigged`** - a parametric skinned body from the `symbios-avatar` engine.
   Every seeded humanoid is one - there is no primitive-built humanoid - as is
   any body authored in the editor's Body tab. Its engine record is one of
-  three body plans, and the game asks which through one kind
+  four body plans, and the game asks which through one kind
   ([`RiggedKind`](../crates/records/src/pds/avatar/kind.rs), #1875): a **person**, a
-  **four-legged beast** (an animal of a species, #2128) or a **winged
+  **four-legged beast** (an animal of a species, #2128; a dinosaur is one here,
+  on two legs or on four), a **winged
   body** (an animal of a species that flies: a bird, a bat, a sugar glider,
-  #1859, #2131). It is
+  #1859, #2131) or a **bug** (an insect, a spider or a scorpion, on six legs or
+  on eight). It is
   read off the record where the record is what matters (the editor, the
   wardrobe, the fit) and off the built rig where the drawn body is (motion,
   dressing, the camera), since a browser holding an older cached worker draws
@@ -587,7 +589,7 @@ editor, full size once it has been still for 0.8 s, so sculpting stays
 interactive without shipping a draft skin. The finished body lands under a
 child offset that puts the engine's ground plane (y = 0, at the feet) on the
 chassis collider's bottom. A body on four legs - a beast, a bat or a
-glider - the physics has resting on the terrain and nothing else
+glider, a dinosaur, an insect or a spider - the physics has resting on the terrain and nothing else
 plants its feet on the terrain itself instead, sampled under it each
 frame through the pose it is drawn at, with rays reading in whatever stands on the
 terrain within its reach (#1833): its chassis is held level, so on a slope that
@@ -613,7 +615,9 @@ a body is dressed at is its kind's
 ([`wardrobe.rs`](../crates/records/src/pds/avatar/wardrobe.rs)): a person at every one, a
 beast at its neck, back and crown (#1803), a winged body at its neck, crown
 and both legs - not its back, where the wings fold, nor its hands, a wing's
-wrists (#1879). A beast and a winged body wear only what is cut for an animal,
+wrists (#1879) - and an insect or a spider at its crown, neck and back, sat by
+[`shell_seat.rs`](../src/player/shell_seat.rs) where the engine says those are on
+it. An animal of any kind wears only what is cut for an animal,
 and at the crown what is seated there; a person never what is so cut. An
 animal's cut is fitted to the body it lands on, a beast's by
 [`beast_seat.rs`](../src/player/beast_seat.rs) and a winged body's by
@@ -634,7 +638,7 @@ griffin, a dragon and any beast given wings are beasts on the ground and take
 the winged locomotion (#2132), and whoever wears wings is a person on the ground and
 flies as one. Chat keywords reach the gestures with no command syntax to learn
 ([`emote.rs`](../src/player/emote.rs)): a person's four - a greeting, a yes, a
-no and a bow - and a beast's and a winged body's own tables (#1806, #1878),
+no and a bow - and a beast's, a winged body's and an insect's own tables (#1806, #1878),
 the winged one by the names of its sort, its rests among them.
 The older cosmetic `AvatarGait` bobber still animates *generator* bodies and
 only those.
@@ -1168,13 +1172,15 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   lights beside the way that leads them there
   ([`vista.rs`](../crates/worlds/src/room/town/vista.rs), #2123), a light
   theme accent nudged back onto the natural derivers (fog tint, particle mood),
-  and the layered ambient soundtrack. Avatar side: one of eight chassis
-  families (boat / airship / humanoid / beast / winged / skiff / helicopter /
-  airplane) plus its palette, body proportions and gait. The family is a
+  and the layered ambient soundtrack. Avatar side: one of ten chassis
+  families (boat / airship / humanoid / beast / winged / dinosaur / bug / skiff /
+  helicopter / airplane) plus its palette, body proportions and gait. The family is a
   staged pick (#1614): a sixth of seeds are helicopters, a sixth airplanes
   (#1617), the rest keep the four-way pick they always had, one in eight of
   those it puts on foot is a beast (#1808), about one avatar in 48, and one in
-  eight of the persons left has wings (#1882), about one in 55 - each stage on
+  eight of the persons left has wings (#1882), about one in 55, and of those left
+  then one in ten is a dinosaur and one in ten an insect or a spider, each about
+  one in 78 - each stage on
   a salt of its own, hunted so every person the tree names stays one. Every vehicle family is
   drawn by one builder per seeded craft type, reading every line and mount
   off a single profile - `HullProfile` for the boat (#1363), `BodyPlan` for
@@ -1211,8 +1217,8 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   per craft type and one per species of animal, which its recipe names, plus six
   people chosen by what the engine's own roll varies; a drift test holds every entry to its name. The
   Attachments category holds the wearables, a person's and
-  an animal's: the collar and the ear bow for a beast or a winged body, the
-  saddle pad for a beast, and the leg band (#1879) for a winged body.
+  an animal's: the collar and the ear bow for any of them, the
+  saddle pad for one without folded wings on its back, and the leg band (#1879) for a winged body.
   [`worlds.rs`](../src/listing/worlds.rs) lists its worlds (#1841) the
   same way: each a slug, a name, and the lines of its recipe or, in Berlin,
   its borough, its style and a start seed, built for the

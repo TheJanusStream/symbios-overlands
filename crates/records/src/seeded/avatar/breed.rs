@@ -24,6 +24,8 @@ pub fn clad_in(covering: Covering) -> &'static str {
         Covering::Feathers => "feathers",
         Covering::Scales => "scales",
         Covering::Skin => "skin",
+        // It is the wings of a butterfly too.
+        Covering::Shell => "colours",
     }
 }
 
@@ -82,20 +84,22 @@ impl Breed {
         }
     }
 
-    /// The one `rolls` draws among those that `fly`, or among those on foot.
-    pub fn drawn(fly: bool, rolls: &Rolls) -> Self {
+    /// The one `rolls` draws among those of `chassis`: any that is no animal's
+    /// draws one on four legs.
+    pub fn drawn(chassis: ChassisFamily, rolls: &Rolls) -> Self {
         // The engine keeps the sorts apart, by what is there.
-        let sort = (fly, !fly && rolls.chance("breed.scaled", SCALED));
-        let any = species::ALL
-            .iter()
-            .find(|own| (own.family.flies(), own.family.is_scaled()) == sort);
+        let scaled = chassis == ChassisFamily::Beast && rolls.chance("breed.scaled", SCALED);
+        let any = species::ALL.iter().find(|own| {
+            Self::pure(own).chassis() == chassis
+                && (chassis != ChassisFamily::Beast || own.family.is_scaled() == scaled)
+        });
         let mut params = any.map_or_else(AnimalParams::default, AnimalParams::of);
         params.reroll_kind(rolls, None);
         Self::of(&params)
     }
 
     /// Whether it is born to fly: the birds, the bats and the gliders. One on
-    /// four legs that has wings, a griffin, is a beast.
+    /// four legs that has wings, a griffin, is a beast, and an insect is an insect.
     pub fn flies(&self) -> bool {
         self.species.family.flies()
     }
@@ -127,7 +131,12 @@ impl Breed {
 
     /// The sort of avatar it is among the seeds.
     pub fn chassis(&self) -> ChassisFamily {
-        if self.flies() {
+        let family = self.species.family;
+        if family.is_shelled() {
+            ChassisFamily::Bug
+        } else if family.is_dinosaur() {
+            ChassisFamily::Dinosaur
+        } else if self.flies() {
             ChassisFamily::Winged
         } else {
             ChassisFamily::Beast

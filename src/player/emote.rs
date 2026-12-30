@@ -26,9 +26,10 @@
 //!
 //! # A body answers for itself
 //!
-//! A message is read three times, as a person would hear it, as a beast would
-//! ([`BeastEmote`], #1806) and as a winged body would ([`WingedEmote`],
-//! #1878), and the request carries all three, because the chat and network
+//! A message is read four times, as a person would hear it, as a beast would
+//! ([`BeastEmote`], #1806), as a winged body would ([`WingedEmote`], #1878)
+//! and as an insect or a spider would ([`BugEmote`]),
+//! and the request carries all four, because the chat and network
 //! layers that raise it know a chassis and not what stands on it.
 //! [`super::rigged::start_emotes`] plays the one the body knows.
 //!
@@ -439,6 +440,98 @@ impl WingedEmote {
     }
 }
 
+/// A gesture a chat message can ask of an insect, a spider or a scorpion.
+///
+/// **The words are everybody's where they have one**, as a winged body's are: a
+/// greeting and a yes raise its fore legs, a thanks has it groom, and "sit" and
+/// "lie down" let it down onto its belly. Dance, threaten and "open wings" are
+/// its own. A refusal plays nothing and still decides its sentence.
+///
+/// Its own driver plays them and there is no clip for any
+/// ([`symbios_avatar::anim::gesture::for_body`] has none), so their names are held
+/// to the engine's roster for it by test.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BugEmote {
+    /// It waves its fore legs.
+    Greeting,
+    /// It draws its feelers and its fore legs through its mouth.
+    Groom,
+    /// A bee waggles, a spider lifts its legs in turn.
+    Dance,
+    /// It rears up with its fore legs spread.
+    Threaten,
+    /// It spreads its wings and folds them again: only on one that has some.
+    OpenWings,
+    /// It lies down, and stays down until it moves or is told otherwise.
+    LieDown,
+    /// It gets up again.
+    GetUp,
+}
+
+impl BugEmote {
+    /// Every emote it has, in the order the hint names them.
+    pub const ALL: [BugEmote; 7] = [
+        BugEmote::Greeting,
+        BugEmote::Groom,
+        BugEmote::Dance,
+        BugEmote::Threaten,
+        BugEmote::OpenWings,
+        BugEmote::LieDown,
+        BugEmote::GetUp,
+    ];
+
+    /// The engine gesture this plays, by the name it answers to on what crawls.
+    /// One without wings has no answer to [`Self::OpenWings`], and stands still.
+    #[must_use]
+    pub fn gesture_name(self) -> &'static str {
+        match self {
+            BugEmote::Greeting => "Greeting",
+            BugEmote::Groom => "Groom",
+            BugEmote::Dance => "Dance",
+            BugEmote::Threaten => "Threaten",
+            BugEmote::OpenWings => "Open Wings",
+            BugEmote::LieDown => "Lie Down",
+            BugEmote::GetUp => symbios_avatar::anim::emote::GET_UP,
+        }
+    }
+
+    /// The words that ask for this emote, as [`BeastEmote::keywords`] reads
+    /// them: those it shares with another body first, then its own.
+    pub fn keywords(self) -> impl Iterator<Item = &'static str> {
+        let (shared, own): ([&'static [&'static str]; 2], &'static [&'static str]) = match self {
+            BugEmote::Greeting => ([Emote::Greeting.keywords(), Emote::Nod.keywords()], &[]),
+            BugEmote::Groom => ([Emote::Bow.keywords(), &[]], &["groom", "preen"]),
+            BugEmote::Dance => ([&[], &[]], &["dance"]),
+            BugEmote::Threaten => ([&[], &[]], &["threaten", "back off"]),
+            BugEmote::OpenWings => ([&[], &[]], &["open wings", "stretch"]),
+            BugEmote::LieDown => (
+                [BeastEmote::LieDown.keywords(), BeastEmote::Sit.keywords()],
+                &["rest"],
+            ),
+            BugEmote::GetUp => ([BeastEmote::GetUp.keywords(), &[]], &[]),
+        };
+        shared.into_iter().flatten().chain(own).copied()
+    }
+
+    /// [`Emote::hint_line`] for one that has `wings`, or none.
+    #[must_use]
+    pub fn hint_line(wings: bool) -> String {
+        let examples: Vec<&str> = BugEmote::ALL
+            .into_iter()
+            .filter(|&emote| wings || emote != BugEmote::OpenWings)
+            .filter_map(|emote| emote.keywords().next())
+            .collect();
+        hint_naming(&examples)
+    }
+
+    /// The emote a chat message asks of one, if any: the rule is
+    /// [`BeastEmote::from_text`]'s.
+    #[must_use]
+    pub fn from_text(text: &str) -> Option<BugEmote> {
+        first_hit(text, &BugEmote::ALL, BugEmote::keywords)
+    }
+}
+
 /// The chat window's caption and the Controls sheet's line, naming `examples`.
 fn hint_naming(examples: &[&str]) -> String {
     format!(
@@ -455,12 +548,15 @@ fn hint_naming(examples: &[&str]) -> String {
 
 /// The hint for the body `record` stands on (#1806): a beast's words on four
 /// legs, a winged body's own family's (#1878, [`WingedEmote::hint_line`], a
-/// cross's leading family's), and a person's otherwise, which is the line
-/// every chassis has always been shown.
+/// cross's leading family's), an insect's or a spider's own, and a person's
+/// otherwise, which is the line every chassis has always been shown.
 #[must_use]
 pub fn hint_for(record: Option<&crate::pds::AvatarRecord>) -> String {
     use crate::pds::avatar::RiggedKind;
-    use crate::pds::avatar::locomotion::{beast_on_foot, winged_on_foot};
+    use crate::pds::avatar::locomotion::{beast_on_foot, bug_on_foot, winged_on_foot, worn_flier};
+    if let Some(record) = record.filter(|record| bug_on_foot(record).is_some()) {
+        return BugEmote::hint_line(worn_flier(record).is_some());
+    }
     let winged = record
         .filter(|record| winged_on_foot(record).is_some())
         .and_then(|record| record.body.rigged_ref()?.resolved.as_ref())
@@ -492,6 +588,9 @@ pub struct EmoteRequest {
     /// What to play on a winged body, if the message asks one for anything
     /// (#1878).
     pub winged: Option<WingedEmote>,
+    /// What to play on an insect or a spider, if the message asks one for
+    /// anything.
+    pub bug: Option<BugEmote>,
 }
 
 /// Turn a chat message into an emote request, if it asks for one.
@@ -500,16 +599,19 @@ pub struct EmoteRequest {
 /// drift apart - the sender must see the same gesture everybody else sees, and
 /// two copies of this rule is how that stops being true.
 pub fn request_for(chassis: Entity, text: &str) -> Option<EmoteRequest> {
-    let (emote, beast, winged) = (
+    let (emote, beast, winged, bug) = (
         Emote::from_text(text),
         BeastEmote::from_text(text),
         WingedEmote::from_text(text),
+        BugEmote::from_text(text),
     );
-    (emote.is_some() || beast.is_some() || winged.is_some()).then_some(EmoteRequest {
+    let any = emote.is_some() || beast.is_some() || winged.is_some() || bug.is_some();
+    any.then_some(EmoteRequest {
         chassis,
         emote,
         beast,
         winged,
+        bug,
     })
 }
 
@@ -658,6 +760,65 @@ mod tests {
         // A winged body's own word asks nothing of a person or a beast.
         assert_eq!(asked("perch"), Some((None, None, Some(WingedEmote::Rest))));
         assert_eq!(asked("look at that mountain"), None);
+        let bug = |text| request_for(chassis, text).and_then(|request| request.bug);
+        assert_eq!(bug("hello"), Some(BugEmote::Greeting));
+        assert_eq!(bug("Dance!"), Some(BugEmote::Dance));
+        assert_eq!(asked("dance"), Some((None, None, None)));
+    }
+
+    /// **An insect and a spider hear everybody's words and their own**, and each is
+    /// told only those that do something on it. The names are the engine's own list
+    /// for them, on a built body of each.
+    #[test]
+    fn an_insect_and_a_spider_answer_in_their_own_way() {
+        use crate::pds::avatar::locomotion::{default_animal, fitted_record};
+        use BugEmote::*;
+        for (text, answer) in [
+            ("hello", Some(Greeting)),
+            ("yes", Some(Greeting)),
+            ("thanks", Some(Groom)),
+            ("dance", Some(Dance)),
+            ("back off", Some(Threaten)),
+            ("open wings", Some(OpenWings)),
+            ("sit", Some(LieDown)),
+            ("lie down", Some(LieDown)),
+            ("get up", Some(GetUp)),
+            ("no thanks", None),
+            ("back again", None),
+            ("the weather is fine", None),
+        ] {
+            assert_eq!(BugEmote::from_text(text), answer, "{text:?}");
+        }
+        for emote in BugEmote::ALL {
+            for word in emote.keywords() {
+                let mut others = BugEmote::ALL.into_iter().filter(|&other| other != emote);
+                assert!(
+                    others.all(|other| other.keywords().all(|theirs| theirs != word)),
+                    "{word:?} of {emote:?} is another's too"
+                );
+                assert!(!Emote::Reject.keywords().contains(&word), "{word:?}");
+            }
+        }
+        for (name, wings) in [("honeybee", true), ("tarantula", false)] {
+            let body = default_animal(name);
+            let config = symbios_avatar::AvatarConfig {
+                atlas: 16,
+                ..Default::default()
+            };
+            let built = symbios_avatar::Avatar::build_with(&body, &config).expect("builds");
+            let mut plays: Vec<_> = BugEmote::ALL
+                .into_iter()
+                .filter(|&emote| wings || emote != OpenWings)
+                .map(BugEmote::gesture_name)
+                .collect();
+            let mut roster = symbios_avatar::anim::gesture::roster(&built.rig).to_vec();
+            plays.sort_unstable();
+            roster.sort_unstable();
+            assert_eq!(plays, roster, "{name}");
+            let hint = hint_for(Some(&fitted_record(body)));
+            assert_eq!(hint, BugEmote::hint_line(wings), "{name}");
+            assert_eq!(hint.contains("wings"), wings, "{name}: {hint}");
+        }
     }
 
     #[test]

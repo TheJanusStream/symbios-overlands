@@ -253,9 +253,19 @@ fn of_person(body: &EngineAvatarRecord) -> String {
     if let Some(kin) = kin_name(body) {
         return kin.to_string();
     }
+    // A hat that says it all.
+    match hat_seen(body) {
+        Some("wizard") => return "Wizard".to_string(),
+        Some("helm") => return "Knight".to_string(),
+        Some("kabuto") => return "Kabuto".to_string(),
+        Some("tricorne") => return "Tricorne".to_string(),
+        Some("tophat") => return "Top hat".to_string(),
+        _ => {}
+    }
     match body.outfit.over.style.as_str() {
         "robe" => return "Robe".to_string(),
-        "breastplate" | "mail" => return "Knight".to_string(),
+        "breastplate" | "mail" | "plate" => return "Knight".to_string(),
+        "toga" => return "Toga".to_string(),
         "suit" => return "Space suit".to_string(),
         "cloak" => return "Cloak".to_string(),
         "kimono" => return "Kimono".to_string(),
@@ -269,10 +279,16 @@ fn of_person(body: &EngineAvatarRecord) -> String {
     match body.outfit.top.style.as_str() {
         "gown" => return "Ball gown".to_string(),
         "pirate" => return "Pirate".to_string(),
+        "hanbok" => return "Hanbok".to_string(),
+        "cheongsam" => return "Cheongsam".to_string(),
+        "caftan" => return "Caftan".to_string(),
         _ => {}
     }
-    if body.outfit.trousers.style == "kilt" {
-        return "Kilt".to_string();
+    match body.outfit.trousers.style.as_str() {
+        "kilt" => return "Kilt".to_string(),
+        "hakama" => return "Hakama".to_string(),
+        "tutu" => return "Tutu".to_string(),
+        _ => {}
     }
     if body.composites.age >= 62 {
         return match body.composites.femininity {
@@ -307,12 +323,20 @@ fn garment(body: &EngineAvatarRecord) -> String {
 
 /// The name of the garment that is seen first, and what it is dyed.
 pub(super) fn garment_seen(body: &EngineAvatarRecord) -> (&str, [f32; 3]) {
-    let [top, over, ..] = body.outfit.slots();
-    let whole = matches!(top.style.as_str(), "dress" | "sundress" | "gown");
-    let worn = if over.style == symbios_avatar::dress::NONE || whole {
+    let [top, over, legs, ..] = body.outfit.slots();
+    let whole = matches!(
+        top.style.as_str(),
+        "dress" | "sundress" | "gown" | "hanbok" | "cheongsam" | "caftan"
+    );
+    let worn = if whole {
         top
-    } else {
+    } else if over.style != symbios_avatar::dress::NONE {
         over
+    } else if legs.style == "jumpsuit" {
+        // It goes over the top, and that is all one sees.
+        legs
+    } else {
+        top
     };
     let name = match worn.style.as_str() {
         "tee" => "T-shirt",
@@ -329,9 +353,35 @@ pub(super) fn garment_seen(body: &EngineAvatarRecord) -> (&str, [f32; 3]) {
         "puffer" => "puffer jacket",
         "mail" => "mail shirt",
         "gi" => "judo jacket",
+        "bomber" => "bomber jacket",
+        "labcoat" => "lab coat",
+        "plate" => "plate armour",
         other => other,
     };
     (name, worn.colour)
+}
+
+/// The style of the hat somebody is seen in: of the outfit's one that is not
+/// kept off by a crown or by a head that burns.
+pub(super) fn hat_seen(body: &EngineAvatarRecord) -> Option<&str> {
+    let hat = body.outfit.head.style.as_str();
+    let kept_off = |piece: &Extra| matches!(piece.kind.as_str(), "crown" | "flames");
+    (hat != symbios_avatar::dress::NONE && !body.extras.iter().any(kept_off)).then_some(hat)
+}
+
+/// What a hat is called.
+pub(super) fn hat_name(style: &str) -> &str {
+    match style {
+        "bucket" => "bucket hat",
+        "straw" => "straw hat",
+        "felt" => "felt hat",
+        "furhat" => "fur hat",
+        "tophat" => "top hat",
+        "sedge" => "sedge hat",
+        "wizard" => "wizard's hat",
+        "helm" => "helmet",
+        other => other,
+    }
 }
 
 /// What is seen on a person: what nobody is born with or else the hair, and
@@ -386,8 +436,21 @@ fn seen_on(body: &EngineAvatarRecord) -> String {
             seen.push(said.to_string());
         }
     }
+    let hat = hat_seen(body);
     if seen.is_empty() {
-        seen.push(hair(body));
+        // Nothing is seen of the hair under a headscarf.
+        seen.push(match hat {
+            Some("headscarf") => "a headscarf".to_string(),
+            Some(hat) => format!("{} under a {}", hair(body), hat_name(hat)),
+            None => hair(body),
+        });
+    } else if let Some(hat) = hat {
+        return format!(
+            "{}, {} and a {}",
+            listed(&seen),
+            garment(body),
+            hat_name(hat)
+        );
     }
     format!("{}, {}", listed(&seen), garment(body))
 }

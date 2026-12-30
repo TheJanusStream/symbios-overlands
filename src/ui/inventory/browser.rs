@@ -487,9 +487,7 @@ pub(crate) fn pane_facts(
             facts.push(String::from("Sizes itself to the wearer's head."));
         }
         if meta.fit_beast_mm != 0 {
-            facts.push(String::from(
-                "Cut for a four-legged body, and sizes itself to it.",
-            ));
+            facts.push(String::from("Cut for an animal, and sizes itself to it."));
         }
     }
     let parts = crate::pds::generator::node_count(generator);

@@ -388,6 +388,10 @@ jobs:
           #             84,341,643 B raw / 13,276,089 B packed later that day,
           # on symbios-avatar 0.32.2 and with the human figure out too (#2138).
           # Budgets left as they were.
+          #             84,799,683 B raw / 13,373,177 B packed on 2026-12-30,
+          # measured locally the same way, on symbios-avatar 0.33 (#2151): the
+          # bodies and clothes that came with it are built in the worker below.
+          # Budgets left as they were.
           check ./dist/symbios-overlands_bg.wasm 90200000 14600000
           # app, WebGPU (#1670): 73,899,365 B raw / 18,156,125 B gzip on
           # 2026-10-16, measured locally with this file's own build: Bevy's
@@ -482,7 +486,13 @@ jobs:
           # The wardrobe has 60 garments in place of 26 (assets/wear.bin, 1.53
           # MB), data that does not pack any further. The page above no longer
           # carries it (#2057). Both raised to about 5 % above.
-          check ./dist/gen-worker_bg.wasm 8790000 3890000
+          #             9,429,302 B raw / 4,558,360 B gzip on 2026-12-30,
+          # measured locally the same way, on symbios-avatar 0.33.0 (#2151):
+          # 12.7 % raw / 23.1 % gzip over the 8,367,878 / 3,701,939 B of 0.32.4.
+          # 88 garments in place of 60 and 15 hats (assets/wear.bin grew by
+          # 0.74 MB, which does not pack any further), dinosaurs, insects and
+          # spiders. Both raised to about 5 % above.
+          check ./dist/gen-worker_bg.wasm 9900000 4790000
           exit $fail
 
       - name: Setup Pages

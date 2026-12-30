@@ -41,8 +41,8 @@ impl CatalogueEntry for EarBow {
         "Ear Bow"
     }
     fn description(&self) -> &'static str {
-        "A satin ribbon bow - cut for a four-legged or winged body, it sits between a beast's \
-         ears or on a winged body's head and fits itself to the head it lands on."
+        "A satin ribbon bow - cut for an animal, it sits between the \
+         ears, or on the head where there are none, and fits itself to the head it lands on."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Attachment

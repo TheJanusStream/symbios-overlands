@@ -1,11 +1,12 @@
-//! What kind of body a rigged avatar is (#1875): a person, a four-legged
-//! beast, a winged body or one this build cannot read - [`RiggedKind`], asked
-//! two ways.
+//! What kind of body a rigged avatar is (#1875): a person, a beast, a winged
+//! body, an insect or a spider, or one this build cannot read - [`RiggedKind`],
+//! asked two ways.
 //!
 //! * **Of the record** ([`RiggedKind::of_record`]), where the editor and every
 //!   other reader of the record ask what is stored: its archetype.
 //! * **Of the rig** ([`RiggedKind::of_rig`]), where the player asks what is
-//!   drawn: a rig carrying wings ([`symbios_avatar::Rig::wings`], which
+//!   drawn: a rig that crawls ([`symbios_avatar::Rig::crawl`]) is an insect's or
+//!   a spider's, one carrying wings ([`symbios_avatar::Rig::wings`], which
 //!   crosses the web's worker) is winged, one with a person's trunk a
 //!   person, any other a beast. A browser holding an older cached
 //!   gen-worker.js builds a winged record as the stand-in person it knew,
@@ -28,10 +29,14 @@ use super::EngineAvatarRecord;
 pub enum RiggedKind {
     /// A person: the humanoid plan, a person's trunk.
     Person,
-    /// A four-legged beast.
+    /// A beast: on four legs, or a dinosaur on two, which lies as level over them.
     Beast,
     /// A winged body: a bird, a bat or a glider.
     Winged(WingedFamily),
+    /// An insect, a spider or a scorpion, on six legs or eight. One with wings is
+    /// one too, and not [`Self::Winged`]: they are no limbs of it, and it walks,
+    /// gestures and is dressed as those without.
+    Bug,
     /// A body plan this build cannot read. Only a record says so: whatever
     /// draws one draws the canon person, which its rig reads as.
     Unknown,
@@ -39,25 +44,31 @@ pub enum RiggedKind {
 
 impl RiggedKind {
     /// What `body` is stored as: its archetype, and of an animal whether its
-    /// family is one that flies.
+    /// family is one that flies, or has its bones outside.
     pub fn of_record(body: &EngineAvatarRecord) -> Self {
         match &body.archetype {
             Archetype::Humanoid(_) => Self::Person,
-            Archetype::Animal(params) => match params.kind().family.wings() {
-                Some(wings) => Self::Winged(wings),
-                None => Self::Beast,
-            },
+            Archetype::Animal(params) => {
+                let family = params.kind().family;
+                match family.wings() {
+                    Some(wings) => Self::Winged(wings),
+                    None if family.is_shelled() => Self::Bug,
+                    None => Self::Beast,
+                }
+            }
             _ => Self::Unknown,
         }
     }
 
-    /// What `rig` draws: winged when it carries wings, led by the family its
+    /// What `rig` draws: a bug when it crawls; winged when it carries wings, led by the family its
     /// wings were grown for ([`symbios_avatar::Wings::kinship()`], read off
     /// its stance on a rig from a build older than the kinship); a person
     /// when its trunk is a person's; a beast otherwise. Never
     /// [`Self::Unknown`]: a rig is always drawn as something.
     pub fn of_rig(rig: &Rig) -> Self {
-        if let Some(wings) = &rig.wings {
+        if rig.crawl.is_some() {
+            Self::Bug
+        } else if let Some(wings) = &rig.wings {
             Self::Winged(wings.kinship(rig).leading)
         } else if rig.anatomy.human_trunk() {
             Self::Person
@@ -71,12 +82,13 @@ impl RiggedKind {
         matches!(self, Self::Winged(_))
     }
 
-    /// Whether the body goes on four legs: a beast, and a winged body a bat
-    /// or a glider leads (the owner's decision on #1859).
-    pub fn on_four(self) -> bool {
+    /// Whether the body lies level over its legs, however many it has: a beast, an
+    /// insect or a spider, and a winged body a bat or a glider leads (the owner's
+    /// decision on #1859). It lies on its capsule, and is best seen from the side.
+    pub fn lies_level(self) -> bool {
         matches!(
             self,
-            Self::Beast | Self::Winged(WingedFamily::Bat | WingedFamily::Glider)
+            Self::Beast | Self::Bug | Self::Winged(WingedFamily::Bat | WingedFamily::Glider)
         )
     }
 
@@ -90,14 +102,18 @@ impl RiggedKind {
 
 /// A rolled body of each kind: `seeds` rolls of each, as the engine's own
 /// re-roll draws them (what flies may be a bird, a bat or a glider), and one of
-/// each sort that flies, which so few rolls may not reach.
+/// each sort that flies, which so few rolls may not reach; dinosaurs, insects and
+/// spiders among them.
 #[cfg(any(test, feature = "test-kit"))]
 pub fn rolled_bodies(seeds: std::ops::Range<i64>) -> Vec<EngineAvatarRecord> {
     let sorts = [WingedFamily::Bird, WingedFamily::Bat, WingedFamily::Glider];
+    let one = |name| super::locomotion::default_animal(name).archetype;
     let plans = [
         Archetype::Humanoid(Default::default()),
         Archetype::Animal(Default::default()),
         super::locomotion::default_winged(WingedFamily::Bird).archetype,
+        one("triceratops"),
+        one("ladybird"),
     ];
     let mut bodies = Vec::new();
     for plan in plans {
@@ -116,7 +132,9 @@ mod tests {
     use super::*;
 
     /// **What a record says is what its skeleton shows** (#1875): a beast goes on
-    /// four legs and a person has a person's trunk, and so it is with what flies.
+    /// four legs, or on two and says so; a person has a person's trunk, and so it is
+    /// with what flies. An insect's says nothing: only the built one's rig does,
+    /// which `offload`'s tests hold.
     #[test]
     fn a_person_and_a_beast_are_told_by_their_rigs() {
         for body in rolled_bodies(0..4) {
@@ -128,8 +146,12 @@ mod tests {
                 }
                 Archetype::Animal(_) => {
                     let kind = RiggedKind::of_record(&body);
-                    assert_eq!(rig.ground_contacts().len() == 4, kind.on_four());
-                    if !kind.is_winged() {
+                    if kind == RiggedKind::Bug {
+                        continue;
+                    }
+                    if kind.is_winged() {
+                        assert_eq!(rig.ground_contacts().len() == 4, kind.lies_level());
+                    } else {
                         assert_eq!(RiggedKind::of_rig(&rig), kind);
                     }
                 }
@@ -159,14 +181,26 @@ mod tests {
         let griffin = crate::pds::avatar::locomotion::Beast::Griffin;
         let griffin = crate::pds::avatar::locomotion::default_beast(griffin);
         assert_eq!(RiggedKind::of_record(&griffin), RiggedKind::Beast);
-        assert!(!RiggedKind::Winged(Bird).on_four());
-        assert!(RiggedKind::Winged(Bat).on_four() && RiggedKind::Winged(Glider).on_four());
-        assert!(RiggedKind::Beast.on_four() && !RiggedKind::Person.on_four());
+        // Nor is one that flies by its arms or by wings that are no limbs.
+        for (name, kind) in [
+            ("pteranodon", RiggedKind::Beast),
+            ("tyrannosaurus", RiggedKind::Beast),
+            ("butterfly", RiggedKind::Bug),
+            ("tarantula", RiggedKind::Bug),
+        ] {
+            let body = crate::pds::avatar::locomotion::default_animal(name);
+            assert_eq!(RiggedKind::of_record(&body), kind, "{name}");
+        }
+        assert!(!RiggedKind::Winged(Bird).lies_level());
+        assert!(RiggedKind::Winged(Bat).lies_level() && RiggedKind::Winged(Glider).lies_level());
+        assert!(RiggedKind::Beast.lies_level() && !RiggedKind::Person.lies_level());
+        assert!(RiggedKind::Bug.lies_level());
         assert!(RiggedKind::Winged(Bird).same_body(RiggedKind::Winged(Bat)));
         for (a, b) in [
             (RiggedKind::Person, RiggedKind::Winged(Bird)),
             (RiggedKind::Winged(Bat), RiggedKind::Beast),
             (RiggedKind::Person, RiggedKind::Beast),
+            (RiggedKind::Bug, RiggedKind::Beast),
         ] {
             assert!(!a.same_body(b) && !b.same_body(a), "{a:?} and {b:?}");
         }

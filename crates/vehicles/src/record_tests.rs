@@ -26,7 +26,7 @@ fn shipped_avatars_are_unchanged_by_the_avatar_caps() {
 }
 
 /// No seeded person's record names a shape at all, where a seeded beast's does
-/// (#1808), and a seeded winged body's exactly when it lies, under a bat or a
+/// (#1808), a dinosaur's and an insect's too, and a seeded winged body's exactly when it lies, under a bat or a
 /// glider (#1882).
 #[test]
 fn an_upright_seeded_body_writes_no_shape() {
@@ -35,6 +35,7 @@ fn an_upright_seeded_body_writes_no_shape() {
         if let LocomotionConfig::Humanoid(p) = crate::avatar_for_seed(seed).locomotion {
             let wire = serde_json::to_string(&p).expect("writes");
             let lies = match ChassisFamily::for_seed(seed) {
+                ChassisFamily::Dinosaur | ChassisFamily::Bug => true,
                 ChassisFamily::Beast => {
                     beasts += 1;
                     true

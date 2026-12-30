@@ -870,6 +870,7 @@ fn about(line: AvatarLine, chassis: ChassisFamily) -> &'static str {
             AvatarPart::Hair if is_person => "The hair, its colour, and a beard",
             AvatarPart::Hair => "How long the fur is",
             AvatarPart::Clothes => "What is worn, and in which colour",
+            AvatarPart::Hat => "What is on the head, and in which colour",
             AvatarPart::Extras => "What nobody is born with: ears, tails, horns, wings, marks",
             AvatarPart::Walk => "How somebody walks",
         },

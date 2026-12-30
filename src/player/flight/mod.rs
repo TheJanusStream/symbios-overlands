@@ -36,6 +36,9 @@
 //! again: it never just falls. A turn is a bank: the heading turns at the
 //! coordinated rate `g tan(bank) / speed` and the path follows the nose.
 //!
+//! An insect rides none of it (#2151): it hangs in the air where it is left and goes
+//! where its keys say, [`hover`].
+//!
 //! # Landing on tops
 //!
 //! A flight looks along its path for the TOP of something - ground, a roof,
@@ -92,6 +95,7 @@ use crate::water::WaterSurfaces;
 use super::humanoid::{JumpQueued, WaterColumn, WaterState, water_state};
 use super::{HumanoidPreset, VisualsEditFreeze};
 
+mod hover;
 #[cfg(test)]
 mod tests;
 
@@ -290,6 +294,8 @@ pub struct Flight {
     /// The time to contact of the top it closed on this step (s), if any:
     /// what a rigged winged body's flare is posed by (#1877).
     contact: Option<f32>,
+    /// The height one that hovers was left at (m), while no key moves it up or down.
+    hangs_at: Option<f32>,
 }
 
 impl Default for Flight {
@@ -308,6 +314,7 @@ impl Default for Flight {
             mode_beats: 0,
             beats: 0,
             contact: None,
+            hangs_at: None,
         }
     }
 }
@@ -438,6 +445,8 @@ pub(crate) struct Wings {
     eases: bool,
     /// A body that stands itself up to land ([`Self::rears`]).
     rears: bool,
+    /// A body that hangs in the air by its wings alone ([`Self::hovers`]).
+    hovers: bool,
 }
 
 impl Wings {
@@ -468,6 +477,7 @@ impl Wings {
             radius: body.capsule_radius.0,
             eases: false,
             rears: false,
+            hovers: false,
         }
     }
 
@@ -485,6 +495,16 @@ impl Wings {
     pub(crate) fn worn(self, flier: Option<Flier>, body: &HumanoidParams) -> Self {
         self.eases(flier.is_some_and(|by| body.is_lying() || by == Flier::Person))
             .rears(flier.is_some_and(Flier::rears))
+            .hovers(flier == Some(Flier::Insect))
+    }
+
+    /// These wings on a body that hangs in the air by them, or not (#2151): an
+    /// insect's, if they beat at all.
+    pub(crate) fn hovers(self, hovers: bool) -> Self {
+        Self {
+            hovers: hovers && self.can_flap,
+            ..self
+        }
     }
 
     /// These wings on a body that stands itself up against the air to land, or not
@@ -634,6 +654,9 @@ impl Flight {
             self.in_mode = 0.0;
             self.lost = 0.0;
             self.mode_beats = 0;
+            if matches!(mode, FlightMode::Land | FlightMode::Ground) {
+                self.hangs_at = None;
+            }
         }
     }
 
@@ -741,6 +764,9 @@ impl Flight {
             self.enter(FlightMode::Land);
             self.stalled = false;
             return self.landing(wings, keys, now, dt);
+        }
+        if wings.hovers {
+            return self.hovering(wings, keys, now, dt);
         }
 
         let speed = velocity.length();
@@ -866,6 +892,10 @@ impl Flight {
             self.pitch = if wings.eases { 0.0 } else { TAKEOFF_PITCH };
             self.bank = 0.0;
             self.enter(FlightMode::Takeoff);
+            if wings.hovers {
+                self.pitch = 0.0;
+                return (self, Some(velocity + Self::hops(wings)));
+            }
             let leap = wings.takeoff * if wings.can_flap { 1.0 } else { GLIDER_LEAP };
             velocity += (self.level_nose() * LEAP_FORWARD + Vec3::Y * LEAP_UP) * leap;
             velocity = self.beat(wings, velocity, dt);
@@ -880,6 +910,12 @@ impl Flight {
         if !footing && (keys.press || self.lost >= OPEN_AFTER_S) {
             // Off a ledge, or Space in the air: the wings open.
             self.heading = now.facing;
+            if wings.hovers {
+                self.pitch = 0.0;
+                self.bank = 0.0;
+                self.enter(FlightMode::Flap);
+                return (self, Some(velocity));
+            }
             self.pitch = wings.trim_pitch(velocity.length());
             self.bank = 0.0;
             let next = if keys.press && wings.can_flap && !self.exhausted {

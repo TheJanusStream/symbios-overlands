@@ -1246,7 +1246,7 @@ under "Courses and hunts".
   and the finish ends it at once - or, where the two are one volume (a
   lone `play_lap_arch`), a step out and back in counts as a lap. Keep them
   apart, or put a gate between.
-- **Which body counts**: `foot` is people and four-legged bodies that
+- **Which body counts**: `foot` is people and animals that
   cannot fly; `air` is the helicopter, the airship, the aeroplane and **any
   body on its feet that can fly, even while it walks** (`status.flight` is
   not null), which could otherwise fly over a foot course; `car` is the car

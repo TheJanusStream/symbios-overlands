@@ -437,7 +437,7 @@ pub(in crate::player) struct Carried {
 
 impl Carried {
     /// What a body on `new` keeps of one standing on `old`: everything, when
-    /// both are beasts or both winged ([`RiggedKind::same_body`], read off the
+    /// both are beasts, both winged or both insects or spiders ([`RiggedKind::same_body`], read off the
     /// rigs as drawn), and nothing when either is a person, who keeps the
     /// fresh driver a rebuild has always given them, nor across a change of
     /// kind.
@@ -449,7 +449,10 @@ impl Carried {
         trail: &RiggedTrail,
     ) -> Option<Self> {
         let (from, to) = (RiggedKind::of_rig(old), RiggedKind::of_rig(new));
-        let carries = matches!(from, RiggedKind::Beast | RiggedKind::Winged(_));
+        let carries = matches!(
+            from,
+            RiggedKind::Beast | RiggedKind::Bug | RiggedKind::Winged(_)
+        );
         (carries && from.same_body(to)).then(|| {
             let mut driver = driver.0.clone();
             if let RiggedKind::Winged(family) = to

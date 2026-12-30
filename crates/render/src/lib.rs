@@ -844,8 +844,9 @@ struct EditorArgs {
 // The people who walk through a shot.
 #[derive(clap::Args)]
 struct WalkerArgs {
-    /// With `--world`: rigged seeded bodies (u64 seeds, comma-separated or
-    /// the flag repeated) walking across the world - from the gateway
+    /// With `--world`: rigged bodies (seeds or recipes such as
+    /// `7:kind=beast/wolf`, comma-separated or the flag repeated) walking
+    /// across the world - from the gateway
     /// forecourt toward the spawn by default - on the engine's own gait.
     /// The first is the body `--focus walker` follows (unless
     /// `--walker-avatar` leads); the rest walk beside it, `--walker-spread`
@@ -858,8 +859,8 @@ struct WalkerArgs {
     /// structure on the structure, as in the game (#1833, #1834); see
     /// `--walker-level`.
     /// The world runs avian while anything walks, for the walkers to rest on.
-    #[arg(long, value_delimiter = ',', action = clap::ArgAction::Append)]
-    walker: Vec<u64>,
+    #[arg(long, value_name = "SEED|RECIPE", action = clap::ArgAction::Append)]
+    walker: Vec<String>,
     /// With `--world`: the first walker - the one `--focus walker` follows -
     /// is the rigged body in this file (what `--rigged` reads), built and
     /// dressed as the game builds and dresses it, instead of a seeded one
@@ -1654,6 +1655,10 @@ pub fn run() {
     // `--figures`: the avatar window's own pictures, by its own studio (#2121).
     if let Some(said) = &args.figures {
         let recipes = figures::read(said).unwrap_or_else(|e| panic!("--figures {e}"));
+        if args.dump {
+            figures::dump(&recipes);
+            return;
+        }
         let out = args
             .out
             .clone()
@@ -1759,7 +1764,8 @@ pub fn run() {
     );
     let walker =
         (!args.walk.walker.is_empty() || args.walk.walker_avatar.is_some()).then(|| WalkerSpec {
-            seeds: args.walk.walker.clone(),
+            recipes: world::read_walkers(&args.walk.walker)
+                .unwrap_or_else(|e| panic!("--walker: {e}")),
             avatar: args.walk.walker_avatar.clone(),
             pace: args.walk.walker_pace,
             from: args.walk.walk_from.as_deref().map(parse_xz),

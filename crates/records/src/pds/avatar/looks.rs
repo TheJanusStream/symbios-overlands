@@ -16,11 +16,12 @@
 use std::sync::OnceLock;
 
 use symbios_avatar::animal::coats;
+use symbios_avatar::dress::NONE;
 use symbios_avatar::hair::{ChinStyle, FlankStyle, MoustacheStyle, ScalpStyle};
 use symbios_avatar::plan::Category;
 use symbios_avatar::{AnimalParams, Archetype, Extra, HumanoidParams, LockSet};
 
-use super::rolled::{self, Beside};
+use super::rolled::{self, Beside, Dressed};
 use super::wardrobe::EngineAvatarRecord;
 use super::words;
 use crate::seeded::avatar::breed::capital;
@@ -58,6 +59,7 @@ const COLOUR: &str = "Colour";
 const BEARD: &str = "Beard";
 const GARMENT: &str = "Clothes";
 const LEGS: &str = "Legs";
+const HAT: &str = "Hat";
 const EXTRAS: &str = "Extras";
 const FABLE: &str = "Out of a fable";
 const PACE: &str = "Pace";
@@ -65,6 +67,8 @@ const STEP: &str = "Step";
 const SIZE: &str = "Size";
 const EARS: &str = "Ears";
 const MUZZLE: &str = "Muzzle";
+const JAWS: &str = "Jaws";
+const FEELERS: &str = "Feelers";
 const COAT: &str = "Coat";
 const FUR: &str = "Fur";
 const BEAK: &str = "Beak";
@@ -134,24 +138,51 @@ const ORDER: &[(&str, &[&str])] = &[
             "Slim trousers",
             "Work trousers",
             "Wide trousers",
+            "Joggers",
+            "Leggings",
             "Dungarees",
             "Shorts",
             "Skirt",
             "Pleated skirt",
             "Long skirt",
             "Kilt",
+            "Breeches",
+            "Harem trousers",
+            "Hakama",
+            "Tutu",
+            "Leg armour",
         ],
     ),
+    (HAT, HATS),
     (EXTRAS, KINS),
     (PACE, &["Slow", "Easy", "Brisk", "Fast"]),
     (STEP, &["Smooth", "A little springy", "Springy"]),
     (SIZE, &["Small", "Of average size", "Large"]),
     (EARS, &["Small ears", "Usual ears", "Large ears"]),
     (MUZZLE, &["Short muzzle", "Usual muzzle", "Long muzzle"]),
+    (JAWS, BITES),
+    (FEELERS, &["Short feelers", "Usual feelers", "Long feelers"]),
     (COAT, &[]),
     (FUR, &["Short fur", "Usual fur", "Long fur"]),
     (FABLE, FABLES),
     (BEAK, &["Short beak", "Usual beak", "Long beak"]),
+];
+
+/// What an insect or a spider bites, grasps or butts with, as the engine calls it
+/// ([`symbios_avatar::animal::bug::Words`]), three lengths of each.
+const BITES: &[&str] = &[
+    "Short jaws",
+    "Usual jaws",
+    "Long jaws",
+    "Short fangs",
+    "Usual fangs",
+    "Long fangs",
+    "Short horns",
+    "Usual horns",
+    "Long horns",
+    "Short pincers",
+    "Usual pincers",
+    "Long pincers",
 ];
 
 /// What is worn every day first, then what is for feasts, other times and
@@ -162,6 +193,7 @@ const GARMENTS: &[&str] = &[
     "Top",
     "Tank top",
     "Polo shirt",
+    "Jersey",
     "Blouse",
     "Jumper",
     "Turtleneck",
@@ -170,6 +202,7 @@ const GARMENTS: &[&str] = &[
     "Hoodie",
     "Jacket",
     "Denim jacket",
+    "Bomber jacket",
     "Leather jacket",
     "Puffer jacket",
     "Blazer",
@@ -178,6 +211,10 @@ const GARMENTS: &[&str] = &[
     "Overcoat",
     "Trench coat",
     "Parka",
+    "Raincoat",
+    "Apron",
+    "Lab coat",
+    "Jumpsuit",
     "Dress",
     "Sundress",
     "Ball gown",
@@ -186,6 +223,10 @@ const GARMENTS: &[&str] = &[
     "Kimono",
     "Judo jacket",
     "Sari",
+    "Hanbok",
+    "Cheongsam",
+    "Caftan",
+    "Toga",
     "Poncho",
     "Pirate shirt",
     "Tunic",
@@ -193,8 +234,31 @@ const GARMENTS: &[&str] = &[
     "Robe",
     "Mail shirt",
     "Breastplate",
+    "Plate armour",
     "Space suit",
 ];
+
+/// Nothing first, then as the engine has them, each by its
+/// [`words::hat_name`].
+const HATS: &[&str] = &[
+    NO_HAT,
+    "Beanie",
+    "Cap",
+    "Beret",
+    "Bucket hat",
+    "Straw hat",
+    "Felt hat",
+    "Fur hat",
+    "Top hat",
+    "Turban",
+    "Headscarf",
+    "Sedge hat",
+    "Tricorne",
+    "Wizard's hat",
+    "Helmet",
+    "Kabuto",
+];
+const NO_HAT: &str = "No hat";
 
 /// Nothing first, then what [`words::kin_name`] calls people.
 const KINS: &[&str] = &[
@@ -243,6 +307,11 @@ const PLAIN_LOOKS: &[&str] = &[
     "Usual ears",
     "Usual muzzle",
     "Usual beak",
+    "Usual jaws",
+    "Usual fangs",
+    "Usual horns",
+    "Usual pincers",
+    "Usual feelers",
 ];
 
 impl Look {
@@ -268,7 +337,7 @@ impl Look {
     fn place(self, part: AvatarPart) -> (usize, usize, &'static str) {
         // Clothes are chosen by the garment first, then by its colour.
         let of = match self.of {
-            COLOUR if part == AvatarPart::Clothes => ORDER.len(),
+            COLOUR if matches!(part, AvatarPart::Clothes | AvatarPart::Hat) => ORDER.len(),
             of => ORDER
                 .iter()
                 .position(|(known, _)| *known == of)
@@ -308,6 +377,9 @@ pub fn said(looks: &[Look]) -> String {
             .find(|look| look.of == of)
             .map(|look| look.name)
     };
+    if let (Some(hat), Some(colour)) = (find(HAT), find(COLOUR)) {
+        return format!("{colour} {}", hat.to_lowercase());
+    }
     if let Some(garment) = find(GARMENT) {
         // A colour stands before what it is the colour of.
         let mut said = match find(COLOUR) {
@@ -454,6 +526,13 @@ fn on_person(body: &EngineAvatarRecord, shape: &HumanoidParams, part: AvatarPart
                 "longskirt" => Some("Long skirt"),
                 "kilt" => Some("Kilt"),
                 "dungarees" => Some("Dungarees"),
+                "leggings" => Some("Leggings"),
+                "joggers" => Some("Joggers"),
+                "breeches" => Some("Breeches"),
+                "harem" => Some("Harem trousers"),
+                "hakama" => Some("Hakama"),
+                "tutu" => Some("Tutu"),
+                "cuisses" => Some("Leg armour"),
                 "jeans" | "slims" | "cargo" | "wide" if legs.length < 0.5 => Some("Shorts"),
                 "jeans" => Some("Jeans"),
                 "slims" => Some("Slim trousers"),
@@ -464,12 +543,32 @@ fn on_person(body: &EngineAvatarRecord, shape: &HumanoidParams, part: AvatarPart
             // Under what reaches down all round nobody sees them.
             let hidden = matches!(
                 garment,
-                "robe" | "dress" | "sundress" | "ball gown" | "kimono" | "sari"
+                "robe"
+                    | "dress"
+                    | "sundress"
+                    | "ball gown"
+                    | "kimono"
+                    | "sari"
+                    | "hanbok"
+                    | "cheongsam"
+                    | "caftan"
+                    | "toga"
             );
             Look::listed(GARMENT, garment)
                 .into_iter()
                 .chain([Look::new(COLOUR, dyed(dye))])
                 .chain(legs.filter(|_| !hidden).map(|legs| Look::new(LEGS, legs)))
+                .collect()
+        }
+        AvatarPart::Hat => {
+            // The one that is worn: a crown keeps it off and does not take it.
+            let hat = &body.outfit.head;
+            if hat.style == NONE {
+                return vec![Look::new(HAT, NO_HAT)];
+            }
+            Look::listed(HAT, words::hat_name(&hat.style))
+                .into_iter()
+                .chain([Look::new(COLOUR, dyed(hat.colour))])
                 .collect()
         }
         AvatarPart::Extras => {
@@ -631,6 +730,24 @@ fn coat_of(params: &AnimalParams) -> &'static str {
     its.map_or("Plain", String::as_str)
 }
 
+/// What an insect or a spider bites with, and its feelers: whichever it has.
+fn on_bugs_head(params: &AnimalParams) -> Vec<Look> {
+    let Some(words) = params.kind().bug.map(|bug| bug.words()) else {
+        return vec![];
+    };
+    let traits = &params.traits;
+    let bites = words.muzzle.and_then(|own| {
+        let mut three = BITES.as_chunks::<3>().0.iter();
+        three.find(|names| names[1].ends_with(own))
+    });
+    let feelers = words
+        .ears
+        .map(|_| ["Short feelers", "Usual feelers", "Long feelers"]);
+    let bites = bites.map(|names| Look::new(JAWS, off_its_kind(traits.muzzle, *names)));
+    let feelers = feelers.map(|names| Look::new(FEELERS, off_its_kind(traits.ears, names)));
+    bites.into_iter().chain(feelers).collect()
+}
+
 fn on_animal(params: &AnimalParams, extras: &[Extra], part: AvatarPart) -> Vec<Look> {
     let traits = &params.traits;
     match part {
@@ -643,6 +760,7 @@ fn on_animal(params: &AnimalParams, extras: &[Extra], part: AvatarPart) -> Vec<L
             let beak = ["Short beak", "Usual beak", "Long beak"];
             vec![Look::new(BEAK, off_its_kind(traits.muzzle, beak))]
         }
+        AvatarPart::Face if params.kind().bug.is_some() => on_bugs_head(params),
         AvatarPart::Face => {
             let ears = ["Small ears", "Usual ears", "Large ears"];
             let muzzle = ["Short muzzle", "Usual muzzle", "Long muzzle"];
@@ -669,6 +787,10 @@ fn on_animal(params: &AnimalParams, extras: &[Extra], part: AvatarPart) -> Vec<L
 /// How many numbers are drawn to see what there is: what one in a hundred has
 /// is met with near certainty.
 const GATHERED: u64 = 560;
+/// How many more are drawn, of people dressed for a feast or out of a tale, to
+/// meet whatever is worn on no other day: as many as it takes, and no more than
+/// this.
+const DRESSED_UP: u64 = 4000;
 /// As many of an animal, which wears a coat of another species one time in
 /// sixteen: each of them is met, and a number costs next to nothing.
 const GATHERED_OF_ANIMALS: u64 = 2400;
@@ -684,6 +806,8 @@ pub struct Offers {
     asks: Asks,
     next: u64,
     met: Vec<(AvatarPart, Look, u64)>,
+    /// How many of [`GARMENTS`] nobody was met in so far.
+    unmet: usize,
 }
 
 impl Offers {
@@ -693,6 +817,10 @@ impl Offers {
             asks,
             next: 0,
             met: vec![],
+            unmet: match of.kind {
+                AvatarKind::Person => GARMENTS.len(),
+                _ => 0,
+            },
         }
     }
 
@@ -704,11 +832,45 @@ impl Offers {
     }
 
     pub fn is_done(&self) -> bool {
-        let enough = match self.of.kind {
-            AvatarKind::Animal(_) => GATHERED_OF_ANIMALS,
-            _ => GATHERED,
+        match self.of.kind {
+            AvatarKind::Animal(_) => self.next >= GATHERED_OF_ANIMALS,
+            AvatarKind::Person => {
+                let known = GATHERED + known_hats().count() as u64;
+                self.next >= known && (self.unmet == 0 || self.next >= known + DRESSED_UP)
+            }
+            _ => self.next >= GATHERED,
+        }
+    }
+
+    fn meet(&mut self, part: AvatarPart, look: Look, root: u64) {
+        if !self.met.iter().any(|met| (met.0, met.1) == (part, look)) {
+            self.met.push((part, look, root));
+            if look.of == GARMENT {
+                self.unmet = self.unmet.saturating_sub(1);
+            }
+        }
+    }
+
+    /// One more of the people who are dressed as few are: first those known for
+    /// their hats, then whoever is dressed up.
+    fn go_on_dressed_up(&mut self) {
+        let at = (self.next - GATHERED) as usize;
+        self.next += 1;
+        let known = known_hats().nth(at);
+        let (root, part) = match known {
+            Some(root) => (root, AvatarPart::Hat),
+            None => {
+                let root = rolled::nth(GATHER_FROM, self.next);
+                if matches!(Dressed::of(root), Dressed::Everyday) {
+                    return;
+                }
+                (root, AvatarPart::Clothes)
+            }
         };
-        self.next >= enough
+        let body = rolled::donor(self.of.kind, root);
+        for look in body.map_or_else(Vec::new, |body| on(&body, part)) {
+            self.meet(part, look, root);
+        }
     }
 
     /// Look at one more number. Whether there are more to look at.
@@ -716,15 +878,17 @@ impl Offers {
         if self.is_done() {
             return false;
         }
+        if self.of.kind == AvatarKind::Person && self.next >= GATHERED {
+            self.go_on_dressed_up();
+            return !self.is_done();
+        }
         let root = rolled::nth(GATHER_FROM, self.next);
         self.next += 1;
         let body = rolled::donor(self.of.kind, root);
         for &part in AvatarPart::of(self.of.kind) {
             let one = self.of.with_root(part, root);
             for look in of(&one, body.as_ref(), part, self.asks) {
-                if !self.met.iter().any(|met| (met.0, met.1) == (part, look)) {
-                    self.met.push((part, look, root));
-                }
+                self.meet(part, look, root);
             }
         }
         // One in fourteen has extras, of nineteen kins: that many bodies are
@@ -737,10 +901,7 @@ impl Offers {
                     let mut body = body.clone();
                     body.extras = rolled::extras_of(&body, root);
                     for look in on(&body, AvatarPart::Extras) {
-                        let part = AvatarPart::Extras;
-                        if !self.met.iter().any(|met| (met.0, met.1) == (part, look)) {
-                            self.met.push((part, look, root));
-                        }
+                        self.meet(AvatarPart::Extras, look, root);
                     }
                 }
             }
@@ -764,10 +925,18 @@ impl Offers {
     }
 }
 
+/// The numbers of people whose hats are known.
+fn known_hats() -> impl Iterator<Item = u64> {
+    let all = rolled::HAT_WEARERS.iter();
+    all.flat_map(|(_, roots)| roots.iter().copied())
+}
+
 /// How many numbers a search tries, and how many of them that have what was
 /// asked for it compares.
 const TRIES: u64 = 4000;
 const COMPARED: u32 = 40;
+/// How many numbers are passed over in one step.
+const PASSED_OVER: u32 = 16;
 /// After so many it is content with what keeps the first of the rest.
 const CONTENT: u64 = 1200;
 
@@ -785,10 +954,15 @@ pub struct Search {
     asks: Asks,
     beside: Option<Beside>,
     from: u64,
+    /// How many numbers were drawn, and how many of them looked at.
+    drawn: u64,
     next: u64,
     met: u32,
     /// How much of the rest is kept, how ill it goes, and the number.
     best: Option<(u32, f32, u64)>,
+    /// How those are dressed who may wear what was asked for; `None` for
+    /// anybody.
+    dressed: Option<Dressed>,
 }
 
 /// What a number draws of a person before `part` is as it draws it: the engine
@@ -802,7 +976,7 @@ fn drawn_for(part: AvatarPart) -> &'static [Category] {
         AvatarPart::Face => &[Frame, Age, Head, Colouring],
         AvatarPart::Colouring => &[Colouring],
         AvatarPart::Hair => &[Frame, Age, Colouring, Hair],
-        AvatarPart::Clothes => &[Frame, Age, Colouring, Hair, Outfit, Extras],
+        AvatarPart::Clothes | AvatarPart::Hat => &[Frame, Age, Colouring, Hair, Outfit, Extras],
         AvatarPart::Extras | AvatarPart::Walk => &[],
     }
 }
@@ -830,7 +1004,9 @@ impl Search {
         let body = rolled::body(&recipe);
         let keeps = of(&recipe, body.as_ref(), part, offers.asks)
             .into_iter()
-            .filter(|look| look.of != wanted.of)
+            .filter(|look| look.of != wanted.of && look.name != NO_HAT)
+            // A bare head has nothing of a hat to keep.
+            .filter(|_| wanted.name != NO_HAT)
             .collect();
         // Some parts say what the others are drawn beside; the rest is chosen
         // to go with those.
@@ -844,6 +1020,16 @@ impl Search {
                 |open| open == part,
             )
         });
+        let known = offers.root(part, wanted);
+        // A hat or a garment is met among people dressed like the one it was
+        // met on; a colour among those dressed like this one.
+        let dressed = match (part, wanted.of) {
+            (AvatarPart::Clothes | AvatarPart::Hat, COLOUR) => {
+                Some(Dressed::of(recipe.root(AvatarPart::Clothes)))
+            }
+            (AvatarPart::Clothes | AvatarPart::Hat, _) => known.map(Dressed::of),
+            _ => None,
+        };
         Self {
             recipe,
             part,
@@ -854,10 +1040,41 @@ impl Search {
             asks: offers.asks,
             beside,
             from,
+            drawn: 0,
             next: 0,
             met: 0,
-            best: offers.root(part, wanted).map(|root| (0, f32::MAX, root)),
+            best: known.map(|root| (0, f32::MAX, root)),
+            dressed,
         }
+    }
+
+    /// Whether `root` may draw what was asked for, as far as next to nothing
+    /// says it.
+    fn may(&self, root: u64) -> bool {
+        match self.part {
+            AvatarPart::Extras => {
+                rolled::has_extras(self.recipe.kind, root) != self.wanted.is_no_extras()
+            }
+            AvatarPart::Hat if self.wanted.name == NO_HAT => true,
+            AvatarPart::Clothes | AvatarPart::Hat => {
+                self.dressed.is_none_or(|own| own == Dressed::of(root))
+                    && (self.part == AvatarPart::Clothes || rolled::may_wear_a_hat(root))
+            }
+            _ => true,
+        }
+    }
+
+    /// How ill what `root` draws goes with the rest of the person.
+    fn ill(&self, root: u64) -> f32 {
+        if self.part == AvatarPart::Hat {
+            let body = rolled::donor(self.recipe.kind, root);
+            return match (&self.body, body) {
+                (Some(own), Some(other)) => rolled::clash(&other.outfit.head, &own.outfit),
+                _ => 0.0,
+            };
+        }
+        let beside = self.beside.as_ref();
+        beside.map_or(0.0, |beside| beside.misfit(root))
     }
 
     /// What is seen of the part when `root` draws it.
@@ -901,11 +1118,19 @@ impl Search {
             let root = root.unwrap_or(self.recipe.root(self.part));
             return Some(self.recipe.with_root(self.part, root));
         }
-        let root = rolled::nth(self.from, self.next);
+        let mut root = rolled::nth(self.from, self.drawn);
         self.next += 1;
-        if self.part == AvatarPart::Extras
-            && rolled::has_extras(self.recipe.kind, root) == self.wanted.is_no_extras()
-        {
+        self.drawn += 1;
+        // What a number cannot draw is passed over: some at a time, for that
+        // costs little and not nothing.
+        for _ in 0..PASSED_OVER {
+            if self.may(root) {
+                break;
+            }
+            root = rolled::nth(self.from, self.drawn);
+            self.drawn += 1;
+        }
+        if !self.may(root) {
             return None;
         }
         let looks = self.seen(root);
@@ -917,10 +1142,7 @@ impl Search {
             kept = kept * 2 + u32::from(looks.contains(keep));
         }
         let all = (1 << self.keeps.len()) - 1;
-        let ill = self
-            .beside
-            .as_ref()
-            .map_or(0.0, |beside| beside.misfit(root));
+        let ill = self.ill(root);
         if self
             .best
             .is_none_or(|(had, worse, _)| kept > had || (kept == had && ill < worse))
@@ -972,29 +1194,44 @@ mod tests {
             let person = AvatarRecipe::for_seed(seed).with("kind=person");
             from.extend([person, person.with("strange=0.9,cartoon=0.8")]);
         }
-        for chassis in [ChassisFamily::Beast, ChassisFamily::Winged] {
-            let kinds = AvatarKind::all_of(chassis).into_iter();
+        // Of the dinosaurs and the insects every third, in turn of what covers them: one
+        // is chosen as another is, and all of them would take minutes.
+        for (chassis, every) in [
+            (ChassisFamily::Beast, 1),
+            (ChassisFamily::Winged, 1),
+            (ChassisFamily::Dinosaur, 3),
+            (ChassisFamily::Bug, 3),
+        ] {
+            let kinds = AvatarKind::all_of(chassis).into_iter().step_by(every);
             from.extend(kinds.map(|kind| {
                 let mut recipe = AvatarRecipe::for_seed(9);
                 recipe.kind = kind;
                 recipe
             }));
         }
-        for recipe in from {
-            let offers = gathered(&recipe);
-            for &part in AvatarPart::of(recipe.kind) {
-                for look in offers.for_part(part) {
-                    let search = Search::new(&recipe, part, look, &offers, 77);
-                    let made = search.found();
-                    let met = seen(&made, part);
-                    assert!(
-                        met.contains(&look),
-                        "{look:?} on {}: {met:?}",
-                        recipe.line()
-                    );
-                    for other in AvatarPart::ALL.into_iter().filter(|other| *other != part) {
-                        assert_eq!(made.root(other), recipe.root(other), "{other:?}");
-                    }
+        // Minutes on one processor, so four at a time.
+        std::thread::scope(|scope| {
+            for turn in 0..4 {
+                let its = from.iter().skip(turn).step_by(4);
+                scope.spawn(move || its.for_each(all_that_is_offered_can_be_had));
+            }
+        });
+    }
+
+    fn all_that_is_offered_can_be_had(recipe: &AvatarRecipe) {
+        let offers = gathered(recipe);
+        for &part in AvatarPart::of(recipe.kind) {
+            for look in offers.for_part(part) {
+                let search = Search::new(recipe, part, look, &offers, 77);
+                let made = search.found();
+                let met = seen(&made, part);
+                assert!(
+                    met.contains(&look),
+                    "{look:?} on {}: {met:?}",
+                    recipe.line()
+                );
+                for other in AvatarPart::ALL.into_iter().filter(|other| *other != part) {
+                    assert_eq!(made.root(other), recipe.root(other), "{other:?}");
                 }
             }
         }
@@ -1021,12 +1258,17 @@ mod tests {
             let met = clothes.contains(&Look::new(GARMENT, garment));
             assert!(met, "no {garment} was met: {clothes:?}");
         }
+        assert!(offers.next < GATHERED + DRESSED_UP, "{}", offers.next);
+        let hats = offers.for_part(AvatarPart::Hat);
+        for hat in HATS {
+            assert!(hats.contains(&Look::new(HAT, hat)), "no {hat}: {hats:?}");
+        }
     }
 
     /// Whatever the engine has to wear can be asked for by a name.
     #[test]
     fn every_garment_of_the_engine_is_on_the_list() {
-        use symbios_avatar::dress::{NONE, OVERS, TOPS, TROUSERS};
+        use symbios_avatar::dress::{HEADS, OVERS, TOPS, TROUSERS};
         let mut body = crate::pds::avatar::wardrobe::engine_default_for_seed(3);
         let mut worn = |top: &str, over: &str, legs: &str| {
             for (garment, style) in [
@@ -1047,7 +1289,58 @@ mod tests {
             assert!(has(&worn("tee", over, "jeans"), GARMENT), "{over}");
         }
         for legs in TROUSERS.into_iter().filter(|legs| *legs != NONE) {
-            assert!(has(&worn("tee", NONE, legs), LEGS), "{legs}");
+            // One suit from the neck to the ankles is what is worn above, too.
+            let of = if legs == "jumpsuit" { GARMENT } else { LEGS };
+            assert!(has(&worn("tee", NONE, legs), of), "{legs}");
+        }
+        for (hat, name) in HEADS.into_iter().zip(HATS) {
+            body.outfit.head.style = hat.to_owned();
+            let looks = on(&body, AvatarPart::Hat);
+            assert_eq!(looks[0], Look::new(HAT, name), "{hat}");
+        }
+    }
+
+    /// A hat goes on and off, and the clothes under it stay.
+    /// What an insect bites with has a name of its own for every one of them, and no
+    /// insect is told to have a muzzle.
+    #[test]
+    fn an_insects_head_is_told_in_its_own_words() {
+        let bugs = symbios_avatar::animal::species::ALL.iter();
+        for kind in bugs.filter(|kind| kind.bug.is_some()) {
+            let words = kind.bug.expect("a bug").words();
+            let mut params = AnimalParams::of(kind);
+            (params.traits.muzzle, params.traits.ears) = (1.0, -1.0);
+            let looks = on_animal(&params, &[], AvatarPart::Face);
+            let told: Vec<String> = looks.iter().map(|look| look.name.to_owned()).collect();
+            let bites = words.muzzle.map(|own| format!("Long {own}"));
+            let feelers = words.ears.map(|own| format!("Short {own}"));
+            let wanted: Vec<String> = bites.into_iter().chain(feelers).collect();
+            assert_eq!(told, wanted, "{}", kind.name);
+            assert!(!told.is_empty(), "{} has nothing on its head", kind.name);
+            for look in looks {
+                assert_eq!(Look::listed(look.of, look.name), Some(look));
+            }
+        }
+    }
+
+    #[test]
+    fn a_hat_changes_nothing_but_the_head() {
+        for seed in [3, 9, 40] {
+            let person = AvatarRecipe::for_seed(seed).with("kind=person");
+            let offers = gathered(&person);
+            let worn = |recipe: &AvatarRecipe| rolled::body(recipe).expect("a person");
+            let part = AvatarPart::Hat;
+            for name in ["Beret", "Top hat"] {
+                let hat = Look::new(HAT, name);
+                let hatted = Search::new(&person, part, hat, &offers, seed).found();
+                assert_eq!(seen(&hatted, part)[0], hat);
+                let mut outfit = worn(&hatted).outfit;
+                outfit.head = worn(&person).outfit.head;
+                assert_eq!(outfit, worn(&person).outfit, "seed {seed}");
+                let off = Look::new(HAT, NO_HAT);
+                let bare = Search::new(&hatted, part, off, &offers, seed).found();
+                assert_eq!(seen(&bare, part), [off]);
+            }
         }
     }
 
@@ -1076,6 +1369,9 @@ mod tests {
         assert_eq!(said(&hair), "Long, ginger");
         let clothes = looks(&[(GARMENT, "Jumper"), (COLOUR, "Blue"), (LEGS, "Jeans")]);
         assert_eq!(said(&clothes), "Blue jumper, jeans");
+        let hat = looks(&[(HAT, "Wizard's hat"), (COLOUR, "Blue")]);
+        assert_eq!(said(&hat), "Blue wizard's hat");
+        assert_eq!(said(&looks(&[(HAT, NO_HAT)])), "No hat");
         let face = looks(&[(EYES, "Brown"), (FACE, "Oval")]);
         assert_eq!(said(&face), "Brown eyes");
         assert_eq!(

@@ -340,6 +340,8 @@ fn rows() -> Vec<Row> {
         ("airplane", ChassisFamily::Airplane),
         ("beast", ChassisFamily::Beast),
         ("winged", ChassisFamily::Winged),
+        ("dinosaur", ChassisFamily::Dinosaur),
+        ("bug", ChassisFamily::Bug),
     ]
     .into_iter()
     .map(|(name, family)| {

@@ -57,6 +57,8 @@ fn a_body_of_parts_is_the_body_its_numbers_roll() {
         ChassisFamily::Humanoid,
         ChassisFamily::Beast,
         ChassisFamily::Winged,
+        ChassisFamily::Dinosaur,
+        ChassisFamily::Bug,
     ] {
         // How often another number gives another part, of how many: an age is
         // met twice.
@@ -82,9 +84,12 @@ fn a_body_of_parts_is_the_body_its_numbers_roll() {
                     );
                 }
                 other_parts += usize::from(said_of(whole, part) != said_of(other, part));
-                // Most people have no extras under either number, and a walk is
-                // not the body's.
-                drawn += usize::from(!matches!(part, AvatarPart::Walk | AvatarPart::Extras));
+                // Most people have no extras and no hat under either number, and a
+                // walk is not the body's.
+                drawn += usize::from(!matches!(
+                    part,
+                    AvatarPart::Walk | AvatarPart::Extras | AvatarPart::Hat
+                ));
             }
         }
         assert!(
@@ -103,6 +108,7 @@ fn seed_name(part: AvatarPart) -> &'static str {
         AvatarPart::Colouring => "colour-seed",
         AvatarPart::Hair => "hair-seed",
         AvatarPart::Clothes => "clothes-seed",
+        AvatarPart::Hat => "hat-seed",
         AvatarPart::Extras => "extras-seed",
         AvatarPart::Walk => "walk-seed",
     }
@@ -153,6 +159,7 @@ fn said_of(body: &EngineAvatarRecord, part: AvatarPart) -> String {
             let outfit = &body.outfit;
             format!("{:?} {:?} {:?}", outfit.top, outfit.trousers, outfit.shoes)
         }
+        (_, AvatarPart::Hat) => format!("{:?}", body.outfit.head),
         (Archetype::Animal(p), AvatarPart::Build) => {
             let t = &p.traits;
             format!(
@@ -347,6 +354,8 @@ fn any_recipe_makes_a_record_within_the_limits() {
         ChassisFamily::Humanoid,
         ChassisFamily::Beast,
         ChassisFamily::Winged,
+        ChassisFamily::Dinosaur,
+        ChassisFamily::Bug,
     ] {
         for kind in AvatarKind::all_of(chassis) {
             for n in 0..60u64 {
@@ -469,7 +478,8 @@ fn the_dials_make_somebody_strange_and_a_cartoon() {
     );
 }
 
-/// A person whose style is chosen wears it, and the clothes go with the rest.
+/// A person whose style is chosen wears it, hat and all, and the clothes go with
+/// the rest.
 #[test]
 fn a_chosen_style_is_worn() {
     let (mut everyday, mut of_their_own) = (0, 0);
@@ -479,15 +489,18 @@ fn a_chosen_style_is_worn() {
             let dressed = own.restyled(style);
             for part in AvatarPart::ALL
                 .into_iter()
-                .filter(|&part| part != AvatarPart::Clothes)
+                .filter(|part| !matches!(part, AvatarPart::Clothes | AvatarPart::Hat))
             {
                 assert_eq!(own.root(part), dressed.root(part));
             }
             let body = crate::pds::avatar::rolled::body(&dressed).expect("a person");
             let worn = body.outfit.slots().map(|worn| worn.style.clone());
-            let fabled = worn
-                .iter()
-                .any(|worn| matches!(worn.as_str(), "tunic" | "robe" | "cloak" | "breastplate"));
+            let fabled = worn.iter().any(|worn| {
+                matches!(
+                    worn.as_str(),
+                    "tunic" | "robe" | "cloak" | "breastplate" | "caftan"
+                )
+            });
             let distant = worn
                 .iter()
                 .any(|worn| matches!(worn.as_str(), "suit" | "techboots"));
@@ -497,10 +510,13 @@ fn a_chosen_style_is_worn() {
                     // A wanderer's gown is a dress over no armour.
                     assert!(fabled || worn[0] == "dress", "{style:?} {n}: {worn:?}");
                 }
-                Cyberpunk | SpaceOutpost => assert!(distant, "{style:?} {n}: {worn:?}"),
+                Cyberpunk => assert!(distant, "{style:?} {n}: {worn:?}"),
+                SpaceOutpost => {
+                    assert!(distant || worn[2] == "jumpsuit", "{style:?} {n}: {worn:?}")
+                }
                 // What came with the second wardrobe.
                 FeudalJapan => assert!(
-                    matches!(worn[1].as_str(), "kimono" | "gi"),
+                    matches!(worn[1].as_str(), "kimono" | "gi") || worn[2] == "hakama",
                     "{style:?} {n}: {worn:?}"
                 ),
                 Pirate => assert_eq!(worn[0], "pirate", "{style:?} {n}: {worn:?}"),

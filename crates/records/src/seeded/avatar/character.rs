@@ -394,7 +394,7 @@ impl AvatarPins {
 
     /// Pin (or clear) the chassis family. **Any** change clears the craft
     /// pin - the brief's rule, and the only consistent one: one family's
-    /// types mean nothing under another, and the three rigged families have
+    /// types mean nothing under another, and the rigged families have
     /// none at all. A no-op when unchanged.
     pub fn set_chassis(&mut self, chassis: Option<ChassisFamily>) {
         if self.chassis == chassis {
@@ -622,8 +622,9 @@ mod tests {
     /// The worst cases, MEASURED: sweeping every reachable pin set from start
     /// 0, the furthest of the 936 with a craft or a family of old walks 52 571
     /// trials (#1380), the furthest of the 216 on four legs 78 156 (#1808),
-    /// and the furthest of the 216 with wings, the rarest family, 92 640
-    /// (#1882), 4.6 % of `PIN_HUNT_CAP`. The assertion is the margin, not the
+    /// the furthest of the 216 with wings 92 640 (#1882), 4.6 % of
+    /// `PIN_HUNT_CAP`, and the furthest of the 216 each of the dinosaurs and of the
+    /// insects and spiders 82 396 and 81 361. The assertion is the margin, not the
     /// number: an affinity or draw change that pushed a legal
     /// set near the cap would turn a safety net into a stall on the UI thread.
     #[test]
@@ -646,6 +647,20 @@ mod tests {
             AvatarPins {
                 chassis: Some(ChassisFamily::Winged),
                 style: Some(ThemeArchetype::WildWest),
+                ornateness: Some(OrnatenessTier::Adorned),
+                wear: Some(WearTier::Battered),
+                craft: None,
+            },
+            AvatarPins {
+                chassis: Some(ChassisFamily::Dinosaur),
+                style: Some(ThemeArchetype::Steampunk),
+                ornateness: Some(OrnatenessTier::Ornate),
+                wear: Some(WearTier::Battered),
+                craft: None,
+            },
+            AvatarPins {
+                chassis: Some(ChassisFamily::Bug),
+                style: Some(ThemeArchetype::AlienMonolithic),
                 ornateness: Some(OrnatenessTier::Adorned),
                 wear: Some(WearTier::Battered),
                 craft: None,

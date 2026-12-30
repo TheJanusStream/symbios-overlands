@@ -259,15 +259,16 @@ pub(super) struct RiggedTrail {
     aloft: aloft::Aloft,
 }
 
-/// Whether `rig` stands on four legs: the engine's own test of a beast, which
-/// it keeps to itself. Asked only of where a body stands (`underfoot`): a
-/// beast, and a winged body a bat or a glider leads, stand on four legs on the
+/// Whether `rig` stands on the ground as it lies, and not on a level floor under
+/// its chassis. Asked only of where a body stands (`underfoot`): a
+/// beast on four legs, a dinosaur striding on two under a level trunk, an insect
+/// and a spider, and a winged body a bat or a glider leads, stand on the
 /// terrain's own ground, and a bird on two on the level floor as a person does
 /// (the owner's decision on #1875). Whatever asks what KIND of body it is asks
 /// [`crate::pds::avatar::RiggedKind::of_rig`], which this cannot answer: it
 /// reads a bat as a beast and a bird as a person.
-pub(super) fn stands_on_four(rig: &symbios_avatar::Rig) -> bool {
-    rig.ground_contacts().len() == 4
+pub(super) fn follows_the_ground(rig: &symbios_avatar::Rig) -> bool {
+    rig.ground_contacts().len() == 4 || rig.strides() || rig.crawl.is_some()
 }
 
 /// The next idle-and-blink seed for a body about to join the room.
