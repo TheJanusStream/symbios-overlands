@@ -2636,6 +2636,36 @@ fn a_chassis_is_sampled_where_it_is_drawn_this_frame() {
     }
 }
 
+/// **The render tool sets a person down on what is built over the land**
+/// (#2059): on a lane 15 cm over the terrain a person's soles are at its top,
+/// where they stood ankle deep in it, and on the land beside it a person is
+/// left on the raw ground.
+#[test]
+fn a_person_is_set_down_on_a_lane_and_left_on_the_land_beside_it() {
+    const TOP: f32 = 0.15;
+    let lane = block(Vec3::new(-2.0, -0.5, -8.0), Vec3::new(2.0, TOP, 8.0));
+    let mut app = grounded(&|_, _| 0.0, &[lane]);
+    let rig = built(&engine_default_for_did("did:plc:lane-person"), 64).rig;
+    let mut set_down = |x: f32| {
+        let rig = rig.clone();
+        app.world_mut()
+            .run_system_once(move |underfoot: crate::player::Underfoot| {
+                let on = GlobalTransform::from(Transform::from_xyz(x, 0.0, 0.0));
+                let root = on.mul_transform(crate::player::visuals::rigged_root_transform(0.0));
+                underfoot.set_down(&rig, &root)
+            })
+            .expect("the cast runs")
+    };
+    let (fell, rests) = set_down(0.0).expect("on the lane, and not set down on it");
+    assert_eq!(rests, crate::player::RestsOn::Structure);
+    assert!(
+        (fell + TOP).abs() < 5e-3,
+        "set down {:.3} m over the land, and the lane's top is at {TOP}",
+        -fell
+    );
+    assert_eq!(set_down(6.0), None, "on the land, and not left on it");
+}
+
 /// One pass of a beast walking a line, set down each frame as the render
 /// tool's walker is ([`crate::player::Underfoot::set_down`]), and the worst
 /// one-frame rise or fall of a planted foot: on the frames its patch came or

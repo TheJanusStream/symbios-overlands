@@ -800,7 +800,8 @@ through the game's own camera behind the walker, coming in under a roof, and
 camera takes to turn after the walk (0 never turns it), and `--game-camera-log
 FILE` writes a line of numbers a step. The walkers are
 driven by the same `Drive` / `AvatarDriver` pair the game hangs a local
-player on, on the real heightmap, and they start walking `--walker-lead`
+player on, on the real heightmap and the roads and decks built over it, and
+they start walking `--walker-lead`
 seconds (default 1.5) before the first captured frame so a clip opens
 mid-stride. They set off at their pace at once, which the engine reads as a
 body that was always walking; `--walker-ramp` sets them off from standing as
@@ -824,7 +825,10 @@ file or a recipe, as for `--driver`, and the place is where the body is on the
 first frame, looking along the compass bearing. It stands there, unless
 `walk=1.2` gives it a pace; `for=3` stops it after three seconds, and
 `do=Head_Nod@3.5` is a gesture at that second, as many as wanted (a body starts
-one every two seconds at most, so a closer one waits). The cast
+one every two seconds at most, so a closer one waits). A place of three
+numbers, `x,y,z`, says about how high the floor is as well: a body is set down
+on what lies up to a step over the land, and a bridge or a path over water is
+higher. The cast
 stands beside a `--walker`, a `--driver` or nobody, and in the last case
 `--focus walker` follows the first of it. So the lead comes down the lane and
 the steward at its side nods:

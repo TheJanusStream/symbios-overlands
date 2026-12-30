@@ -243,6 +243,9 @@ pub(super) struct Walker {
     /// the next frame's cast down starts over: a walker on a pad stays on it
     /// wherever the terrain under it falls away.
     rested: Option<f32>,
+    /// About how high its floor is, where it was said ([`Way::over`]): what it
+    /// is set down from as long as it rested on nothing the frame before.
+    over: Option<f32>,
 }
 
 impl Walker {
@@ -712,6 +715,7 @@ pub(super) fn spawn_walker(
             dressed,
             &Way {
                 from: from2,
+                over: None,
                 dir: dir2,
                 face: spec.face,
                 pace: spec.pace,
@@ -742,6 +746,9 @@ pub(super) struct Dressed {
 /// How one body goes: what a [`Walker`] is made of beside the body itself.
 pub(super) struct Way {
     pub(super) from: Vec2,
+    /// About how high what it stands on is, where that is more than a step
+    /// over the land: a bridge, an upper floor, a path over water.
+    pub(super) over: Option<f32>,
     pub(super) dir: Vec2,
     /// How far it faces to the left of its line, radians (`--walker-face`).
     pub(super) face: f32,
@@ -886,6 +893,7 @@ pub(super) fn spawn_one_walker(
         root,
         lead: way.lead,
         rested: None,
+        over: way.over,
     });
     info!(
         "walker {}: from ({:.1}, {:.1}) heading ({:.2}, {:.2}) at {:.2} m/s, facing {:.0} deg \
@@ -913,7 +921,9 @@ pub(super) fn spawn_one_walker(
 /// and a slope is not a jump.
 ///
 /// **A person walks the raw ground** - the heightmap under its centre, where
-/// an upright capsule's round end rests on a slope. **A beast rests as its
+/// an upright capsule's round end rests on a slope - **and what is built over
+/// it** (#2059): on a road, a deck or a platform its soles are at the top, as
+/// the game's own chassis stands there. **A beast rests as its
 /// chassis does** (#1833): its body's lying capsule, held level, cast down
 /// onto the world's colliders from a metre over the higher of the terrain
 /// under it and where it rested last frame, comes to rest on its uphill end on
@@ -973,10 +983,11 @@ pub(super) fn step_walkers(
             continue;
         };
         // Set down from over the higher of the terrain under its centre and
-        // where it rested last frame: `fell` is how far under that the capsule
+        // where it rested last frame, or the height it was given: `fell` is how far under that the capsule
         // came to rest, negative uphill.
         let rig = body.map(|body| &body.avatar.rig);
-        let over = walker.rested.map_or(ground, |rested| rested.max(ground));
+        let high = walker.rested.or(walker.over);
+        let over = high.map_or(ground, |high| high.max(ground));
         let set_down = rig.and_then(|rig| {
             underfoot.set_down(
                 rig,

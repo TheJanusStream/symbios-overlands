@@ -319,6 +319,16 @@ const SET_DOWN_RISE: f32 = 1.0;
 #[cfg(not(target_arch = "wasm32"))]
 const SET_DOWN_FALL: f32 = 100.0;
 
+/// The radius of the round end a body on two feet stands on, metres: the
+/// chassis' own rule for a person, about a tenth of the stature
+/// ([`crate::pds::avatar::locomotion::fit_on_foot`]), read off how high the
+/// rig's joints reach, so that a small bird's is a small one.
+#[cfg(not(target_arch = "wasm32"))]
+fn upright_foot(rig: &Rig) -> f32 {
+    let top = rig.joints.iter().map(|joint| joint.position.y);
+    (top.fold(0.0, f32::max) * 0.11).clamp(0.02, 0.34)
+}
+
 /// How far under the plane of the structure a beast rests on a sample past a
 /// drop stands, metres (#1834): a deck's edge a metre up, the legs over it
 /// held at the deck's plane. The owner's decision; the other way is the
@@ -2201,17 +2211,30 @@ impl Underfoot<'_, '_> {
     /// Where the render tool's walker posed at `root` - over the terrain under
     /// its centre, or where it rested last frame if that is higher - comes to
     /// rest, as a game chassis rests (#1833): how far under `root` its body's
-    /// lying capsule comes to rest cast down from [`SET_DOWN_RISE`] over it,
-    /// and what it rests on there. `None` for a body that is not a beast,
-    /// which walks the raw ground, and before the physics has a collider to
-    /// rest on within [`SET_DOWN_FALL`].
+    /// capsule comes to rest cast down from [`SET_DOWN_RISE`] over it, and what
+    /// it rests on there. A beast's is its lying capsule. A body on two feet -
+    /// a person, a bird - stands on the round end of an upright one, and is
+    /// answered only where that rests on a static structure (#2059): a road, a
+    /// deck, a platform, which would swallow its feet if it walked the land
+    /// under it. `None` for it on the terrain, where it walks the raw ground,
+    /// and for any body before the physics has a collider to rest on within
+    /// [`SET_DOWN_FALL`].
     #[cfg(not(target_arch = "wasm32"))]
     pub fn set_down(&self, rig: &Rig, root: &GlobalTransform) -> Option<(f32, RestsOn)> {
-        if !follows_the_ground(rig) {
-            return None;
+        if follows_the_ground(rig) {
+            let capsule = LyingCapsule::of(rig)?.collider();
+            return self.rest_of(&capsule, root, SET_DOWN_RISE, SET_DOWN_FALL, None);
         }
-        let capsule = LyingCapsule::of(rig)?.collider();
-        self.rest_of(&capsule, root, SET_DOWN_RISE, SET_DOWN_FALL, None)
+        let foot = upright_foot(rig);
+        let at = root.mul_transform(Transform::from_xyz(0.0, foot, 0.0));
+        self.rest_of(
+            &Collider::sphere(foot),
+            &at,
+            SET_DOWN_RISE,
+            SET_DOWN_FALL,
+            None,
+        )
+        .filter(|(_, rests)| *rests == RestsOn::Structure)
     }
 
     /// Every static solid that is not the terrain with some of its shape in

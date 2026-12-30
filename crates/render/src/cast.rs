@@ -31,6 +31,9 @@ pub(super) struct Member {
     pub(super) who: String,
     /// Where it is on the first frame, `x,z`.
     at: Vec2,
+    /// About how high what it stands on is (`x,y,z`), where that is more than
+    /// a step over the land: a bridge, an upper floor, a path over water.
+    over: Option<f32>,
     /// The compass bearing it looks along, degrees: north (-Z) 0, east 90.
     bearing: f32,
     /// Its pace along that bearing (m/s); 0 stands.
@@ -43,7 +46,8 @@ pub(super) struct Member {
 
 impl Member {
     /// `WHO x,z>BEARING [walk=PACE] [for=SECONDS] [do=GESTURE@SECOND]...`,
-    /// a gesture's spaces as `_`.
+    /// a gesture's spaces as `_`, and the place `x,y,z` for a body on
+    /// something high over the land.
     pub(super) fn read(said: &str) -> Result<Self, String> {
         let mut words = said.split_whitespace();
         let who = words.next().ok_or("nobody named")?.to_owned();
@@ -51,15 +55,18 @@ impl Member {
             .next()
             .ok_or_else(|| format!("{who}: no place - WHO x,z>BEARING"))?;
         let (at, bearing) = place.split_once('>').unwrap_or((place, "0"));
-        let at = at
-            .split_once(',')
-            .and_then(|(x, z)| Some(Vec2::new(number(x)?, number(z)?)))
-            .ok_or_else(|| format!("{place:?}: not a place, x,z>BEARING"))?;
+        let numbers: Option<Vec<f32>> = at.split(',').map(number).collect();
+        let (at, over) = match numbers.as_deref() {
+            Some(&[x, z]) => (Vec2::new(x, z), None),
+            Some(&[x, y, z]) => (Vec2::new(x, z), Some(y)),
+            _ => return Err(format!("{place:?}: not a place, x,z>BEARING")),
+        };
         let bearing =
             number(bearing).ok_or_else(|| format!("{place:?}: {bearing:?} is no bearing"))?;
         let mut member = Self {
             who,
             at,
+            over,
             bearing,
             pace: 0.0,
             stops: None,
@@ -162,6 +169,7 @@ pub(super) fn spawn(
             },
             &Way {
                 from: member.at - dir * member.pace * MID_STRIDE,
+                over: member.over,
                 dir,
                 face: 0.0,
                 pace: member.pace,
@@ -227,7 +235,7 @@ mod tests {
         )
         .expect("it reads");
         assert_eq!(member.who, "7:kind=person,strange=0.8");
-        assert_eq!(member.at, Vec2::new(28.0, -1.6));
+        assert_eq!((member.at, member.over), (Vec2::new(28.0, -1.6), None));
         assert_eq!((member.pace, member.stops), (1.2, Some(3.0)));
         assert_eq!(
             member.cues,
@@ -238,11 +246,14 @@ mod tests {
         let north = Member::read("a.json 0,0").expect("a bearing may be left out");
         assert!((north.dir() - Vec2::NEG_Y).length() < 1e-6);
         assert_eq!(north.pace, 0.0);
+        let high = Member::read("a.json 3,8.5,-2>10").expect("a height reads");
+        assert_eq!((high.at, high.over), (Vec2::new(3.0, -2.0), Some(8.5)));
         for bad in [
             "",
             "a.json",
             "a.json 3",
             "a.json 1,2>x",
+            "a.json 1,2,3,4",
             "a.json 1,2 walk=-1",
             "a.json 1,2 do=@2",
             "a.json 1,2 sings",

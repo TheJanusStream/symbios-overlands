@@ -858,7 +858,8 @@ struct WalkerArgs {
     /// rests, its lying capsule on its uphill end, and one resting on the
     /// terrain alone stands on the terrain under it, one on a static
     /// structure on the structure, as in the game (#1833, #1834); see
-    /// `--walker-level`.
+    /// `--walker-level`. A person walks the terrain, and a road or a deck
+    /// built over it (#2059).
     /// The world runs avian while anything walks, for the walkers to rest on.
     #[arg(long, value_name = "SEED|RECIPE", action = clap::ArgAction::Append)]
     walker: Vec<String>,
@@ -877,7 +878,9 @@ struct WalkerArgs {
     /// place where it is on the first frame and the compass bearing it looks
     /// along. Then `walk=1.2` for a pace along that bearing (it stands
     /// without), `for=3` to stop after three seconds, and `do=Greeting@3.5`
-    /// for a gesture at that second, as many as wanted. `--focus walker`
+    /// for a gesture at that second, as many as wanted. A place of three
+    /// numbers, `x,y,z`, is about how high the floor is too: a bridge or a
+    /// path over water, more than a step over the land. `--focus walker`
     /// follows the first of them where nobody walks.
     #[arg(long, value_name = "MEMBER", requires = "world", action = clap::ArgAction::Append)]
     cast: Vec<String>,
