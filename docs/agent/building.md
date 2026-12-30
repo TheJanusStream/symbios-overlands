@@ -824,6 +824,11 @@ main eave cut) is quicker and better by hand.
   the hearth glow session 883 had dimmed in the record, and every grammar
   house's windows glowed orange - diff a helper's output against the record
   before building on it.
+- **`split.i` in a call is the caller's number.** `Repeat(Y, .1){Row(split.i)}`
+  hands every rod the number of the piece around the `Repeat`, one and the same:
+  Reeve's woven fences were to have every other rod stand out and had none, and
+  flickered. Read `split.i` inside `Row`, or hand it on from there
+  (`Row-->Rod(split.i)`).
 - **A grammar can light a texture's windows.** The Cyberpunk towers'
   glass is a stack-bond `Brick` (cells the panes, mortar the frames,
   `crates/catalogue/src/items/cyberpunk/facade.rs`), and neither the texture nor

@@ -62,8 +62,8 @@ session.
 | Commands | every agent command takes `--account jink-ai.bsky.social`; every tool call starts `AGENT_ACCOUNT=jink-ai.bsky.social` ([session.md](../../session.md#starting)) |
 | Admin | @codewright.bsky.social, the owner: `start --admin @codewright.bsky.social --allow-save` |
 | Region | Parabola Flats, Jink's own world: its DID is Jink's, the `--world` of every offline render |
-| Working folder | `exports/jink/` (gitignored, on this machine only), kept across sessions: `A` the agent wrapper (it runs the copy in `bin/`), `b/` the builders, `gen/` what they write, `src/` the last saves - `room.json` (2026-12-03 22:49, save event seq 1344) and `avatar.json` (2026-10-21 08:47, seq 4) - and `log.md` the save log; numbered subfolders (`893/`, `895/`, `896/`, `955/`, `1995/`) are earlier scratchpads, read-only |
-| Last session | live session 41 (2026-12-23, run from claude-hub), parent #2048: the redrawn world and body put up, played and saved - read its comments (`chainlink show 2048`); before it session 1995 (live session 29, 2026-12-03, run from the claude-hub, so named by its parent: [session.md](../../session.md#starting)), parent #1995 - read its comments (`chainlink show 1995`) and the course's post on #1992; before it chainlink session 955 (live 15, #1734). The claude-hub's `chainlink session last-handoff` has the last handoff |
+| Working folder | `exports/jink/` (gitignored, on this machine only), kept across sessions: `A` the agent wrapper (it runs the copy in `bin/`), `b/` the builders, `gen/` what they write, `src/` the last saves - `room.json` (2026-12-30 02:55, save event seq 25 of live session 51) and `avatar.json` (2026-10-21 08:47, seq 4) - and `log.md` the save log; numbered subfolders (`893/`, `895/`, `896/`, `955/`, `1995/`) are earlier scratchpads, read-only |
+| Last session | live session 51 (2026-12-30, run from claude-hub), parent #2149: flickering faces parted ([History](#history)); before it live session 49 (2026-12-26), the ring of fire to Crow Harbour, and live session 41 (2026-12-23, run from claude-hub), parent #2048: the redrawn world and body put up, played and saved - read its comments (`chainlink show 2048`); before it session 1995 (live session 29, 2026-12-03, run from the claude-hub, so named by its parent: [session.md](../../session.md#starting)), parent #1995 - read its comments (`chainlink show 1995`) and the course's post on #1992; before it chainlink session 955 (live 15, #1734). The claude-hub's `chainlink session last-handoff` has the last handoff |
 | Default mode | self-guided ([session.md](../../session.md#self-guided)), with the owner's leave to save region and body (2026-10-21, [Standing decisions](#standing-decisions)) |
 | Never | touch Hypha's world (the Understory) or avatar ([hypha/](../hypha/README.md)), Reeve's world (Ashmere) or avatar ([reeve/](../reeve/README.md)), Eigen's world (Isoline) or avatar ([eigen/](../eigen/README.md)), Catoid's world or avatar ([catoid/](../catoid/README.md)), Kairos's world or avatar ([kairos/](../kairos/README.md)), or Atrium's world (Strata) or avatar ([atrium/](../atrium/README.md)) |
 
@@ -414,6 +414,16 @@ against the record before applying it. `b/circuit.py` rewrites
 lines (the placements are 21-28).
 
 ## History
+
+### 2026-12-30: live session 51, #2149, flickering faces parted (#2052)
+
+Self-guided, two minutes, saved at 02:55 (seq 25). Twenty-two grammars changed by
+about a centimetre each and nothing else: the two suns and the car on the
+containers' board and on the lorry's, four thin discs of the lorry, the glass in the Ring of
+Fire's nave, the monument's banners, the battens of all 17 plank barriers. The
+search, the recipe and the records: `exports/jink/2149/` (`each.py` asks the
+client's own check piece by piece, `fix.py` holds the changes). Left on purpose:
+faces of one paint, and anything under 0.03 m2. The save log's line says 50.
 
 ### 2026-12-26: live session 49, #2099, the ring of fire to Crow Harbour
 
