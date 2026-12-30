@@ -326,7 +326,7 @@ mod placeholder;
 mod tests;
 mod underfoot;
 
-#[cfg(test)]
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) use build::install_built_body;
 pub(super) use build::{kick_rigged_builds, land_rigged_builds};
 #[cfg(test)]

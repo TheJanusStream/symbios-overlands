@@ -422,13 +422,53 @@ pub fn register_headless_car(app: &mut App) {
         .add_systems(Update, gait::animate_avatar_gait);
 }
 
-/// The set [`register_headless_car`] puts the car's systems in, so a caller
-/// can press its keys before them.
+/// A body on foot driven in an app that is not the game (#2059), as
+/// [`register_headless_car`] drives a car: the game's own fixed-step flight and
+/// walk in [`PlayerPlugin`]'s order, and in `Update` the fill that tells the drawn
+/// body what its chassis does.
+///
+/// A jump is latched on the fixed step, where a tool holds its keys, and not in
+/// `Update`, where a player's arrive.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn register_headless_walker(app: &mut App) {
+    app.init_resource::<RigHold>()
+        .init_resource::<humanoid::JumpQueued>()
+        .init_resource::<WalksToward>()
+        .add_systems(
+            FixedUpdate,
+            (
+                preset::sync_chassis,
+                humanoid::latch_jump_input,
+                flight::read_flight_keys,
+                flight::fly_on_foot,
+                humanoid::end_lying_turns,
+                humanoid::apply_humanoid_walk,
+                footing::stand_on_slopes,
+                humanoid::clear_jump_queue,
+            )
+                .chain()
+                .in_set(HeadlessCarSystems),
+        )
+        .add_systems(
+            Update,
+            rigged::fill_rigged_drive
+                .before(bevy_symbios_avatar::drive_avatar_bodies)
+                .in_set(bevy_symbios_avatar::AvatarSystems::Animate),
+        );
+}
+
+/// The way a body on foot is sent by W, in place of the world camera's (#2059):
+/// a film's camera stands where the shot wants it, not behind the body.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub struct WalksToward(pub Quat);
+
+/// The set [`register_headless_car`] and [`register_headless_walker`] put their
+/// systems in, so a caller can press its keys before them.
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct HeadlessCarSystems;
 
-/// The chassis of a car driven in an app that is not the game (#1546): the
+/// The chassis of a body driven in an app that is not the game (#1546): the
 /// local player's root bundle and the physics of `locomotion`'s preset, as
 /// `spawn::spawn_local_player` assembles them, at `at`, and - for a car - the
 /// gait the game attaches to a signed-in player's own car
@@ -449,6 +489,34 @@ pub fn spawn_headless_chassis(
             .insert(gait::GaitAnimation::for_did(did, gait::GaitMode::Skiff));
     }
     entity
+}
+
+/// Hang `avatar` under `chassis` as the game hangs a player's (#2059), its feet
+/// where a body of `record` has them. Returns the drawn body's root.
+#[cfg(not(target_arch = "wasm32"))]
+#[allow(clippy::too_many_arguments)]
+pub fn hang_headless_body(
+    commands: &mut Commands,
+    chassis: Entity,
+    record: &crate::pds::AvatarRecord,
+    avatar: symbios_avatar::Avatar,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    images: &mut Assets<Image>,
+    bindposes: &mut Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>,
+) -> Entity {
+    let offset = visuals::rigged_root_offset(record);
+    rigged::install_built_body(
+        commands,
+        chassis,
+        offset,
+        avatar,
+        &[],
+        meshes,
+        materials,
+        images,
+        bindposes,
+    )
 }
 
 /// Avian, as every world here runs it: its plugins with contact recycling

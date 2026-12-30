@@ -54,11 +54,16 @@ at a time, change any line of one, lock what you like and roll the rest, and
 walk through it before you decide. Each has places to find at the end of a
 trail, and every second one a game to play.*
 
-![The window for new avatars: nine figures with their names - oneself, a light plane, a zeppelin, a helicopter, a songbird, a sloop, a biplane, a wagon, somebody with a butterfly's wings - the picked one larger at the right, and at the left the lines it is made of, each with a drop-down, a die and a lock](docs/media/editor-new-avatar.png)
+![The window for new avatars: nine figures with their names - a light plane, a honeybee, an autogyro, a balloon, a sloop, a wagon, somebody in a robe, a peacock and a white camel - the camel, which is picked, larger at the right, and at the left the lines it is made of, each with a drop-down, a die and a lock](docs/media/editor-new-avatar.png)
 
-*You too can be anything. Look at nine at a time, choose the hair, the coat
-or the paint by name, lock what you like and roll the rest, and try one on
-before you decide.*
+*You too can be anything: a person, an animal, a dinosaur, a beetle or a
+boat. Look at nine at a time, choose the hair, the coat or the paint by name,
+lock what you like and roll the rest, and try one on before you decide.*
+
+![A griffin with a white eagle's head runs across a castle square between blossom trees, spreads its wings, takes off and passes over the camera](docs/media/flight.gif)
+
+*Whatever can fly takes off from a walk: griffins, dragons, birds, bats,
+butterflies, and a person who chose to have wings.*
 
 ![A thatched lean-to with its transform gizmo and the World Editor's Placements list: the pointer drags a gizmo arrow and the whole lean-to slides across the clearing, then clicks Undo and the lean-to is back](docs/media/editor-move.gif)
 
@@ -77,7 +82,7 @@ the ground, and it is built where you let go.*
 themes. The plants are in there too, grown from grammars rather than
 modelled.*
 
-![Two people, a tabby cat and a small bird walking together through a flowering meadow up to a world's gateway, a wooden arch hung with lanterns](docs/media/walker.gif)
+![Two people, a tabby cat and a triceratops walking together through a flowering meadow up to a world's gateway, a wooden arch hung with lanterns](docs/media/walker.gif)
 
 *Friends in one world, walking up to its gateway together. Step through it
 and it lists the owner's friends' worlds; every body is its owner's in every
@@ -88,9 +93,9 @@ who is the cat.
 
 Every picture on this page was rendered by the project's own headless tool:
 Ashmere, the Understory and Purlieu from their owners' saved records, the
-world with the pier from its seed, the buildings from the catalogue, and the
-editing shots in the game's own editor, signed in offline as the world's owner
-and driven by a scripted pointer. Nothing is hand-modelled. The terrain, the
+worlds with the pier and the castle from their seeds, the buildings from the
+catalogue, and the editing shots in the game's own editor, signed in offline as
+the world's owner and driven by a scripted pointer. Nothing is hand-modelled. The terrain, the
 buildings, the plants, the beasts and the body are all grown from a recipe.
 
 ## What stays free, and how it is made
@@ -188,21 +193,26 @@ pointer. A path, a fence, a hedge, a row of trees or of lamps is laid by clickin
 where it goes, and stays one thing whose corners you can drag. Signs say what
 you write on them, and a street house has dials for its floors and its shops.
 
-**Avatars are recipes too.** Your body is one of two kinds, and either rides
-one of five physics presets - `HoverBoat`, `Humanoid`, `Airplane`, `Helicopter`
-or `Car`. Vehicles - hover-boats, airships, land-skiffs, helicopters, airplanes - are generator trees
-built from the same vocabulary the world is. People are parametric skinned
-bodies from the `symbios-avatar` engine, grown from one figure taken from a free
+**Avatars are recipes too.** You are a vehicle, a person or an animal, and
+each moves the way it is built: a boat floats, a car drives, a plane flies, and
+whatever can fly takes off from a walk. Vehicles - hover-boats, airships,
+land-skiffs, helicopters, airplanes - are generator trees built from the same
+vocabulary the world is. People and animals are parametric skinned bodies from
+the `symbios-avatar` engine. People are grown from one figure taken from a free
 scan model: well over a hundred sliders that run from true to life to comically
-out of proportion, hair cut on your own head, clothes in four layers whose
-skirts and cloaks swing with your step, and three dozen kinds of extras, from
-antlers and fangs to wings and glowing runes. Every motion is computed rather
-than played back - the walk, the run, the jump, the swim and the idle all fall
-out of what the body is doing. That body lives in a wardrobe on your PDS under a *cross-app* lexicon,
-so it is your face in any symbios application, not just this one, and you can
-hang up to sixteen props on it - anything from your inventory, pinned to a rig
-socket and nudged into place with an in-world gizmo. Visual and locomotion
-edits stream to peers as a live preview before you commit them.
+out of proportion, hair cut on your own head, a wardrobe of 88 garments and 15
+hats, skirts and cloaks that swing with your step, and three dozen kinds of
+extras, from antlers and fangs to wings and glowing runes. The animals are 129
+species, from a house cat to a brachiosaurus, with birds, dinosaurs, insects,
+spiders and a few that never lived, such as dragons; each has its own coats and
+sliders, and many can be crossed with one another. Every motion is computed
+rather than played back - the walk, the run, the jump, the swim, the flight and
+the idle all fall out of what the body is doing. That body lives in a wardrobe
+on your PDS under a *cross-app* lexicon, so it is your face in any symbios
+application, not just this one, and you can hang up to sixteen props on it -
+anything from your inventory, pinned to a rig socket and nudged into place with
+an in-world gizmo. Visual and locomotion edits stream to peers as a live
+preview before you commit them.
 
 **Sound is procedural too.** Audio is a recipe slot, not a shipped asset: the
 room carries an ambient-bed slot and every construct can carry its own

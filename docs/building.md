@@ -848,6 +848,23 @@ cargo run --profile test-release --bin render -- --world did:plc:x --world-recor
   --frames 84 --fps 30 --keep-frames --drive-log run.jsonl
 ```
 
+A body on foot is driven the same way (#2059): a person, an animal, a bird or
+an insect, on the game's own walk and flight. `--driver` then names a file with
+a rigged body or a recipe, such as `7:kind=bug/dragonfly`. W walks along the
+bearing the body looks along, which starts at `--drive-bearing` and which a
+segment can turn at 90 degrees a second (`W>120@3`); SHIFT runs, and SPACE
+jumps or takes off. In the air the keys fly it as they fly a player's body, and
+it looks where it flies. A segment can start with a gesture by the engine's
+name, spaces as underscores (`none!Open_Wings@2`). `--drive-log` then writes
+what its flight is doing in place of the wheels.
+
+```bash
+cargo run --profile test-release --bin render -- --world 7 \
+  --driver "7:kind=bug/dragonfly" --drive-from=0,30 --drive-bearing 0 \
+  --drive-keys "none@1 SPACE@1.5 W@3 W+D@2 SHIFT@2 none@2" \
+  --focus driver --dist 6 --yaw 60 --yaw-world --follow-lag 0.3 --frames 240 --fps 24
+```
+
 The camera flags it brought apply to any single-camera shot. `--focus
 driver` follows the car as `--focus walker` follows a walker, the yaw
 measured from behind it, or the world's with `--yaw-world` (a tracking shot

@@ -592,9 +592,9 @@ enum StillResting {
     Afresh,
 }
 
-/// [`install_carrying`] with nothing carried: a fresh driver, as a test lands
-/// a body it built itself, at whatever atlas it can afford.
-#[cfg(test)]
+/// [`install_carrying`] with nothing carried: a fresh driver, as a test or the
+/// film tool lands a body it built itself.
+#[cfg(not(target_arch = "wasm32"))]
 #[allow(clippy::too_many_arguments)]
 pub(in crate::player) fn install_built_body(
     commands: &mut Commands,
@@ -606,7 +606,7 @@ pub(in crate::player) fn install_built_body(
     materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
     bindposes: &mut Assets<SkinnedMeshInverseBindposes>,
-) {
+) -> Entity {
     install_carrying(
         commands,
         chassis,
@@ -619,7 +619,7 @@ pub(in crate::player) fn install_built_body(
         materials,
         images,
         bindposes,
-    );
+    )
 }
 
 /// Replace whatever rigged body stands under `chassis` with `avatar`, hung
@@ -642,6 +642,8 @@ pub(in crate::player) fn install_built_body(
 ///
 /// **A head measure the build took goes onto the root beside the body**
 /// (#1815, [`CarriedHatLine`]), for the dressing to fit a circlet to.
+///
+/// Returns the new root.
 #[allow(clippy::too_many_arguments)]
 fn install_carrying(
     commands: &mut Commands,
@@ -655,7 +657,7 @@ fn install_carrying(
     materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
     bindposes: &mut Assets<SkinnedMeshInverseBindposes>,
-) {
+) -> Entity {
     for &root in stale_roots {
         commands.entity(root).despawn();
     }
@@ -692,4 +694,5 @@ fn install_carrying(
     spawn_avatar(
         commands, root, avatar, 0.0, meshes, materials, images, bindposes,
     );
+    root
 }

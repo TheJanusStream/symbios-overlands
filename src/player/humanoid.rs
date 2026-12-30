@@ -817,6 +817,7 @@ pub(super) fn apply_humanoid_walk(
     hold: Res<super::RigHold>,
     bodies: Query<(&ChildOf, &bevy_symbios_avatar::AvatarBody), With<super::rigged::RiggedRoot>>,
     first_person: Option<Res<crate::camera::FirstPerson>>,
+    toward: Option<Res<super::WalksToward>>,
 ) {
     if traveling.is_some() {
         return;
@@ -858,7 +859,9 @@ pub(super) fn apply_humanoid_walk(
         water.0 = state;
     }
 
-    let cam_tf = camera.single().ok();
+    let cam_tf = toward
+        .map(|toward| GlobalTransform::from_rotation(toward.0))
+        .or_else(|| camera.single().ok().copied());
     let cam_forward = cam_tf.map(|t| t.forward().as_vec3()).unwrap_or(Vec3::NEG_Z);
     let cam_right_world = cam_tf.map(|t| t.right().as_vec3()).unwrap_or(Vec3::X);
     // Horizontal-plane derivatives for land/wade mode.

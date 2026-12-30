@@ -30,6 +30,12 @@
 //! owner's own car) and the contact effects the game raises for its local
 //! player ([`crate::interaction::plugin::register_headless_contacts`]) - the
 //! dust its wheels throw on dry ground, a splash in water.
+//!
+//! **A body on foot is driven the same way** (#2059): a person, an animal, a
+//! bird or an insect, out of a file or rolled from a recipe, on the game's own
+//! walk and flight ([`crate::player::register_headless_walker`]). It is sent
+//! where the drive has it look and not where the camera does: its bearing, turned
+//! by a segment's own (`W>120@3`), and in the air the way it flies.
 
 use std::io::Write;
 
@@ -38,22 +44,27 @@ use serde_json::Value;
 
 use crate::pds::avatar::AvatarBody;
 use crate::pds::{AvatarRecord, LocomotionConfig, RoomRecord};
-use crate::player::CarContact;
 use crate::player::visuals::{AvatarSpawnDeps, spawn_avatar_visuals};
+use crate::player::{CarContact, FlightMode};
 use crate::state::{CurrentRoomDid, LiveRoomRecord};
 use crate::terrain::FinishedHeightMap;
 
-use super::headless::{ClipTiming, Clock};
-use super::rigged::{kind_of, place, read_part, unwrap_answer};
+use super::headless::{ClipTiming, Clock, PendingWear};
+use super::rigged::{
+    FileBody, RiggedAvatar, RiggedBuilt, kind_of, parse_rigged, place, read_part, unwrap_answer,
+};
 
 /// Seconds the car stands on its springs after it is set down, before the
 /// drive's lead-in may start: dropped from a metre up, it has settled by
 /// then.
 pub(super) const SETTLE_S: f32 = 2.5;
 
-/// The keys a drive may name - the car's own, by the names `agent drive`
-/// gives them.
-const KEY_NAMES: [(&str, KeyCode); 7] = [
+/// How fast a body on foot is turned to a segment's bearing (degrees a second).
+const TURNS: f32 = 90.0;
+
+/// The keys a drive may name, by the names `agent drive` gives them: a car reads
+/// all but SHIFT, a body on foot all but Q and E.
+const KEY_NAMES: [(&str, KeyCode); 8] = [
     ("W", KeyCode::KeyW),
     ("A", KeyCode::KeyA),
     ("S", KeyCode::KeyS),
@@ -61,18 +72,25 @@ const KEY_NAMES: [(&str, KeyCode); 7] = [
     ("Q", KeyCode::KeyQ),
     ("E", KeyCode::KeyE),
     ("SPACE", KeyCode::Space),
+    ("SHIFT", KeyCode::ShiftLeft),
 ];
 
 /// One stretch of a drive: these keys, held for `secs` seconds.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct KeySegment {
     pub(super) keys: Vec<KeyCode>,
     pub(super) secs: f32,
+    /// The compass bearing a body on foot turns to look along.
+    pub(super) bearing: Option<f32>,
+    /// What it plays as the stretch begins, by the engine's name.
+    pub(super) gesture: Option<String>,
 }
 
 /// Parse `--drive-keys`: `KEYS@SECONDS` segments, separated by spaces or
 /// given one per flag - the keys joined by `+`, `none` for none, as
-/// `agent drive` takes them (`W@4 W+D@0.6 none@2`).
+/// `agent drive` takes them (`W@4 W+D@0.6 none@2`). For a body on foot the keys
+/// may be followed by the bearing it turns to and by a gesture, its spaces as
+/// underscores: `W>120@3`, `none!Open_Wings@2`.
 pub(super) fn parse_drive_keys(raw: &[String]) -> Result<Vec<KeySegment>, String> {
     let mut segments = Vec::new();
     for word in raw.iter().flat_map(|r| r.split_whitespace()) {
@@ -85,6 +103,21 @@ pub(super) fn parse_drive_keys(raw: &[String]) -> Result<Vec<KeySegment>, String
             .ok()
             .filter(|s| s.is_finite() && *s > 0.0)
             .ok_or_else(|| format!("{word:?}: {secs:?} is not a positive number of seconds"))?;
+        let (keys, gesture) = match keys.split_once('!') {
+            Some((keys, name)) if !name.is_empty() => (keys, Some(name.replace('_', " "))),
+            Some(_) => return Err(format!("{word:?}: no gesture after the !")),
+            None => (keys, None),
+        };
+        let (keys, bearing) = match keys.split_once('>') {
+            Some((keys, bearing)) => {
+                let bearing = bearing.trim().parse::<f32>().ok().filter(|b| b.is_finite());
+                let bearing = bearing.ok_or_else(|| {
+                    format!("{word:?}: no bearing after the >, in degrees (W>120@3)")
+                })?;
+                (keys, Some(bearing))
+            }
+            None => (keys, None),
+        };
         let keys = keys.trim();
         let keys = if keys.is_empty() || keys.eq_ignore_ascii_case("none") {
             Vec::new()
@@ -98,7 +131,7 @@ pub(super) fn parse_drive_keys(raw: &[String]) -> Result<Vec<KeySegment>, String
                     .map(|(_, key)| *key)
                     .ok_or_else(|| {
                         format!(
-                            "{word:?}: {name:?} is not one of the car's keys, W, A, S, D, Q, E, SPACE"
+                            "{word:?}: {name:?} is not a key of a drive: W, A, S, D, Q, E, SPACE, SHIFT"
                         )
                     })?;
                 if !named.contains(&key) {
@@ -107,7 +140,12 @@ pub(super) fn parse_drive_keys(raw: &[String]) -> Result<Vec<KeySegment>, String
             }
             named
         };
-        segments.push(KeySegment { keys, secs });
+        segments.push(KeySegment {
+            keys,
+            secs,
+            bearing,
+            gesture,
+        });
     }
     if segments.is_empty() {
         return Err(
@@ -117,11 +155,35 @@ pub(super) fn parse_drive_keys(raw: &[String]) -> Result<Vec<KeySegment>, String
     Ok(segments)
 }
 
-/// `--driver`: the car, where it starts and what its driver presses.
+/// Whether the body `locomotion` moves can do what `segments` ask of it: a car has
+/// no gestures and turns with its wheels, and nothing on foot reads Q or E.
+pub(super) fn can_be_driven(
+    locomotion: &LocomotionConfig,
+    segments: &[KeySegment],
+) -> Result<(), String> {
+    let on_foot = matches!(locomotion, LocomotionConfig::Humanoid(_));
+    let idle: &[(&str, KeyCode)] = if on_foot {
+        &[("Q", KeyCode::KeyQ), ("E", KeyCode::KeyE)]
+    } else {
+        &[("SHIFT", KeyCode::ShiftLeft)]
+    };
+    for segment in segments {
+        if let Some((name, _)) = idle.iter().find(|(_, key)| segment.keys.contains(key)) {
+            return Err(format!("{name} does nothing on this body"));
+        }
+        if !on_foot && (segment.bearing.is_some() || segment.gesture.is_some()) {
+            return Err("a car has no bearing to turn to (>) and no gesture (!)".to_owned());
+        }
+    }
+    Ok(())
+}
+
+/// `--driver`: the car or the body on foot, where it starts and what its driver
+/// presses.
 #[derive(Resource, Clone, Debug)]
 pub(super) struct DriverSpec {
-    /// The avatar the car is - a generator body on car locomotion -
-    /// sanitised as the game sanitises an avatar it fetches.
+    /// The avatar driven - a generator body on car locomotion, or a rigged one on
+    /// foot - sanitised as the game sanitises an avatar it fetches.
     pub(super) record: AvatarRecord,
     /// Where the car is set down, `x,z`; the record's landing when absent.
     pub(super) from: Option<[f32; 2]>,
@@ -140,22 +202,30 @@ pub(super) struct DriverSpec {
 }
 
 impl DriverSpec {
-    /// The keys held on physics step `step` of the drive, steps of `hz` a
-    /// second counted from its first: each segment's own for its seconds
-    /// rounded to whole steps, end to end, and none before the first or after
-    /// the last.
-    pub(super) fn keys_at_step(&self, step: i64, hz: f64) -> &[KeyCode] {
+    /// Whether it walks, and is not a car.
+    fn on_foot(&self) -> bool {
+        matches!(self.record.locomotion, LocomotionConfig::Humanoid(_))
+    }
+
+    /// The segment of physics step `step` of the drive, steps of `hz` a second
+    /// counted from its first: each for its seconds rounded to whole steps, end to
+    /// end, and none before the first or after the last.
+    fn segment_at_step(&self, step: i64, hz: f64) -> Option<usize> {
         if step < 0 {
-            return &[];
+            return None;
         }
         let mut end = 0.0;
-        for segment in &self.keys {
+        self.keys.iter().position(|segment| {
             end += f64::from(segment.secs);
-            if step < (end * hz).round() as i64 {
-                return &segment.keys;
-            }
-        }
-        &[]
+            step < (end * hz).round() as i64
+        })
+    }
+
+    /// The keys held on physics step `step` ([`Self::segment_at_step`]).
+    #[cfg(test)]
+    fn keys_at_step(&self, step: i64, hz: f64) -> &[KeyCode] {
+        self.segment_at_step(step, hz)
+            .map_or(&[], |nth| &self.keys[nth].keys)
     }
 
     /// Seconds of warm-up the car needs before the first captured frame:
@@ -165,16 +235,41 @@ impl DriverSpec {
     }
 }
 
-/// The avatar in the file at `path`, which must be a car: `{record, ...}`
-/// as `rec.py pull avatar` writes it, or an `agent avatar get ""` answer.
-pub(super) fn read_driver(path: &str) -> Result<AvatarRecord, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read it: {e}"))?;
+/// The avatar `said` names, which must be a car or go on foot: a file,
+/// `{record, ...}` as `rec.py pull avatar` writes it or an `agent avatar get ""`
+/// answer, or a recipe (`7:kind=bug/dragonfly`).
+pub(super) fn read_driver(said: &str) -> Result<RiggedAvatar, String> {
+    let text = match std::fs::read_to_string(said) {
+        Ok(text) => text,
+        Err(e) => {
+            let recipe = crate::seeded::AvatarRecipe::read(said)
+                .map_err(|recipe| format!("neither a file ({e}) nor a recipe ({recipe})"))?;
+            return drivable(crate::vehicles::avatar_for_recipe(&recipe));
+        }
+    };
     parse_driver(&text)
 }
 
-/// The car avatar in `text` (see [`read_driver`]), sanitised as the game
+/// `record` to be driven, if it is a car or goes on foot.
+fn drivable(record: AvatarRecord) -> Result<RiggedAvatar, String> {
+    match (&record.body, &record.locomotion) {
+        (AvatarBody::Generator(_), LocomotionConfig::Car(_))
+        | (AvatarBody::Rigged(_), LocomotionConfig::Humanoid(_)) => Ok(RiggedAvatar {
+            record,
+            unworn: Vec::new(),
+            unread: Vec::new(),
+        }),
+        _ => Err(
+            "/record/locomotion: neither a car nor a body on foot - `--driver` drives a body on \
+             wheels with the car's systems, and a rigged one with the walk's and the flight's"
+                .to_owned(),
+        ),
+    }
+}
+
+/// The avatar in `text` (see [`read_driver`]), sanitised as the game
 /// sanitises a fetched one. A refusal names the JSON pointer that is wrong.
-pub(super) fn parse_driver(text: &str) -> Result<AvatarRecord, String> {
+pub(super) fn parse_driver(text: &str) -> Result<RiggedAvatar, String> {
     let document: Value = serde_json::from_str(text).map_err(|e| format!("not JSON: {e}"))?;
     let (avatar, at) = unwrap_answer(document)?;
     let Value::Object(mut parts) = avatar else {
@@ -189,33 +284,42 @@ pub(super) fn parse_driver(text: &str) -> Result<AvatarRecord, String> {
         .ok_or_else(|| format!("{at}/record: missing - the avatar record"))?;
     let mut record: AvatarRecord =
         read_part(&record_json, &format!("{at}/record"), "an avatar record")?;
-    if !matches!(record.body, AvatarBody::Generator(_)) {
-        return Err(format!(
-            "{at}/record/body: not a generator body - a car's body is a tree of parts; a \
-             rigged person walks (`--walker-avatar`)"
-        ));
-    }
-    if !matches!(record.locomotion, LocomotionConfig::Car(_)) {
-        return Err(format!(
-            "{at}/record/locomotion: not a car - `--driver` drives a body on wheels, with \
-             the car's systems"
-        ));
+    if matches!(record.body, AvatarBody::Rigged(_)) {
+        let avatar = parse_rigged(text)?;
+        let read = drivable(avatar.record).map_err(|e| format!("{at}{e}"))?;
+        return Ok(RiggedAvatar {
+            unworn: avatar.unworn,
+            unread: avatar.unread,
+            ..read
+        });
     }
     record.sanitize();
-    Ok(record)
+    drivable(record).map_err(|e| format!("{at}{e}"))
 }
 
-/// Register the driven car on a `--world` app: avian's physics over the
-/// compiled world's colliders, the game's car systems with the avatar as the
-/// local player's record they read, the keys pressed before them on every
-/// physics step, the log after it, and the car set down once the world has
-/// settled.
-pub(super) fn register(app: &mut App, spec: DriverSpec) {
+/// The body of a driver on foot, built before the world compiles.
+#[derive(Resource)]
+pub(super) struct DriverBody(FileBody);
+
+/// Register the driven body on a `--world` app: avian's physics over the
+/// compiled world's colliders, the game's car systems - or its walk and its
+/// flight, for the `body` of one on foot - with the avatar as the local player's
+/// record they read, the keys pressed before them on every physics step, the log
+/// after it, and the body set down once the world has settled.
+pub(super) fn register(app: &mut App, spec: DriverSpec, body: Option<RiggedBuilt>) {
+    let on_foot = spec.on_foot();
     app.add_plugins(crate::player::GamePhysics)
         .init_resource::<ButtonInput<KeyCode>>()
         .insert_resource(crate::state::LiveAvatarRecord(spec.record.clone()))
         .insert_resource(spec);
-    crate::player::register_headless_car(app);
+    if let Some(body) = body {
+        app.insert_resource(DriverBody(FileBody::new(body)));
+    }
+    if on_foot {
+        crate::player::register_headless_walker(app);
+    } else {
+        crate::player::register_headless_car(app);
+    }
     crate::interaction::plugin::register_headless_contacts(app);
     app.add_systems(
         FixedUpdate,
@@ -225,13 +329,17 @@ pub(super) fn register(app: &mut App, spec: DriverSpec) {
     .add_systems(Update, spawn_driver.run_if(resource_exists::<ClipTiming>));
 }
 
-/// The driven car's chassis.
+/// The driven body's chassis.
 #[derive(Component)]
 pub(super) struct Driver {
     /// The fixed clock's step the drive's first segment starts on.
     start_step: i64,
     /// The keys pressed now.
     held: Vec<KeyCode>,
+    /// The segment it is in.
+    segment: Option<usize>,
+    /// The way W sends a body on foot, as a turn about Y (radians).
+    looks: f32,
 }
 
 /// The fixed clock's step `time` is on, and its rate: whole steps of its
@@ -268,10 +376,15 @@ fn start_pose(spec: &DriverSpec, room: &RoomRecord, heightmap: &FinishedHeightMa
         .map(|b| -b)
         .or_else(|| landing.map(|l| l.yaw_deg.0))
         .unwrap_or(0.0);
-    let tilt = Quat::from_rotation_arc(Vec3::Y, heightmap.normal_at(x, z));
-    let y = pinned.unwrap_or_else(|| {
-        heightmap.world_height_at(x, z) + crate::basis::bodies::SPAWN_HEIGHT_OFFSET
-    });
+    // On foot it stands up straight, as high as its body needs.
+    let (tilt, up) = if spec.on_foot() {
+        let up = crate::player::set_down_height(&spec.record.locomotion);
+        (Quat::IDENTITY, up)
+    } else {
+        let tilt = Quat::from_rotation_arc(Vec3::Y, heightmap.normal_at(x, z));
+        (tilt, crate::basis::bodies::SPAWN_HEIGHT_OFFSET)
+    };
+    let y = pinned.unwrap_or_else(|| heightmap.world_height_at(x, z) + up);
     Transform::from_xyz(x, y, z).with_rotation(tilt * crate::pds::room::spawn_facing(yaw_deg))
 }
 
@@ -287,9 +400,11 @@ pub(super) fn spawn_driver(
     room: (Res<LiveRoomRecord>, Res<CurrentRoomDid>),
     heightmap: Res<FinishedHeightMap>,
     existing: Query<(), With<Driver>>,
+    body: Option<Res<DriverBody>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
+    mut bindposes: ResMut<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>,
     mut deps: AvatarSpawnDeps,
 ) {
     if !existing.is_empty() {
@@ -299,6 +414,30 @@ pub(super) fn spawn_driver(
     let at = start_pose(&spec, &room.0, &heightmap);
     let chassis =
         crate::player::spawn_headless_chassis(&mut commands, at, &spec.record.locomotion, &did.0);
+    let mut eyes = crate::camera::EyeMount::of(&spec.record.locomotion, true, None);
+    if let Some(built) = body.and_then(|body| body.0.take()) {
+        let hangs = crate::player::visuals::rigged_root_transform(built.offset);
+        if let Some(eye) = crate::camera::rest_eye_line(&built.avatar) {
+            eyes = crate::camera::EyeMount::OnFoot {
+                eye: hangs.transform_point(eye),
+            };
+        }
+        let root = crate::player::hang_headless_body(
+            &mut commands,
+            chassis,
+            &spec.record,
+            built.avatar,
+            &mut meshes,
+            &mut materials,
+            &mut images,
+            &mut bindposes,
+        );
+        if !built.worn.is_empty() {
+            commands.entity(root).insert(PendingWear(built.worn));
+        }
+        commands.entity(chassis).insert(crate::grass::PartsGrass);
+    }
+    // A car's body, a tree of parts; nothing for a rigged one.
     spawn_avatar_visuals(
         &mut commands,
         chassis,
@@ -324,14 +463,12 @@ pub(super) fn spawn_driver(
     commands.entity(chassis).insert(Driver {
         start_step,
         held: Vec::new(),
+        segment: None,
+        looks: at.rotation.to_euler(EulerRot::YXZ).0,
     });
     if spec.first_person {
         commands.entity(chassis).insert((
-            super::rig::FirstPersonEyes(crate::camera::EyeMount::of(
-                &spec.record.locomotion,
-                true,
-                None,
-            )),
+            super::rig::FirstPersonEyes(eyes),
             bevy::app::Propagate(bevy::camera::visibility::RenderLayers::layer(
                 crate::config::camera::FIRST_PERSON_BODY_LAYER,
             )),
@@ -352,18 +489,44 @@ pub(super) fn spawn_driver(
 
 /// Hold the keys the drive holds now - on the physics' own step, before the
 /// car's systems read them, so a key goes down on the step its segment
-/// starts whatever the frame rate.
+/// starts whatever the frame rate. A body on foot starts the segment's gesture on
+/// that step too, and is turned to its bearing.
 pub(super) fn press_driver_keys(
     spec: Res<DriverSpec>,
     time: Res<Time>,
-    mut drivers: Query<&mut Driver>,
+    mut drivers: Query<(Entity, &mut Driver, Option<&crate::player::Flight>)>,
     mut keyboard: ResMut<ButtonInput<KeyCode>>,
+    toward: Option<ResMut<crate::player::WalksToward>>,
+    mut drawn: Query<(&ChildOf, &mut bevy_symbios_avatar::Drive)>,
 ) {
-    let Ok(mut driver) = drivers.single_mut() else {
+    let Ok((chassis, mut driver, flight)) = drivers.single_mut() else {
         return;
     };
+    // A key is just pressed for the one step it went down on.
+    keyboard.clear();
     let (step, hz) = fixed_step(&time);
-    let want = spec.keys_at_step(step - driver.start_step, hz);
+    let nth = spec.segment_at_step(step - driver.start_step, hz);
+    let segment = nth.map(|nth| &spec.keys[nth]);
+    if let Some(mut toward) = toward {
+        driver.looks = match flight.filter(|flight| flight.mode() != FlightMode::Ground) {
+            Some(flight) => flight.attitude().0,
+            None => turned(
+                driver.looks,
+                segment.and_then(|segment| segment.bearing),
+                TURNS.to_radians() / hz as f32,
+            ),
+        };
+        toward.0 = Quat::from_rotation_y(driver.looks);
+    }
+    if nth != driver.segment {
+        driver.segment = nth;
+        if let Some(gesture) = segment.and_then(|segment| segment.gesture.as_deref()) {
+            for (_, mut drive) in drawn.iter_mut().filter(|(on, _)| on.parent() == chassis) {
+                drive.gesture(gesture);
+            }
+        }
+    }
+    let want = segment.map_or(&[][..], |segment| &segment.keys);
     if want == driver.held.as_slice() {
         return;
     }
@@ -378,10 +541,21 @@ pub(super) fn press_driver_keys(
     driver.held = want.to_vec();
 }
 
+/// `looks` turned by at most `step` radians toward the compass `bearing`, the
+/// short way round; a compass counts the other way from a turn about Y.
+fn turned(looks: f32, bearing: Option<f32>, step: f32) -> f32 {
+    use std::f32::consts::{PI, TAU};
+    bearing.map_or(looks, |bearing| {
+        let short = (-bearing.to_radians() - looks + PI).rem_euclid(TAU) - PI;
+        looks + short.clamp(-step, step)
+    })
+}
+
 /// One line of `--drive-log` a physics step, after the step (`FixedLast`,
-/// once avian has moved the car): when it is
-/// (seconds into the drive), the keys, where the car is and how it moves,
-/// its compass bearing, pitch and roll, and how it stands on the ground.
+/// once avian has moved the body): when it is
+/// (seconds into the drive), the keys, where the body is and how it moves,
+/// its compass bearing, pitch and roll, and how a car stands on the ground or
+/// what a body on foot does in the air.
 #[allow(clippy::type_complexity)]
 pub(super) fn log_driver(
     spec: Res<DriverSpec>,
@@ -391,13 +565,14 @@ pub(super) fn log_driver(
         &avian3d::prelude::Position,
         &avian3d::prelude::Rotation,
         &avian3d::prelude::LinearVelocity,
-        &CarContact,
+        Option<&CarContact>,
+        Option<&crate::player::Flight>,
     )>,
 ) {
     let Some(path) = &spec.log else {
         return;
     };
-    let Ok((driver, position, rotation, velocity, contact)) = drivers.single() else {
+    let Ok((driver, position, rotation, velocity, contact, flight)) = drivers.single() else {
         return;
     };
     let (step, hz) = fixed_step(&time);
@@ -408,6 +583,7 @@ pub(super) fn log_driver(
         rotation.0,
         velocity.0,
         contact,
+        flight.map(crate::player::Flight::mode),
     );
     let written = std::fs::OpenOptions::new()
         .append(true)
@@ -426,7 +602,8 @@ fn log_line(
     at: Vec3,
     rotation: Quat,
     velocity: Vec3,
-    contact: &CarContact,
+    contact: Option<&CarContact>,
+    flight: Option<FlightMode>,
 ) -> Value {
     let forward = rotation * Vec3::NEG_Z;
     let up = rotation * Vec3::Y;
@@ -439,7 +616,7 @@ fn log_line(
         .iter()
         .filter_map(|key| KEY_NAMES.iter().find(|(_, k)| k == key).map(|(n, _)| *n))
         .collect();
-    serde_json::json!({
+    let mut line = serde_json::json!({
         "t": (t * 1000.0).round() / 1000.0,
         "keys": if names.is_empty() { "none".to_owned() } else { names.join("+") },
         "pos": [round(at.x, 3), round(at.y, 3), round(at.z, 3)],
@@ -448,10 +625,16 @@ fn log_line(
         "bearing": round(forward.x.atan2(-forward.z).to_degrees().rem_euclid(360.0), 2),
         "pitch": round(forward.y.clamp(-1.0, 1.0).asin().to_degrees(), 2),
         "roll": round((-right.y).atan2(up.y).to_degrees(), 2),
-        "wheels": contact.wheels,
-        "near_ground": contact.near_ground,
-        "lying": contact.lying,
-    })
+    });
+    if let Some(contact) = contact {
+        line["wheels"] = contact.wheels.into();
+        line["near_ground"] = contact.near_ground.into();
+        line["lying"] = contact.lying.into();
+    }
+    if let Some(mode) = flight {
+        line["flight"] = format!("{mode:?}").into();
+    }
+    line
 }
 
 /// The car the rig follows: where its chassis is, and its heading on the
@@ -499,19 +682,23 @@ mod tests {
             [
                 KeySegment {
                     keys: vec![KeyCode::KeyW],
-                    secs: 4.0
+                    secs: 4.0,
+                    ..Default::default()
                 },
                 KeySegment {
                     keys: vec![KeyCode::KeyW, KeyCode::KeyD],
-                    secs: 0.6
+                    secs: 0.6,
+                    ..Default::default()
                 },
                 KeySegment {
-                    keys: Vec::new(),
-                    secs: 2.0
+                    secs: 2.0,
+                    ..Default::default()
                 },
             ]
         );
-        for bad in ["W@0", "W@-1", "W", "SHIFT@1", "W@x", ""] {
+        for bad in [
+            "W@0", "W@-1", "W", "CTRL@1", "W@x", "W>@1", "W>x@1", "W!@1", "",
+        ] {
             assert!(
                 parse_drive_keys(&[bad.to_owned()]).is_err(),
                 "{bad:?} should be refused"
@@ -523,7 +710,7 @@ mod tests {
     /// cannot drift apart without this failing.
     #[test]
     fn every_drive_key_is_one_the_car_reads() {
-        for (name, key) in KEY_NAMES {
+        for (name, key) in KEY_NAMES.into_iter().filter(|(name, _)| *name != "SHIFT") {
             assert!(
                 crate::player::sim::CAR_KEYS.iter().any(|k| k.key == key),
                 "{name} ({key:?}) is not in the car's key table"
@@ -563,15 +750,90 @@ mod tests {
         assert!((hz - 64.0).abs() < 1e-9, "{hz}");
     }
 
-    /// A rigged person is not a car, nor is a car body on a hover-boat's
-    /// locomotion; a car avatar in the `agent avatar get ""` form reads, and
-    /// is sanitised on the way in.
+    /// A body on foot is told more than its keys: where to look and what to play,
+    /// which a car is refused, as it is the key it does not read.
+    #[test]
+    fn a_body_on_foot_is_told_where_to_look_and_what_to_play() {
+        let segments =
+            parse_drive_keys(&["W+SHIFT>120@3 none!Open_Wings@2 >-30!Roar@1".to_owned()])
+                .expect("they parse");
+        assert_eq!(
+            segments[0],
+            KeySegment {
+                keys: vec![KeyCode::KeyW, KeyCode::ShiftLeft],
+                secs: 3.0,
+                bearing: Some(120.0),
+                gesture: None,
+            }
+        );
+        assert_eq!(segments[1].gesture.as_deref(), Some("Open Wings"));
+        assert_eq!(segments[2].bearing, Some(-30.0));
+        let car = a_car().locomotion;
+        let foot = LocomotionConfig::Humanoid(Box::default());
+        for (asked, car_takes, foot_takes) in [
+            ("W@1", true, true),
+            ("SHIFT@1", false, true),
+            ("W>10@1", false, true),
+            ("!Roar@1", false, true),
+            ("Q@1", true, false),
+        ] {
+            let segments = parse_drive_keys(&[asked.to_owned()]).expect("they parse");
+            assert_eq!(can_be_driven(&car, &segments).is_ok(), car_takes, "{asked}");
+            assert_eq!(
+                can_be_driven(&foot, &segments).is_ok(),
+                foot_takes,
+                "{asked}"
+            );
+        }
+    }
+
+    /// It turns to a bearing the short way and no faster than it may, and a
+    /// bearing of 90 is east.
+    #[test]
+    fn a_body_on_foot_turns_the_short_way_to_a_bearing() {
+        let mut looks = 170f32.to_radians();
+        for _ in 0..200 {
+            let next = turned(looks, Some(170.0), 1f32.to_radians());
+            assert!((next - looks).abs() < 1.001f32.to_radians());
+            looks = next;
+        }
+        let ahead = Quat::from_rotation_y(looks) * Vec3::NEG_Z;
+        assert!((ahead.x.atan2(-ahead.z).to_degrees() - 170.0).abs() < 0.01);
+        assert!((looks.to_degrees() - 190.0).abs() < 0.01, "the short way");
+        let east = Quat::from_rotation_y(turned(0.0, Some(90.0), 9.0)) * Vec3::NEG_Z;
+        assert!((east - Vec3::X).length() < 1e-5);
+        assert_eq!(turned(1.0, None, 9.0), 1.0);
+    }
+
+    /// A recipe is driven as a file is: an animal on foot, a car on wheels, and no
+    /// boat.
+    #[test]
+    fn a_recipe_is_driven_on_foot_or_on_wheels() {
+        let wolf = read_driver("7:kind=beast/wolf")
+            .expect("a wolf walks")
+            .record;
+        assert!(matches!(wolf.locomotion, LocomotionConfig::Humanoid(_)));
+        assert!(
+            wolf.body
+                .rigged_ref()
+                .is_some_and(|rig| rig.resolved.is_some())
+        );
+        let fly = read_driver("7:kind=bug/dragonfly").expect("a dragonfly flies");
+        assert!(matches!(&fly.record.locomotion,
+            LocomotionConfig::Humanoid(p) if p.flight.is_some()));
+        assert!(read_driver("7:kind=boat").is_err());
+        assert!(read_driver("no such file").is_err());
+    }
+
+    /// A rigged person nobody resolved cannot be built, and a car body on a
+    /// hover-boat's locomotion is no car; a car avatar in the
+    /// `agent avatar get ""` form reads, and is sanitised on the way in.
     #[test]
     fn only_a_car_avatar_drives() {
         let car = a_car();
         let file = serde_json::json!({ "record": car, "body": null, "worn": [] });
         let read = parse_driver(&file.to_string()).expect("a car reads");
-        assert!(matches!(read.locomotion, LocomotionConfig::Car(_)));
+        assert!(matches!(read.record.locomotion, LocomotionConfig::Car(_)));
         let answer = serde_json::json!({
             "ok": true,
             "result": { "pointer": "", "value": file },
@@ -590,7 +852,7 @@ mod tests {
         let person = AvatarRecord::wearing("self");
         let file = serde_json::json!({ "record": person, "body": null, "worn": [] });
         let refused = parse_driver(&file.to_string()).expect_err("a person is refused");
-        assert!(refused.contains("/record/body"), "{refused}");
+        assert!(refused.contains("/body"), "{refused}");
     }
 
     /// The log's angles: a car facing east and nose up 10 degrees reads
@@ -605,7 +867,8 @@ mod tests {
             Vec3::ZERO,
             nose_up,
             Vec3::X,
-            &CarContact::default(),
+            Some(&CarContact::default()),
+            None,
         );
         assert_eq!(line["bearing"], 90.0);
         assert_eq!(line["pitch"], 10.0);
@@ -617,8 +880,10 @@ mod tests {
             Vec3::ZERO,
             rolled,
             Vec3::ZERO,
-            &CarContact::default(),
+            None,
+            Some(FlightMode::Glide),
         );
+        assert_eq!(line["flight"], "Glide");
         assert_eq!(line["roll"], 5.0);
         assert_eq!(line["keys"], "none");
     }

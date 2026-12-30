@@ -964,18 +964,19 @@ struct WalkerArgs {
     walker_face: f32,
 }
 
-// The craft driven through a shot.
+// The body driven through a shot.
 #[derive(clap::Args)]
 struct DriverArgs {
-    /// With `--world`: a car driven through the world on the game's own
-    /// physics (#1546) - the avatar in this file (what `rec.py pull avatar`
-    /// writes, or an `agent avatar get ""` answer), whose body must be a
-    /// car's: its chassis, its locomotion's physics and its body's parts as
-    /// the game puts them under a player, pushed by the game's own car
-    /// systems at 64 steps a second. `--focus driver` follows it.
-    #[arg(long, value_name = "FILE", requires = "world")]
+    /// With `--world`: a car driven, or a body on foot walked and flown (#2059),
+    /// through the world on the game's own physics (#1546) - the avatar in this
+    /// file (what `rec.py pull avatar` writes, or an `agent avatar get ""`
+    /// answer) or a recipe's (`7:kind=bug/dragonfly`): its chassis, its
+    /// locomotion's physics and its body as the game puts them under a player,
+    /// pushed by the game's own systems at 64 steps a second. `--focus driver`
+    /// follows it.
+    #[arg(long, value_name = "FILE|RECIPE", requires = "world")]
     driver: Option<String>,
-    /// With `--driver`: where the car is set down, `x,z` (default: the
+    /// With `--driver`: where the body is set down, `x,z` (default: the
     /// record's landing). It is dropped a metre onto the ground there,
     /// tilted to the slope, and settles before its lead-in starts.
     #[arg(long, requires = "driver")]
@@ -987,8 +988,11 @@ struct DriverArgs {
     drive_bearing: Option<f32>,
     /// With `--driver`: what the driver presses, `KEYS@SECONDS` segments in
     /// order, as `agent drive` takes them - `W@4 W+D@0.6 none@2`: keys joined
-    /// by `+` (W, A, S, D, Q, E, SPACE), `none` for none. Space-separated in
-    /// one value, or the flag repeated. The keys change on the physics' own
+    /// by `+` (W, A, S, D, Q, E, SPACE, SHIFT), `none` for none. Space-separated in
+    /// one value, or the flag repeated. On foot W goes along the bearing it
+    /// looks along, which a segment can turn (`W>120@3`), and a segment can
+    /// start with a gesture (`none!Open_Wings@2`); a body with wings takes off
+    /// with SPACE and flies as a player's does. The keys change on the physics' own
     /// steps, and what the car does with them is the same at any `--fps` or
     /// `--time-scale` (#1548); only the step it is set down on falls on a
     /// frame, and can come a step or two apart.
@@ -1794,8 +1798,12 @@ pub fn run() {
         "--walker and --walker-avatar need --world: the body walks the compiled terrain"
     );
     // `--driver` (#1546): the car, read and checked before anything is built.
-    let driver = args.drive.driver.as_deref().map(|path| driver::DriverSpec {
-        record: driver::read_driver(path).unwrap_or_else(|e| panic!("--driver {path:?}: {e}")),
+    let driven =
+        args.drive.driver.as_deref().map(|said| {
+            driver::read_driver(said).unwrap_or_else(|e| panic!("--driver {said:?}: {e}"))
+        });
+    let driver = driven.as_ref().map(|driven| driver::DriverSpec {
+        record: driven.record.clone(),
         from: args.drive.drive_from.as_deref().map(parse_xz),
         bearing: args.drive.drive_bearing,
         keys: if args.drive.drive_keys.is_empty() {
@@ -1808,6 +1816,16 @@ pub fn run() {
         log: args.drive.drive_log.clone(),
         first_person: rig.eyes_on(Focus::Driver),
     });
+    if let Some(driver) = &driver {
+        driver::can_be_driven(&driver.record.locomotion, &driver.keys)
+            .unwrap_or_else(|e| panic!("--drive-keys: {e}"));
+    }
+    let driver_body = driven
+        .filter(|driven| driven.record.body.rigged_ref().is_some())
+        .map(|driven| {
+            let said = args.drive.driver.as_deref().unwrap_or("?");
+            rigged::build_or_exit("--driver", said, &driven)
+        });
     assert!(
         driver.is_none() || !args.edit.editor,
         "--driver and --editor: the editor's host brings physics of its own; film the car \
@@ -2009,7 +2027,7 @@ pub fn run() {
                 );
         }
         if let Some(driver) = &driver {
-            driver::register(&mut app, driver.clone());
+            driver::register(&mut app, driver.clone(), driver_body);
         }
         // `--editor` (#1353): the game's own editing surfaces over it.
         if args.edit.editor {
