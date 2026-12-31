@@ -140,6 +140,7 @@ pub mod reauth;
 pub(crate) mod rolling;
 pub mod room;
 pub mod save_question;
+pub mod seat_prompt;
 pub mod settings;
 pub mod shelf_pictures;
 pub mod shortcuts;

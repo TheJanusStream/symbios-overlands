@@ -21,15 +21,18 @@ pub enum CatalogueCategory {
     Tools,
     /// Wearables (#1086) - items that also land on an avatar rig socket.
     Attachments,
+    /// Those who live in a world (#2160).
+    Dwellers,
 }
 
 impl CatalogueCategory {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Buildings,
         Self::Plants,
         Self::Patterns,
         Self::Tools,
         Self::Attachments,
+        Self::Dwellers,
     ];
 
     /// Display label shown as a section header in the catalogue
@@ -50,6 +53,7 @@ impl CatalogueCategory {
             Self::Patterns => "Patterns",
             Self::Tools => "Tools",
             Self::Attachments => "Wearables",
+            Self::Dwellers => "Animals and people",
         }
     }
 }
@@ -104,6 +108,9 @@ pub enum StructureRole {
     /// are themeless as the cross-theme gateway is. See
     /// [`CatalogueEntry::serves`].
     Port,
+    /// A herd, an animal or people who live where they are set down (#2160). Never
+    /// part of a seeded settlement's pools: a seeded world settles its own.
+    Dweller,
 }
 
 impl StructureRole {
@@ -120,6 +127,7 @@ impl StructureRole {
             Self::Monument => "Monument",
             Self::Port => "Place for a craft",
             Self::Attachment => "Wearable",
+            Self::Dweller => "Animals and people",
         }
     }
 
@@ -137,6 +145,7 @@ impl StructureRole {
             Self::Plant => CatalogueCategory::Plants,
             Self::Pattern => CatalogueCategory::Patterns,
             Self::Tool => CatalogueCategory::Tools,
+            Self::Dweller => CatalogueCategory::Dwellers,
         }
     }
 }

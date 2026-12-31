@@ -126,6 +126,9 @@ pub fn node_materials_mut(kind: &mut GeneratorKind) -> Vec<&mut SovereignMateria
         // does a game's rules, which draw nothing (#2019).
         | GeneratorKind::Zone(_)
         | GeneratorKind::Collectible(_)
+        // Whoever lives here and what they sit on (#2160) have none of a record's.
+        | GeneratorKind::Inhabitants(_)
+        | GeneratorKind::Seat(_)
         | GeneratorKind::Rules(_)
         | GeneratorKind::ParticleSystem(..)
         | GeneratorKind::Unknown => Vec::new(),

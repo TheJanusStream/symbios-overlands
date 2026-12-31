@@ -2359,7 +2359,9 @@ mod tests {
                 crate::player::visuals::rigged_root_offset(record),
             ),
             crate::player::RiggedRoot,
-            bevy_symbios_avatar::AvatarBody { avatar },
+            bevy_symbios_avatar::AvatarBody {
+                avatar: avatar.into(),
+            },
             ChildOf(chassis),
         ));
     }

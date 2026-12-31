@@ -62,6 +62,27 @@ pub(in crate::items) fn assemble(mut prims: Vec<Generator>) -> Generator {
     root
 }
 
+/// Where one sits down on a piece (#2160): `places` side by side along X, `at` the
+/// middle of the board's top, looking along -Z. Draws nothing. Turned with its
+/// bench.
+pub(in crate::items) fn seat(at: [f32; 3], places: u32) -> Generator {
+    prim(
+        GeneratorKind::Seat(crate::pds::life::SeatParams::sit(places)),
+        at,
+        id_quat(),
+    )
+}
+
+/// Where one lies down on a piece, as [`seat`]: `at` the middle of it, the head
+/// towards +Z.
+pub(in crate::items) fn bed(at: [f32; 3]) -> Generator {
+    prim(
+        GeneratorKind::Seat(crate::pds::life::SeatParams::lie()),
+        at,
+        id_quat(),
+    )
+}
+
 /// Nest `children` under `parent`, rebasing each child's translation from
 /// the prop's world frame into the parent's local one.
 ///

@@ -32,6 +32,7 @@ mod common;
 mod contact_effects;
 mod grass;
 pub mod instances;
+mod life;
 pub mod light;
 pub mod limits;
 mod material;
@@ -279,6 +280,8 @@ pub fn sanitize_kind_with(kind: &mut GeneratorKind, max_dim: f32) {
         }
         GeneratorKind::Zone(zone) => zone.sanitize(),
         GeneratorKind::Collectible(piece) => piece.sanitize(),
+        GeneratorKind::Inhabitants(piece) => piece.sanitize(),
+        GeneratorKind::Seat(piece) => piece.sanitize(),
         GeneratorKind::Rules(game) => game.sanitize(),
         crate::for_each_primitive!(pattern {}) => sanitize_primitive(kind, max_dim),
         GeneratorKind::Water { surface } => sanitize_water(surface),
@@ -497,7 +500,7 @@ pub fn sanitize_generator(generator: &mut Generator) {
 /// portal moves with the player). Gateway shares Portal's reason, and the
 /// play kit's Zone and Collectible (#1987) are excluded too: a body must
 /// never carry a course's gate or a hunt's token into another world, nor
-/// a game's Rules (#2019). Each is rewritten to a default cuboid, its
+/// a game's Rules (#2019), nor a herd or a seat (#2160). Each is rewritten to a default cuboid, its
 /// children kept.
 ///
 /// Primitives + LSystem + Shape all round-trip; the avatar spawn path
@@ -601,6 +604,8 @@ fn enforce_avatar_kinds(node: &mut Generator) {
             | GeneratorKind::Gateway { .. }
             | GeneratorKind::Zone(_)
             | GeneratorKind::Collectible(_)
+            | GeneratorKind::Inhabitants(_)
+            | GeneratorKind::Seat(_)
             | GeneratorKind::Rules(_)
     ) {
         node.kind = GeneratorKind::default_cuboid();

@@ -251,6 +251,10 @@ fn garden() -> Vec<Generator> {
         way,
     )));
     parts.push(tipped(
+        crate::items::util::seat(on([0.0, 0.47, -0.02]), 2),
+        way,
+    ));
+    parts.push(tipped(
         slab([1.44, 0.24, 0.06], on([0.0, 0.80, 0.23]), Coat::Amber),
         way,
     ));

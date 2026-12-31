@@ -345,8 +345,17 @@ fn inside() -> Vec<Generator> {
         quat_mul(turn, quat_mul(quat_x(0.35), quat_z(0.3))),
     ));
 
-    // A bed behind it, under a striped blanket.
+    parts.push(tipped(
+        crate::items::util::seat(on(0.0, 0.46, -0.03), 2),
+        turn,
+    ));
+
+    // A bed behind it, under a striped blanket, its head to the front.
     let bed = [1.72, FLOOR, 1.30];
+    parts.push(tipped(
+        crate::items::util::bed(plus(bed, [0.0, 0.47, 0.05])),
+        quat_y(std::f32::consts::PI),
+    ));
     parts.push(firm(slab(
         [0.98, 0.24, 1.90],
         plus(bed, [0.0, 0.12, 0.0]),

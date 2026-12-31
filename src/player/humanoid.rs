@@ -815,9 +815,17 @@ pub(super) fn apply_humanoid_walk(
     traveling: Option<Res<TravelingTo>>,
     jump_queued: Res<JumpQueued>,
     hold: Res<super::RigHold>,
-    bodies: Query<(&ChildOf, &bevy_symbios_avatar::AvatarBody), With<super::rigged::RiggedRoot>>,
+    bodies: Query<
+        (
+            &ChildOf,
+            &bevy_symbios_avatar::AvatarBody,
+            Has<crate::life::seats::Seated>,
+        ),
+        With<super::rigged::RiggedRoot>,
+    >,
     first_person: Option<Res<crate::camera::FirstPerson>>,
     toward: Option<Res<super::WalksToward>>,
+    to_seat: Option<Res<super::sitting::SitDown>>,
 ) {
     if traveling.is_some() {
         return;
@@ -843,10 +851,13 @@ pub(super) fn apply_humanoid_walk(
     let total_height = p.total_height();
     // A person's capsule, or a beast's back over its lying one (#1802).
     // A bird floats at its own line (engine #587).
-    let rig = bodies
+    let own = bodies
         .iter()
-        .find(|(child_of, _)| child_of.parent() == entity)
-        .map(|(_, body)| &body.avatar.rig);
+        .find(|(child_of, ..)| child_of.parent() == entity);
+    let rig = own.map(|(_, body, _)| &body.avatar.rig);
+    // On a seat or on the way to one (#2160) it keeps its back to it, and the eyes look
+    // round by themselves.
+    let sits = own.is_some_and(|(.., seated)| seated) || to_seat.is_some_and(|to| to.is_going());
     let column = WaterColumn::of(p).floating(rig);
     let state = water_state(
         matches!(water.0, WaterState::Swimming { .. }),
@@ -1008,7 +1019,9 @@ pub(super) fn apply_humanoid_walk(
             // walking. A person's turn is a facing written to its transform,
             // which moves nothing the physics sees, so it turns on toward its
             // travel as it slows, as it always has.
-            if looking && h_forward != Vec3::ZERO {
+            if sits && !any_input {
+                facing_target = None;
+            } else if looking && h_forward != Vec3::ZERO {
                 facing_target = Some(h_forward);
             } else {
                 // The way it goes, which beside a wall is along it (#2098). A
@@ -3822,6 +3835,32 @@ mod first_person_facing {
             facing.dot(velocity.normalize_or_zero()) > 0.99,
             "out of the eyes it faces its travel: {facing} against {velocity}"
         );
+    }
+
+    /// On its way to a seat it is not turned to where the eyes look (#2160): it could
+    /// not turn its back to a bench it looks at. A key that moves it has it turn again.
+    #[test]
+    fn on_the_way_to_a_seat_the_eyes_do_not_turn_it() {
+        let (mut app, chassis) = standing(true);
+        let mut to_seat = crate::player::sitting::SitDown::default();
+        to_seat.ask(crate::life::seats::Place {
+            at: Vec3::ZERO,
+            looks: Vec2::NEG_Y,
+            before: Vec2::ZERO,
+            lies: None,
+        });
+        app.insert_resource(to_seat);
+        let facing = |app: &App| {
+            let at = app.world().get::<Transform>(chassis).unwrap();
+            at.forward().as_vec3()
+        };
+        step(&mut app, HZ as usize);
+        assert_eq!(facing(&app), Vec3::NEG_Z, "turned to where the eyes look");
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyW);
+        step(&mut app, (2.0 * HZ) as usize);
+        assert!((facing(&app) - Vec3::NEG_X).length() < 0.02);
     }
 }
 

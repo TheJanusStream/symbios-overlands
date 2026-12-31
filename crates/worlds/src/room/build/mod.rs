@@ -499,6 +499,8 @@ async fn on_own_ground(recipe: Recipe, did: &str, pace: &mut Pace) -> (RoomRecor
     pace.rest().await;
     world.play(recipe, &town, &sited);
     pace.rest().await;
+    world.populate(recipe, &town, &sited, &woods, &water);
+    pace.rest().await;
 
     // What sounds round the landing, each where it belongs, now that all
     // that stands is placed.
@@ -551,6 +553,11 @@ async fn on_berlin(
     let arrival = world.arrival_at_centre(way, crate::room::monument::gate_side(seed));
     let landing = world.stand_arrival(arrival);
     pace.rest().await;
+    world.house(crate::room::dwellers::in_berlin(
+        seed,
+        world.scene.theme,
+        way,
+    ));
     let record = world.finish(landing, Some(square));
     let made_from = Blueprint::Berlin(Quarter { seed, square });
     (as_read_back(record, made_from), SettlementPlan::default())

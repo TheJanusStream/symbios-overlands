@@ -77,6 +77,10 @@ pub const FIND: &str = "seeded_find_";
 /// own word after this: by it a game is found and taken away again.
 pub const GAME: &str = "seeded_game_";
 
+/// What those who live in a seeded world are named from (#2160), their kind's own
+/// word after this.
+pub const LIFE: &str = "seeded_life_";
+
 /// Every generator whose ground the scatters keep off by its name, snapped
 /// or not: the feature and the crafts' places above.
 const KEPT_BY_NAME: [&str; 4] = [FEATURE, JETTY, WINDSOCK, TYRES];

@@ -31,8 +31,9 @@
 // The game's modules under their own names, so that a path here reads as it does there.
 use symbios_overlands::{
     ClientShell, basis, boot_params, build_client_app, camera, catalogue, crossing, diagnostics,
-    editor_gizmo, faults, grass, interaction, listing, measure, network, notify, oauth, offscreen,
-    pds, play, player, prefs, protocol, seeded, state, terrain, ui, water, world_builder, worlds,
+    editor_gizmo, faults, grass, interaction, life, listing, measure, network, notify, oauth,
+    offscreen, pds, play, player, prefs, protocol, seeded, state, terrain, ui, water,
+    world_builder, worlds,
 };
 
 #[cfg(test)]

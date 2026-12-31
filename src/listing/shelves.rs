@@ -4,7 +4,7 @@
 //! [`crate::catalogue::StructureRole`] and the themes are how the world generator sorts
 //! the Catalogue, and [`crate::catalogue::CatalogueCategory`] follows them: of its 589
 //! things 520 are "Buildings", a bench among them. A shelf is the answer to
-//! "where would I look for it?": six plain ones, and a seventh for the
+//! "where would I look for it?": seven plain ones, and an eighth for the
 //! ready-made worlds, which are no things - loading one replaces the world a
 //! person has, so they never lie between a bench and a lantern.
 //!
@@ -25,17 +25,19 @@ pub enum Shelf {
     Furniture,
     Houses,
     Nature,
+    Life,
     Games,
     Vehicles,
     Worlds,
 }
 
 impl Shelf {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Garden,
         Self::Furniture,
         Self::Houses,
         Self::Nature,
+        Self::Life,
         Self::Games,
         Self::Vehicles,
         Self::Worlds,
@@ -47,6 +49,7 @@ impl Shelf {
             Self::Furniture => "Furniture",
             Self::Houses => "Houses",
             Self::Nature => "Nature",
+            Self::Life => "Animals and people",
             Self::Games => "Games",
             Self::Vehicles => "Vehicles and avatars",
             Self::Worlds => "Whole worlds",
@@ -60,6 +63,7 @@ impl Shelf {
             Self::Furniture => "furniture",
             Self::Houses => "houses",
             Self::Nature => "nature",
+            Self::Life => "life",
             Self::Games => "games",
             Self::Vehicles => "vehicles",
             Self::Worlds => "worlds",
@@ -235,6 +239,68 @@ const LISTED: &[(Shelf, &str, &[&str])] = &[
         ],
     ),
     (
+        Shelf::Life,
+        "In the streets and on the farm",
+        &[
+            "life_people",
+            "life_dog",
+            "life_corgi",
+            "life_cat",
+            "life_cows",
+            "life_sheep",
+            "life_horses",
+            "life_goats",
+            "life_pigs",
+            "life_donkey",
+            "life_hens",
+            "life_rooster",
+            "life_geese",
+            "life_peacocks",
+        ],
+    ),
+    (
+        Shelf::Life,
+        "By the water and in the air",
+        &[
+            "life_ducks",
+            "life_swans",
+            "life_flamingos",
+            "life_penguins",
+            "life_songbirds",
+            "life_ravens",
+            "life_parrots",
+            "life_butterflies",
+        ],
+    ),
+    (
+        Shelf::Life,
+        "In the wild",
+        &[
+            "life_deer",
+            "life_rabbits",
+            "life_squirrels",
+            "life_fox",
+            "life_wolves",
+            "life_bear",
+            "life_elephants",
+            "life_zebras",
+            "life_giraffes",
+            "life_camels",
+        ],
+    ),
+    (
+        Shelf::Life,
+        "Long ago and once upon a time",
+        &[
+            "life_unicorns",
+            "life_dragon",
+            "life_triceratops",
+            "life_brachiosaurs",
+            "life_tyrannosaur",
+        ],
+    ),
+    (Shelf::Life, "Somewhere to sit", &["life_seat", "life_bed"]),
+    (
         Shelf::Games,
         "Playground and sport",
         &[
@@ -292,6 +358,7 @@ const PORTS: &str = "Places for a craft";
 const AVATARS: &str = "Avatars to wear";
 const WEAR: &str = "Things to wear";
 const WORLDS: &str = "Whole worlds";
+const LIVES: &str = "More who live here";
 
 /// The shelf and heading `thing` stands under, and where among the rest.
 fn place_of(thing: Thing) -> (Shelf, &'static str, (usize, usize)) {
@@ -312,6 +379,7 @@ fn place_of(thing: Thing) -> (Shelf, &'static str, (usize, usize)) {
             (None, StructureRole::Pattern) => (Shelf::Nature, PATTERNS, 90),
             (None, StructureRole::Attachment) => (Shelf::Vehicles, WEAR, 1),
             (None, StructureRole::Port) => (Shelf::Vehicles, PORTS, 90),
+            (None, StructureRole::Dweller) => (Shelf::Life, LIVES, 90),
             (None, StructureRole::Tool) => (Shelf::Games, MORE_GAMES, 90),
             (None, StructureRole::Prop) => (Shelf::Furniture, THINGS, 0),
             (None, StructureRole::Secondary) => (Shelf::Houses, BUILDINGS, 51),
@@ -365,6 +433,7 @@ mod tests {
             (Shelf::Nature, "lsys_oak"),
             (Shelf::Houses, "medieval_street_detached"),
             (Shelf::Furniture, "market_stall"),
+            (Shelf::Life, "life_people"),
             (Shelf::Games, "play_coin"),
             (Shelf::Vehicles, "avatar_boat_sloop"),
             (Shelf::Worlds, "worlds_medieval"),

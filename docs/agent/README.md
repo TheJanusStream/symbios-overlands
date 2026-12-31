@@ -154,6 +154,8 @@ as long as you resume from the last `seq` you actually read.
   and says how that ended as an event (#1847).
 - `status.peers[]` gives each player's `position` and `facing` (world
   direction `[x, z]`); `status.nearby[]` the placed things around you;
+  `status.living[]` the animals and people who live there, `status.seats[]` where
+  one can sit ([moving.md](moving.md));
   `status.editing` what is unsaved.
 - The admin types in bursts. A request, a correction ("*and") and a
   clarification can arrive within seconds of each other - act on the set.

@@ -145,9 +145,12 @@ fn area(shape: ZoneShape, size: [f32; 3]) -> GeneratorKind {
 /// - the kit's lit pieces, the Flame and the Beacon as they come from the
 ///   catalogue (#2021): a rule shows and hides a piece by its item, so two
 ///   flames of one item would come and go together. A copy edited since
-///   is a piece like any other, and shares.
+///   is a piece like any other, and shares;
+/// - those who live in a world (#2160): how many there are of one herd, and
+///   how far they go, is not what it is of the next.
 pub fn keeps_its_own_item(generator: &Generator) -> bool {
-    crate::pds::play::holds_a_course_gate(generator)
+    matches!(generator.kind, GeneratorKind::Inhabitants(_))
+        || crate::pds::play::holds_a_course_gate(generator)
         || crate::pds::play::holds_area(generator)
         || !crate::pds::sign_words::words_of(generator).is_empty()
         || *generator == flame::tree()

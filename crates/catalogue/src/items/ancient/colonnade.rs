@@ -165,7 +165,12 @@ fn wall() -> Vec<Generator> {
             Coat::Marble,
         )));
     }
+    parts.push(crate::items::util::seat(
+        [0.9, FLOOR + 0.51, WALL - 0.37],
+        6,
+    ));
     for (x, coat) in [(-2.05, Coat::Blue), (-1.35, Coat::Ochre)] {
+        parts.push(crate::items::util::seat([x, FLOOR + 0.62, WALL - 0.37], 1));
         parts.push(crate::items::util::cushion(
             [0.30, 0.075, 0.23],
             [0.6, 0.4],

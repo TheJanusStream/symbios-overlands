@@ -188,6 +188,7 @@ fn build_tree() -> Generator {
     ));
     parts.extend(bind_walls((0..SWEEP.len() - 1).map(slat).collect()));
     parts.extend(iron);
+    parts.push(crate::items::util::seat([0.0, 0.455, -0.04], 2));
     parts.extend(life::sleeping_cat(
         plus([0.0; 3], [0.24, 0.0, -0.02]),
         0.35,

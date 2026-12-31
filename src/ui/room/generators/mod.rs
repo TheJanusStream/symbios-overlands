@@ -47,6 +47,7 @@
 
 mod detail;
 mod game;
+mod life;
 mod light;
 mod opening;
 mod particles;

@@ -188,6 +188,16 @@ too.
   `distance_m` and `ahead_m` / `right_m` in the agent's own frame.
 - `status.nearby[]` names the nearest 12 placed things within 80 m: where
   they are drawn, what kind, and whose name it is (`named_by`).
+- `status.living[]` names who lives here and is about within 80 m (#2160), home
+  by home: `who` (an animal's name, or `people`), `count`, what most of them are
+  `doing` (`feeding`, `standing`, `lying`, `talking`, `on_a_seat`, `flying`,
+  `asleep` ...) and where the nearest is. They are the world's own, not players:
+  they hear nothing and have no name. Shy ones run or fly off when a body comes
+  near, a dog comes to meet it, and people turn to somebody who stops before them.
+- `status.seats[]` gives the nearest places to sit or lie: `stand_at` `[x, z]`,
+  `face_deg`, and `to` (`sit` or `lie`). **To sit down**: `walk-to` that spot,
+  `face` that heading, and stand still; a person's body goes down by itself within
+  a second, and everybody sees it. `status.seated` says so. Any movement gets it up.
 - `placements --within M` lists the world's things by index with where each
   is drawn - the index `move` and `remove` take.
 

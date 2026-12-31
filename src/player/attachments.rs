@@ -818,6 +818,7 @@ pub(super) mod tests {
             record: Box::new(body.clone()),
             atlas: 16,
             far_hair: false,
+            far_body: None,
             measure_head: true,
             hat: None,
         }

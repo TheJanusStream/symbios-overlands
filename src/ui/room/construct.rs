@@ -167,6 +167,8 @@ pub(crate) const ROOM_ROOT_KINDS: &[&str] = &[
     "Portal",
     "Zone",
     "Collectible",
+    "Inhabitants",
+    "Seat",
     "Rules",
     "Terrain",
 ];
@@ -202,6 +204,8 @@ pub(super) const ROOM_CHILD_KINDS: &[&str] = &[
     "Gateway",
     "Zone",
     "Collectible",
+    "Inhabitants",
+    "Seat",
     "Water",
     "RoadNetwork",
 ];
@@ -255,6 +259,9 @@ pub fn make_default_for_kind(kind: &str) -> GeneratorKind {
         // course, which does nothing until its panel names one.
         "Zone" => GeneratorKind::Zone(Default::default()),
         "Collectible" => GeneratorKind::Collectible(Default::default()),
+        // A small flock, and a seat for one (#2160).
+        "Inhabitants" => GeneratorKind::Inhabitants(Default::default()),
+        "Seat" => GeneratorKind::Seat(Default::default()),
         // A game with no rules yet (#2021): its panel adds the first.
         "Rules" => GeneratorKind::Rules(Default::default()),
         "Terrain" => GeneratorKind::Terrain(Default::default()),

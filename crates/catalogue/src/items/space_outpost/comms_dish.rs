@@ -320,6 +320,10 @@ fn bench() -> Vec<Generator> {
         way,
     )));
     parts.push(drum(0.040, 0.09, 12, on(0.22, 0.455, 0.02), Coat::Red));
+    parts.push(tipped(
+        crate::items::util::seat(on(-0.14, 0.41, 0.0), 1),
+        way,
+    ));
     let pot = round(-0.16 * PI, 1.72, STEP);
     parts.push(firm(cut_round(
         &[

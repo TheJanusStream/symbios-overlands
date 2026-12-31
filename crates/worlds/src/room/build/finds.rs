@@ -7,6 +7,7 @@ use crate::pace::Pace;
 use crate::pds::generator::{GeneratorKind, Placement};
 use crate::pds::{Fp, Fp2, LandShapeKind};
 use crate::room::afoot::{Afoot, Door};
+use crate::room::dwellers;
 use crate::room::finds::made::{Bearer, Coats, Light};
 use crate::room::finds::stand::{self, Known, Stock, furnish};
 use crate::room::finds::{Asked, Finds, choose};
@@ -231,6 +232,36 @@ impl World<'_> {
             self.generators.extend(laid.generators);
             self.placements.extend(laid.placements);
             self.paint(laid.worn.iter().map(|line| points(line)));
+        }
+    }
+
+    /// Settles those who live there (#2160).
+    pub(super) fn populate(
+        &mut self,
+        recipe: &Recipe,
+        town: &Town,
+        sited: &Sited,
+        woods: &[Grove],
+        lakes: &[([f32; 2], f32)],
+    ) {
+        let homes = dwellers::choose(&dwellers::Asked {
+            recipe,
+            town,
+            probe: &self.probe,
+            walked: &sited.walked,
+            woods,
+            lakes,
+            stood: &sited.stood,
+            seed: self.seeds.life,
+        });
+        self.house(homes);
+    }
+
+    /// Puts `homes` into the record.
+    pub(super) fn house(&mut self, homes: Vec<dwellers::Home>) {
+        for (name, piece, stands) in dwellers::pieces(homes) {
+            self.generators.insert(name, piece);
+            self.placements.push(stands);
         }
     }
 

@@ -134,6 +134,7 @@ impl Thing {
                 (StructureRole::Gateway, _) => "gate portal door entrance arch travel",
                 (StructureRole::Monument, _) => "picture portrait photo profile monument",
                 (StructureRole::Attachment, _) => "clothes clothing wear",
+                (StructureRole::Dweller, _) => "alive living inhabitants life",
                 _ => "",
             },
             Self::Avatar(e) => match e.family() {
@@ -167,6 +168,85 @@ impl Thing {
 /// say; `tests::every_everyday_word_names_something_there` holds the slugs to
 /// the registry.
 const EVERYDAY: &[(&str, &[&str])] = &[
+    // --- Those who live in a world ---
+    (
+        "person villagers crowd folk passers-by npc humans",
+        &["life_people"],
+    ),
+    (
+        "farm animal cattle livestock",
+        &[
+            "life_cows",
+            "life_sheep",
+            "life_goats",
+            "life_pigs",
+            "life_horses",
+            "life_donkey",
+            "life_hens",
+            "life_rooster",
+            "life_geese",
+            "life_ducks",
+        ],
+    ),
+    (
+        "herd",
+        &["life_cows", "life_sheep", "life_goats", "life_deer"],
+    ),
+    ("chicken chickens", &["life_hens", "life_rooster"]),
+    ("lamb", &["life_sheep"]),
+    ("pony foal", &["life_horses"]),
+    ("pet animal", &["life_dog", "life_corgi", "life_cat"]),
+    ("puppy", &["life_dog", "life_corgi"]),
+    ("kitten", &["life_cat"]),
+    (
+        "bird birds animal",
+        &[
+            "life_ducks",
+            "life_swans",
+            "life_flamingos",
+            "life_penguins",
+            "life_songbirds",
+            "life_ravens",
+            "life_parrots",
+            "life_peacocks",
+        ],
+    ),
+    ("sparrow robin", &["life_songbirds"]),
+    ("crow crows", &["life_ravens"]),
+    (
+        "wild animal",
+        &[
+            "life_deer",
+            "life_rabbits",
+            "life_squirrels",
+            "life_fox",
+            "life_wolves",
+            "life_bear",
+            "life_elephants",
+            "life_zebras",
+            "life_giraffes",
+            "life_camels",
+        ],
+    ),
+    (
+        "safari",
+        &[
+            "life_elephants",
+            "life_zebras",
+            "life_giraffes",
+            "life_flamingos",
+        ],
+    ),
+    ("stag doe", &["life_deer"]),
+    ("bunny hare", &["life_rabbits"]),
+    ("insect", &["life_butterflies"]),
+    (
+        "dinosaur dino prehistoric animal",
+        &["life_triceratops", "life_brachiosaurs", "life_tyrannosaur"],
+    ),
+    ("t-rex trex", &["life_tyrannosaur"]),
+    ("seat chair bench", &["life_seat"]),
+    ("bed sleep", &["life_bed"]),
     // --- Growing things ---
     (
         "tree",

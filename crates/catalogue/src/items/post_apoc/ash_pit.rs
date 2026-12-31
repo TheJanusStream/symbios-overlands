@@ -238,6 +238,10 @@ fn build_tree() -> Generator {
         ));
     }
     parts.push(slab([0.80, 0.03, 0.32], on(0.0, 0.345, 0.0), Coat::Iron));
+    parts.push(tipped(
+        crate::items::util::seat(on(0.0, 0.485, -0.03), 2),
+        turn,
+    ));
 
     // A tin of poppies: there is always somebody.
     let tin = [0.68, 0.0, 0.40];

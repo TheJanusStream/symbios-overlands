@@ -253,6 +253,7 @@ pub fn rigged_build_job(
         record: Box::new(body.clone()),
         atlas,
         far_hair: true,
+        far_body: None,
         measure_head: cfg!(target_arch = "wasm32"),
         hat,
     }

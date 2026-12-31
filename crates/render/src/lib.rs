@@ -143,8 +143,8 @@ use crate::vehicles::{build_for_did_in_livery, build_in_livery};
 use symbios_overlands::{
     audio_mute, avatar, basis, boot_params, camera, catalogue, config, crossing, diagnostics,
     drawn_environment, editor_gizmo, faults, figure_studio, grass, ground_cover, interaction,
-    item_preview, listing, loading, making, measure, mesher, network, next_region, notify, oauth,
-    offload, offscreen, pds, play, player, protocol, register_headless_atmosphere, seeded,
+    item_preview, life, listing, loading, making, measure, mesher, network, next_region, notify,
+    oauth, offload, offscreen, pds, play, player, protocol, register_headless_atmosphere, seeded,
     shadow_reach, sky_light, sound_bake, sound_clock, state, terrain, time_of_day, ui, urban,
     vehicles, water, weather, wind, world_builder, worlds,
 };
@@ -766,6 +766,15 @@ struct WorldLook {
     /// drawn at the hour it is now, by this machine's clock.
     #[arg(long, requires = "drawn_world", value_name = "HOUR", value_parser = parse_hour)]
     hour: Option<f32>,
+    /// With `--world`: draw those who live there (#2160) this many seconds into the
+    /// clock they live by. The log says who is where and what they do.
+    #[arg(
+        long,
+        requires = "drawn_world",
+        value_name = "SECONDS",
+        default_value_t = 0.0
+    )]
+    moment: f64,
     /// With `--world`: draw the room under this weather (#1678), standing
     /// still - `overcast`, `rain`, `storm`, `snow`, `fog` or `dust` (#1735),
     /// with an intensity from 0 to 1 after a colon (`rain:0.4`; 1 without
@@ -2094,7 +2103,10 @@ pub fn run() {
         // the game's own
         // `Underfoot`, over avian's collider trees. So walking runs avian as a
         // drive or the editor already does, unless one of them brought it.
-        if walks && !app.is_plugin_added::<avian3d::prelude::PhysicsSchedulePlugin>() {
+        // Those who live in a world go about on what is built there (#2160): the same
+        // colliders. A Berlin square's record is seeded after its ground has landed.
+        let lives = spec.record.is_lived_in() || spec.record.geo_source.is_some();
+        if (walks || lives) && !app.is_plugin_added::<avian3d::prelude::PhysicsSchedulePlugin>() {
             app.add_plugins(crate::player::GamePhysics);
         }
         if let Some(way) = args.walk.walk_path.as_deref() {
@@ -2113,6 +2125,13 @@ pub fn run() {
     // spawn/pose/drive plugin (stateless, no game dependencies) and the
     // one-shot dressing system that parents worn props once the joints exist.
     app.add_plugins(bevy_symbios_avatar::AvatarPlugin);
+    if matches!(subject, Subject::World(_)) {
+        crate::life::register(&mut app);
+        let mut living = app.world_mut().resource_mut::<crate::life::Living>();
+        living.everybody = true;
+        living.moment = args.look.moment;
+        app.add_systems(Last, say_who_lives_here);
+    }
     // The game's hair switch, so a `--walker` still is what the player sees at
     // that distance rather than what the adapter's default would show (#1358).
     // After the plugin, which `init_resource`s its own; `--hair-switch`
@@ -3116,6 +3135,33 @@ fn primitive_for_tag(tag: &str) -> Option<GeneratorKind> {
         first.to_uppercase().collect::<String>() + chars.as_str()
     };
     GeneratorKind::default_primitive_for_tag(&titled)
+}
+
+/// Says once who lives in the world and where each of them is (#2160), a few frames
+/// after they all came: where to point `--focus`.
+fn say_who_lives_here(world: &mut World, mut frames: Local<u32>) {
+    let settled = world
+        .get_resource::<crate::life::Living>()
+        .is_some_and(crate::life::Living::is_settled);
+    *frames = if settled { frames.saturating_add(1) } else { 0 };
+
+    if *frames != 5 {
+        return;
+    }
+    let all: Vec<String> = crate::life::who_is_where(world)
+        .into_iter()
+        .map(|(who, at)| format!("{who} {:.1},{:.1}", at.x, at.z))
+        .collect();
+    if !all.is_empty() {
+        println!("lives here: {}", all.join("; "));
+        let seats: Vec<String> = world
+            .resource::<crate::life::seats::Seats>()
+            .all()
+            .iter()
+            .map(|seat| format!("{:.1},{:.1}", seat.at.x, seat.at.z))
+            .collect();
+        println!("seats: {}", seats.join("; "));
+    }
 }
 
 #[cfg(test)]

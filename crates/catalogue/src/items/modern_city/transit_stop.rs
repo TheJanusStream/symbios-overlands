@@ -215,6 +215,7 @@ fn bench(x: f32) -> Vec<Generator> {
     let mut parts: Vec<Generator> = [0.42, 0.55, 0.68]
         .map(|z| firm(slab([2.1, 0.05, 0.11], [x, FLOOR + 0.47, z], Coat::Wood)))
         .into();
+    parts.push(crate::items::util::seat([x, FLOOR + 0.495, 0.55], 3));
     for (y, z) in [(0.68, 0.80), (0.84, 0.84)] {
         parts.push(slab([2.1, 0.11, 0.04], [x, FLOOR + y, z], Coat::Wood));
     }

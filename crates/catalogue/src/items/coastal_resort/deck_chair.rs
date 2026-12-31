@@ -164,6 +164,7 @@ fn build_tree() -> Generator {
     }
     parts.push(rails.here());
     parts.push(sling(seat).here());
+    parts.push(crate::items::util::seat([0.0, 0.30, -0.06], 1));
     // Its edge over the knees, and the cushion at the head.
     parts.push(
         scallops(

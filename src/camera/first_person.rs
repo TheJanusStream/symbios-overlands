@@ -1606,7 +1606,9 @@ mod tests {
         app.world_mut().spawn((
             root,
             RiggedRoot,
-            bevy_symbios_avatar::AvatarBody { avatar },
+            bevy_symbios_avatar::AvatarBody {
+                avatar: avatar.into(),
+            },
             ChildOf(chassis),
         ));
         frames(&mut app, 3);

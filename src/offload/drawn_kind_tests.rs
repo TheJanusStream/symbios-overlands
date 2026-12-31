@@ -21,6 +21,7 @@ fn the_record_and_the_rig_give_the_same_kind() {
             record: Box::new(body.clone()),
             atlas: 16,
             far_hair: false,
+            far_body: None,
             measure_head: false,
             hat: None,
         }

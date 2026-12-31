@@ -29,6 +29,7 @@ pub mod climate;
 mod craft_room_tests;
 pub mod crafts;
 mod district;
+mod dwellers;
 mod exotic;
 pub mod feature;
 pub mod fields;

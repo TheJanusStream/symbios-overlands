@@ -17,6 +17,7 @@
 
 use super::half::Half;
 use super::instances::{GrammarParams, InstanceCopy, InstanceSolid, InstanceVariant};
+use super::life::{InhabitantsParams, SeatParams};
 use super::play::{CollectibleParams, ZoneParams};
 use super::prim::PropMeshType;
 use super::rules::RulesParams;
@@ -1877,6 +1878,22 @@ pub enum GeneratorKind {
     #[serde(rename = "network.symbios.gen.collectible")]
     Collectible(CollectibleParams),
 
+    /// Animals or people who live here (#2160): who, how many, and how far from the
+    /// piece they roam. See [`InhabitantsParams`]. They are drawn, moved and put to
+    /// sleep by the game; the node itself is a bare anchor, which may carry
+    /// children. Never part of an avatar (the sanitiser turns it into a plain box
+    /// there), and a client predating it decodes it as [`GeneratorKind::Unknown`]
+    /// and refuses to save or broadcast the record (#1111).
+    #[serde(rename = "network.symbios.gen.inhabitants")]
+    Inhabitants(InhabitantsParams),
+
+    /// A place to sit or lie down (#2160), which draws nothing: a visitor and a
+    /// person who lives here may use it. See [`SeatParams`]. What holds of
+    /// [`GeneratorKind::Inhabitants`] in an avatar and to an older client holds of
+    /// it.
+    #[serde(rename = "network.symbios.gen.seat")]
+    Seat(SeatParams),
+
     /// Play Kit 2 (#2019): a game's rules - one piece per game, its name in
     /// the World Editor's list the game's name - each a trigger and the
     /// actions it runs, picked from fixed lists. See [`RulesParams`] for the
@@ -2625,6 +2642,8 @@ impl GeneratorKind {
             GeneratorKind::Gateway { .. } => "Gateway",
             GeneratorKind::Zone(_) => "Zone",
             GeneratorKind::Collectible(_) => "Collectible",
+            GeneratorKind::Inhabitants(_) => "Inhabitants",
+            GeneratorKind::Seat(_) => "Seat",
             GeneratorKind::Rules(_) => "Rules",
             GeneratorKind::LSystem { .. } => "LSystem",
             GeneratorKind::Shape { .. } => "Shape",
@@ -2671,6 +2690,8 @@ impl GeneratorKind {
             "Gateway" => "Gateway",
             "Zone" => "Course zone",
             "Collectible" => "Collectible",
+            "Inhabitants" => "Inhabitants",
+            "Seat" => "Seat",
             "Rules" => "Rules",
             "LSystem" => "Plant",
             "Shape" => "Shape grammar",
@@ -2714,6 +2735,8 @@ impl GeneratorKind {
             "Gateway" => "A doorway to the people you and the owner both follow",
             "Zone" => "A course's start, gate or finish",
             "Collectible" => "A token to find in a hunt - a coin, a seed or a gem",
+            "Inhabitants" => "Animals or people who live here and go about their day",
+            "Seat" => "A place to sit or lie down - put it on anything you have built",
             "Rules" => "A game's rules - when this happens, do that; works without being placed",
             "LSystem" => "A tree, vine or shrub grown from a grammar",
             "Shape" => "A structure grown by rules - split, repeat, taper",

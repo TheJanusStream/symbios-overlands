@@ -40,11 +40,18 @@ use crate::listing::Thing;
 use crate::listing::pictures::{ACROSS, ShelfFile};
 use crate::listing::shelves::Shelf;
 use crate::listing::worlds::Ground;
+use crate::pds::AvatarRecord;
+use crate::pds::avatar::ResolvedRig;
+use crate::pds::generator::GeneratorKind;
+use crate::pds::life::InhabitantsParams;
 
 /// The side a drawing is kept at.
 const KEPT: u32 = 256;
 /// The side of a sheet's tile it is cut from.
 const TILE: u32 = 512;
+/// The side of the tile one who lives in a world is cut from: a sheet leaves room
+/// for a person, so a songbird on it is small.
+const FINE: u32 = 1024;
 /// A world's frame.
 const FRAME: (u32, u32) = (896, 504);
 /// How much air is left round a thing, as a share of its larger side.
@@ -75,7 +82,7 @@ pub(super) fn draw_and_pack(request: &PicturesRequest) {
         .filter(|thing| {
             let berlin = matches!(thing, Thing::World(w) if matches!(w.ground, Ground::Berlin(_)));
             let there = drawing_path(&request.drawings, *thing).exists();
-            (!berlin || request.berlin) && !(request.missing_only && there)
+            (!berlin || request.berlin) && !(request.missing_only && there) && !is_a_place(*thing)
         })
         .collect();
     let exe = std::env::current_exe().expect("this binary's own path");
@@ -127,6 +134,139 @@ pub(super) fn draw_and_pack(request: &PicturesRequest) {
     }
 }
 
+/// Whether an entry is a place to sit or to lie, which draws nothing: the game shows
+/// its name.
+fn is_a_place(thing: Thing) -> bool {
+    matches!(thing, Thing::Item(entry) if matches!(entry.build("").kind, GeneratorKind::Seat(_)))
+}
+
+/// Who an entry is where it is somebody who lives in a world, and how many times as
+/// large as the avatar engine makes them.
+fn lives(thing: Thing) -> Option<(InhabitantsParams, f32)> {
+    let Thing::Item(entry) = thing else {
+        return None;
+    };
+    if entry.role() != StructureRole::Dweller {
+        return None;
+    }
+    let piece = entry.build("");
+    let larger = piece.transform.scale.0[1];
+    let GeneratorKind::Inhabitants(those) = piece.kind else {
+        return None;
+    };
+    let size = crate::life::size_of(&those.who) * larger;
+    Some((those, size))
+}
+
+/// Draw those who live somewhere: one by itself, or three of a herd together, each
+/// with a coat or clothes of its own.
+fn draw_those(
+    exe: &Path,
+    thing: Thing,
+    those: &InhabitantsParams,
+    larger: f32,
+    drawings: &Path,
+) -> Result<(), String> {
+    let mut stand = Vec::new();
+    let mut size = [0; 3];
+    for (one, body) in crate::life::looks(those, 3).into_iter().enumerate() {
+        let said = drawings.join(format!("{}.{one}.json", thing.slug()));
+        let sheet = drawings.join(format!("{}.{one}.png", thing.slug()));
+        let mut worn = AvatarRecord::wearing("lives");
+        if let Some(rig) = worn.body.rigged_mut() {
+            rig.resolved = Some(ResolvedRig {
+                body,
+                attachments: Vec::new(),
+            });
+        }
+        std::fs::write(&said, super::rigged::avatar_json(&worn).to_string())
+            .map_err(|e| format!("cannot write {}: {e}", said.display()))?;
+        let args = [
+            "--rigged".to_owned(),
+            said.to_string_lossy().into_owned(),
+            "--size".to_owned(),
+            FINE.to_string(),
+            "--out".to_owned(),
+            sheet.to_string_lossy().into_owned(),
+        ];
+        let printed = draw_by_self(exe, &args);
+        let _ = std::fs::remove_file(&said);
+        let printed = printed?;
+        let drawn = image::open(&sheet)
+            .map_err(|e| format!("cannot read its drawing: {e}"))?
+            .into_rgb8();
+        let _ = std::fs::remove_file(&sheet);
+        let tile = imageops::crop_imm(&drawn, FINE, 0, FINE, FINE).to_image();
+        stand.push(cut_to_thing(&tile).ok_or("nothing is drawn on it")?);
+        if one == 0 {
+            size = size_said(&printed, false).map(|cm| (cm as f32 * larger).round() as u32);
+        }
+    }
+    let group = cut_to_thing(&together(&stand)).ok_or("nobody is drawn on it")?;
+    let path = drawing_path(drawings, thing);
+    imageops::resize(&group, KEPT, KEPT, imageops::FilterType::CatmullRom)
+        .save(&path)
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    let [w, h, d] = size;
+    let path = size_path(drawings, thing);
+    std::fs::write(&path, format!("{w} {h} {d}"))
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
+/// The pictures of up to three, as one: the first in front, the others behind it to
+/// both sides, a little smaller and higher up, as further off things are.
+fn together(ones: &[RgbImage]) -> RgbImage {
+    /// How large the ones behind are drawn, of the one in front.
+    const BEHIND: f32 = 0.8;
+    /// How far to the side they stand, of their own and the front one's half widths.
+    const ASIDE: f32 = 0.72;
+    let back = ones.first().map_or(Rgb([0; 3]), |one| *one.get_pixel(0, 0));
+    let is_back = |pixel: &Rgb<u8>| {
+        pixel
+            .0
+            .iter()
+            .zip(back.0)
+            .all(|(a, b)| a.abs_diff(b) <= APART)
+    };
+    // How wide each one is on its picture, which is a square.
+    let half: Vec<f32> = ones
+        .iter()
+        .map(|one| {
+            let drawn = one.enumerate_pixels().filter(|(_, _, p)| !is_back(p));
+            let (low, high) = drawn.fold((u32::MAX, 0), |(low, high), (x, _, _)| {
+                (low.min(x), high.max(x))
+            });
+            high.saturating_sub(low) as f32 / 2.0
+        })
+        .collect();
+    let side = ones.iter().map(RgbImage::width).max().unwrap_or(1);
+    let mut all = RgbImage::from_pixel(side * 3, side * 2, back);
+    for (at, one) in ones.iter().enumerate().rev() {
+        let scale = if at == 0 { 1.0 } else { BEHIND };
+        let wide = (one.width() as f32 * scale).round() as u32;
+        let small = imageops::resize(one, wide, wide, imageops::FilterType::Triangle);
+        let aside = ASIDE * (half[0] + half[at] * scale);
+        let middle = side as f32 * 1.5
+            + match at {
+                0 => 0.0,
+                1 => aside,
+                _ => -aside,
+            };
+        let left = (middle - wide as f32 / 2.0) as u32;
+        // Feet on one floor, that of the ones behind a little further up.
+        let foot = side as f32 * (1.6 - if at == 0 { 0.0 } else { 0.1 });
+        let top = (foot as u32).saturating_sub(wide);
+        for (x, y, pixel) in small.enumerate_pixels() {
+            if !is_back(pixel)
+                && let Some(place) = all.get_pixel_mut_checked(left + x, top + y)
+            {
+                *place = *pixel;
+            }
+        }
+    }
+    all
+}
+
 fn drawing_path(drawings: &Path, thing: Thing) -> PathBuf {
     drawings.join(format!("{}.png", thing.slug()))
 }
@@ -143,6 +283,9 @@ fn draw(exe: &Path, thing: Thing, drawings: &Path) -> Result<(), String> {
     let tile = TILE.to_string();
     let mut args: Vec<String> = Vec::new();
     let mut add = |words: &[&str]| args.extend(words.iter().map(|word| (*word).to_owned()));
+    if let Some((those, size)) = lives(thing) {
+        return draw_those(exe, thing, &those, size, drawings);
+    }
     match thing {
         Thing::Item(entry) => {
             add(&["--catalogue", entry.slug(), "--size", &tile, "--elev", "18"]);

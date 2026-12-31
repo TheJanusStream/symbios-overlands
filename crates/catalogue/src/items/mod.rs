@@ -23,6 +23,7 @@ pub mod civic_campus;
 pub mod coastal_resort;
 pub mod crafts;
 pub mod cyberpunk;
+pub mod dwellers;
 pub mod family_gates;
 pub mod family_monuments;
 pub mod fantasy;
@@ -768,6 +769,46 @@ pub const ENTRIES: &[&dyn CatalogueEntry] = &[
     &attachments::leg_band::LegBand,
     &attachments::saddle_pad::SaddlePad,
     &attachments::satchel::Satchel,
+    // Those who live in a world (#2160), and what makes a seat of anything.
+    &dwellers::PEOPLE,
+    &dwellers::COWS,
+    &dwellers::SHEEP,
+    &dwellers::GOATS,
+    &dwellers::PIGS,
+    &dwellers::HORSES,
+    &dwellers::DONKEY,
+    &dwellers::HENS,
+    &dwellers::ROOSTER,
+    &dwellers::GEESE,
+    &dwellers::PEACOCKS,
+    &dwellers::DOG,
+    &dwellers::CORGI,
+    &dwellers::CAT,
+    &dwellers::DUCKS,
+    &dwellers::SWANS,
+    &dwellers::FLAMINGOS,
+    &dwellers::PENGUINS,
+    &dwellers::SONGBIRDS,
+    &dwellers::RAVENS,
+    &dwellers::PARROTS,
+    &dwellers::DEER,
+    &dwellers::RABBITS,
+    &dwellers::SQUIRRELS,
+    &dwellers::FOX,
+    &dwellers::WOLVES,
+    &dwellers::BEAR,
+    &dwellers::ELEPHANTS,
+    &dwellers::ZEBRAS,
+    &dwellers::GIRAFFES,
+    &dwellers::CAMELS,
+    &dwellers::UNICORNS,
+    &dwellers::BUTTERFLIES,
+    &dwellers::DRAGON,
+    &dwellers::TRICERATOPS,
+    &dwellers::BRACHIOSAURS,
+    &dwellers::TYRANNOSAUR,
+    &dwellers::Seat,
+    &dwellers::Bed,
     // The play kit's ready pieces (#1991) - course zones, hunt tokens and
     // the pieces a game names (#2021), themeless Tools no seeded world draws. Kept last, in this order, by
     // `play::tests`.

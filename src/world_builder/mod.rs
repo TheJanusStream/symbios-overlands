@@ -769,6 +769,8 @@ impl Plugin for WorldBuilderPlugin {
         // The play pieces' looks (#1988): their shared assets, and the
         // tokens' turn and bob.
         crate::play::looks::register(app);
+        // Those who live here (#2160).
+        crate::life::register(app);
     }
 }
 

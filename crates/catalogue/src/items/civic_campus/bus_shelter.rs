@@ -174,6 +174,7 @@ fn build_tree() -> Generator {
             Coat::Oak,
         )));
     }
+    parts.push(crate::items::util::seat([-0.30, 0.635, 0.35], 3));
     parts.push(tipped(
         slab([2.3, 0.14, 0.03], [-0.30, 0.93, 0.585], Coat::Oak),
         quat_x(0.12),

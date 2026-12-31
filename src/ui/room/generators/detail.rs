@@ -2065,6 +2065,13 @@ fn draw_generator_detail(
                 );
             }
         }
+        // Who lives here, and where one sits (#2160).
+        GeneratorKind::Inhabitants(params) => kind_section(ui, salt, title, false, |ui| {
+            super::life::draw_inhabitants_editor(ui, salt, params, dirty, undo_label)
+        }),
+        GeneratorKind::Seat(params) => kind_section(ui, salt, title, false, |ui| {
+            super::life::draw_seat_editor(ui, params, dirty, undo_label)
+        }),
         // A game's rules (#2019): its panel (#2021), or for a game this
         // build cannot read whole only its summary, read-only; and the
         // game's check under it, open, as a course's stands under its zone.

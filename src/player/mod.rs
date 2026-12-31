@@ -109,6 +109,7 @@ pub mod rigged;
 mod shell_seat;
 #[cfg(any(test, feature = "test-kit"))]
 pub mod sim;
+pub mod sitting;
 mod spawn;
 pub mod visuals;
 mod winged_seat;
@@ -698,7 +699,13 @@ impl Plugin for PlayerPlugin {
                     // Ungated, for the steps the walk stood down on: a body
                     // left on a steep slope while its owner types stays
                     // there (#2036).
-                    footing::stand_on_slopes,
+                    (
+                        footing::stand_on_slopes,
+                        // On the way to a seat (#2160): over the walk, which has no
+                        // key to go by.
+                        sitting::go_to_seat,
+                    )
+                        .chain(),
                     // Ungated + chained right after the walk system: a
                     // queued jump tap must die with the first fixed step
                     // that could have acted on it, even when the walk
@@ -730,6 +737,7 @@ impl Plugin for PlayerPlugin {
                     .run_if(in_state(AppState::InGame)),
             )
             .init_resource::<RigHold>()
+            .init_resource::<sitting::SitDown>()
             .init_resource::<AttentionHeld>()
             .init_resource::<humanoid::JumpQueued>()
             .init_resource::<respawn::PlayerMoveRequest>()

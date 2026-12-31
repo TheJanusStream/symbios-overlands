@@ -179,6 +179,7 @@ pub(crate) fn is_still(tree: &Generator) -> bool {
             | GeneratorKind::Gateway { .. }
             | GeneratorKind::Zone(_)
             | GeneratorKind::Collectible(_)
+            | GeneratorKind::Inhabitants(_)
             | GeneratorKind::Rules(_)
             | GeneratorKind::ParticleSystem(_)
             | GeneratorKind::Sign { .. }

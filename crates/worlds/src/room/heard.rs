@@ -738,6 +738,10 @@ fn a_bench(theme: ThemeArchetype) -> Generator {
         let leg = [side * (long * 0.5 - 0.2), -(thick + LEG) * 0.5, 0.0];
         seat.children.push(part(leg, [0.09, LEG, deep * 0.85]));
     }
+    // Whoever comes by may sit down on it (#2160).
+    let mut place = Generator::from_kind(GeneratorKind::Seat(crate::pds::life::SeatParams::sit(2)));
+    place.transform.translation = Fp3([0.0, thick * 0.5, 0.0]);
+    seat.children.push(place);
     seat
 }
 

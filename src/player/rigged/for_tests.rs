@@ -56,7 +56,9 @@ pub fn stood_by_the_game(record: AvatarRecord) -> (Transform, symbios_avatar::Av
         .map(|(body, root, _)| (body, *root))
         .expect("the game stood a body under the chassis");
     let built = app.world_mut().entity_mut(body).take::<BuiltBody>();
-    (root, built.expect("the root carries the body").avatar)
+    let body = built.expect("the root carries the body").avatar;
+    let body = std::sync::Arc::into_inner(body).expect("nothing else is drawn from it");
+    (root, body)
 }
 
 /// A minimal world carrying every store the spawn path touches - the

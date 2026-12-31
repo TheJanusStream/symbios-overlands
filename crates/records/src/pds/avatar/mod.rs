@@ -35,6 +35,7 @@
 //! place. Old records require a manual republish.
 
 pub mod body;
+pub mod dwellers;
 pub mod gait;
 pub mod kind;
 pub mod locomotion;

@@ -249,6 +249,16 @@ cues. People gesture, too, with nothing to learn: say hello in chat and your
 avatar waves - there is no slash-command vocabulary, just four gestures the
 keywords of ordinary conversation reach for.
 
+**Somebody lives there.** Animals and people have their homes in a world and go
+about their day: cows graze and lie down, birds fly up when you come too close
+and settle somewhere else, butterflies flit over a meadow, a dragon circles its
+hill, and people stroll, stop for a chat, sit down on the benches and go home at
+night. A new world gets those that suit it, and an owner sets down more from the
+Catalogue or the World Editor - who, how many, how far they roam and how shy they
+are. No server moves them: every computer works out the same day from the same
+clock. And you can sit down as well, on every bench, deck chair, sofa and bed that
+has a place for it - stand in front of it and press E.
+
 **Something to do once you arrive.** An owner can lay a timed course through
 their world - a start, gates passed in order, a finish, on foot, on wheels or
 in the air - or hide coins, seeds and gems for a hunt, from the World Editor

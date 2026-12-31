@@ -103,6 +103,7 @@ mod hours_drawn_tests;
 pub mod indoors;
 pub mod interaction;
 pub mod item_preview;
+pub mod life;
 pub mod listing;
 pub mod loading;
 pub mod network;
@@ -920,7 +921,12 @@ pub fn build_client_app(app: &mut App, boot: boot_params::BootParams, shell: Cli
                 // position in the window chain doesn't matter beyond
                 // running after the toolbar carves the top strip.
                 ui::travel::travel_overlay_ui,
-                (ui::travel::portal_prompt_ui, ui::openings::opening_sign_ui),
+                (
+                    ui::travel::portal_prompt_ui,
+                    ui::openings::opening_sign_ui,
+                    // By a bench (#2160).
+                    ui::seat_prompt::seat_prompt_ui,
+                ),
                 (
                     // The world's name and banner as a visitor arrives
                     // (#1783).

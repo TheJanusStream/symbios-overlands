@@ -162,6 +162,7 @@ fn copy_of(avatar: &Avatar) -> Avatar {
         finish: avatar.finish.as_ref().map(texture),
         budget: avatar.budget,
         far_hair: avatar.far_hair.clone(),
+        far_body: avatar.far_body.clone(),
         pelt: avatar.pelt.clone(),
         parts: avatar.parts.clone(),
     }
@@ -2028,7 +2029,7 @@ fn filled_drawn(
             RiggedTrail::default(),
             crate::player::visuals::rigged_root_transform(offset),
             AvatarBody {
-                avatar: built(body, 64),
+                avatar: built(body, 64).into(),
             },
             ChildOf(chassis),
         ))

@@ -157,6 +157,7 @@ fn build_tree() -> Generator {
             quat_x(0.16),
         ));
     }
+    parts.push(crate::items::util::seat([0.0, 0.455, 0.08], 6));
     // What a team leaves: a ball, a bottle, a towel over a seat's back.
     parts.extend(ball(
         [-1.55, 0.14, -0.28],

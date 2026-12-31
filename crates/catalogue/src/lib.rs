@@ -331,6 +331,7 @@ mod tests {
         assert_eq!(Gateway.category(), Buildings);
         assert_eq!(Monument.category(), Buildings);
         assert_eq!(Attachment.category(), Attachments);
+        assert_eq!(Dweller.category(), Dwellers);
     }
 
     /// Every `ThemeArchetype` a seeded room can be must resolve to exactly
@@ -447,6 +448,7 @@ mod tests {
             StructureRole::Attachment,
             StructureRole::Monument,
             StructureRole::Port,
+            StructureRole::Dweller,
         ];
         let mut pooled = 0;
         for theme in ThemeArchetype::ALL {

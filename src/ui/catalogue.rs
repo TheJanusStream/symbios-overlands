@@ -618,7 +618,7 @@ fn by_theme(entries: &[&'static dyn CatalogueEntry]) -> Vec<CatNode> {
 }
 
 fn by_role(entries: &[&'static dyn CatalogueEntry]) -> Vec<CatNode> {
-    const ROLES: [StructureRole; 10] = [
+    const ROLES: [StructureRole; 11] = [
         StructureRole::Landmark,
         StructureRole::Secondary,
         StructureRole::Prop,
@@ -628,6 +628,7 @@ fn by_role(entries: &[&'static dyn CatalogueEntry]) -> Vec<CatNode> {
         StructureRole::Plant,
         StructureRole::Pattern,
         StructureRole::Tool,
+        StructureRole::Dweller,
         StructureRole::Attachment,
     ];
     ROLES

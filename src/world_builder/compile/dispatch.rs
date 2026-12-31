@@ -370,6 +370,13 @@ fn spawn_node(
         GeneratorKind::Collectible(params) => Some(crate::play::looks::spawn_collectible(
             ctx, params, path, transform,
         )),
+        // Who lives here (#2160): a node, and the runtime finds the ground about it
+        // once the world stands (`crate::life`).
+        GeneratorKind::Inhabitants(params) => {
+            Some(crate::life::spawn_inhabitants(ctx, params, transform))
+        }
+        // A place to sit draws nothing, and is where its node is.
+        GeneratorKind::Seat(params) => Some(crate::life::seats::spawn_seat(ctx, params, transform)),
         // A game's rules (#2019) draw nothing and work from the record, not
         // from a placement: nothing is spawned for one, placed or not, nor
         // for anything under it - and it is not warned about, as a kind

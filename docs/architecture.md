@@ -835,6 +835,30 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   and the volumes the World Editor draws round every zone
   [`src/editor_gizmo/zones.rs`](../src/editor_gizmo/zones.rs). Ready pieces
   are in the catalogue's [`play`](../crates/catalogue/src/items/play/) folder.
+- [`src/life/`](../src/life/), [`crates/records/src/pds/life.rs`](../crates/records/src/pds/life.rs) - those
+  who live in a world, and its seats (#2160). Two record kinds: `Inhabitants`
+  (who, how many, how far they roam, their temper) and `Seat` (how many sit side
+  by side, or lie); an older client keeps both and refuses to save over them.
+  Nothing goes over the relay: what somebody does in which stretch of the day is
+  a pure function of a seed, the ground and the shared clock
+  ([`round.rs`](../src/life/round.rs)), so a visitor who comes later finds them
+  where everybody sees them. Each computer walks them there itself
+  ([`mover.rs`](../src/life/mover.rs), round what is built and off the water with
+  [`footing.rs`](../src/life/footing.rs) and [`ways.rs`](../src/life/ways.rs)),
+  and flies those with wings ([`wings.rs`](../src/life/wings.rs)): that they mind
+  a visitor is worked out there and forgotten once the visitor is gone. What
+  sets the kinds apart is one table ([`kinds.rs`](../src/life/kinds.rs)). A herd
+  is up to three bodies built off the frame's thread and drawn many times
+  ([`bodies.rs`](../src/life/bodies.rs)), each with a light mesh for afar. Seats
+  ([`seats.rs`](../src/life/seats.rs)) carry no message either: whoever stands
+  still in front of one with their back to it is drawn sitting there, a visitor's
+  own figure walks to that spot at the press of a key
+  ([`src/player/sitting.rs`](../src/player/sitting.rs),
+  [`src/ui/seat_prompt.rs`](../src/ui/seat_prompt.rs)). Which kinds a new world
+  gets is [`crates/worlds/src/room/dwellers.rs`](../crates/worlds/src/room/dwellers.rs),
+  the ready pieces are [`crates/catalogue/src/items/dwellers.rs`](../crates/catalogue/src/items/dwellers.rs),
+  the editor's panels
+  [`src/ui/room/generators/life.rs`](../src/ui/room/generators/life.rs).
 - [`src/ground_cover/`](../src/ground_cover/) - what the ground offers
   whatever grows on it (#1674): the terrain's height as a GPU texture, the
   splat weight map shared with the ground's material, and a cover mask of

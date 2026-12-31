@@ -97,6 +97,9 @@ pub(super) fn snapshot(world: &mut World) -> Value {
         "movement": super::movement::describe(world),
         "peers": peers(world, pose.as_ref(), admin.as_ref()),
         "nearby": nearby(world, pose.as_ref()),
+        "living": living(world, pose.as_ref()),
+        "seats": seats(world, pose.as_ref()),
+        "seated": is_seated(world),
         "zone": zone(world),
         "play": play(world),
         "editing": super::edit::describe(world),
@@ -272,6 +275,76 @@ fn nearby(world: &mut World, pose: Option<&Pose>) -> Vec<Value> {
     things.into_iter().map(|(_, thing)| thing).collect()
 }
 
+/// Those who live here and are about within [`NEARBY_RADIUS_M`] (#2160), home by home
+/// and the nearest first. They are the world's, not players: nobody hears a word, and
+/// the shy ones make off when the agent walks up to them.
+fn living(world: &mut World, pose: Option<&Pose>) -> Vec<Value> {
+    let Some(pose) = pose else {
+        return Vec::new();
+    };
+    crate::life::neighbours(world, pose.position, NEARBY_RADIUS_M)
+        .into_iter()
+        .take(NEARBY_MAX)
+        .map(|own| {
+            let (ahead, right) = pose.frame_of(own.at);
+            json!({
+                "who": own.who,
+                "count": own.count,
+                "doing": own.doing,
+                "position": hundredths3(own.at),
+                "distance_m": hundredths(own.at.distance(pose.position)),
+                "ahead_m": hundredths(ahead),
+                "right_m": hundredths(right),
+            })
+        })
+        .collect()
+}
+
+/// How far off a place to sit is still told of (m), and how many are.
+const SEATS_RADIUS_M: f32 = 30.0;
+const SEATS_MAX: usize = 4;
+
+/// The nearest places to sit or lie (#2160): where to walk to, and which way to face
+/// there. A person who stands still on one, its back to the seat, sits down by itself.
+fn seats(world: &World, pose: Option<&Pose>) -> Vec<Value> {
+    let (Some(pose), Some(seats)) = (pose, world.get_resource::<crate::life::seats::Seats>())
+    else {
+        return Vec::new();
+    };
+    let here = Vec2::new(pose.position.x, pose.position.z);
+    let mut near: Vec<_> = seats
+        .all()
+        .iter()
+        .map(|place| (place.before.distance(here), place))
+        .filter(|(far, _)| *far < SEATS_RADIUS_M)
+        .collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    near.into_iter()
+        .take(SEATS_MAX)
+        .map(|(far, place)| {
+            let looks = Vec3::new(place.looks.x, 0.0, place.looks.y);
+            json!({
+                "stand_at": [hundredths(place.before.x), hundredths(place.before.y)],
+                "face_deg": heading_deg(looks),
+                "to": if place.lies.is_some() { "lie" } else { "sit" },
+                "distance_m": hundredths(far),
+            })
+        })
+        .collect()
+}
+
+/// Whether the agent's own body is on a seat, or on its way down to it.
+fn is_seated(world: &mut World) -> bool {
+    let mut seated = world.query::<(&crate::life::seats::Seated, &ChildOf)>();
+    let mut own = world.query_filtered::<Entity, With<LocalPlayer>>();
+    let Ok(own) = own.single(world) else {
+        return false;
+    };
+    seated
+        .iter(world)
+        .any(|(seated, of)| of.parent() == own && seated.is_down())
+}
+
 /// The way out the agent's body stands in, if it stands in one (#1452): a
 /// gateway's walk-in zone, a portal's or an opening's (#2101), found among what the body touches -
 /// the contacts the game's own zone watchers read - or a gateway it stands in
@@ -378,7 +451,11 @@ pub(super) fn thing_kind(generator: &Generator) -> Option<&'static str> {
         | GeneratorKind::RoadNetwork(_)
         | GeneratorKind::ParticleSystem(_)
         // A game's rules (#2019) stand nowhere: nothing is built for one.
-        | GeneratorKind::Rules(_) => return None,
+        | GeneratorKind::Rules(_)
+        // A home draws nothing: who lives there is in `status.living` (#2160).
+        | GeneratorKind::Inhabitants(_)
+        // Nor does a place to sit by itself: `status.seats`.
+        | GeneratorKind::Seat(_) => return None,
         _ => {}
     }
     if holds(generator, &|kind| {
@@ -1046,6 +1123,33 @@ mod tests {
             nearby.iter().all(|t| t["named_by"] == "did:plc:nearby"),
             "every name says whose it is: {nearby:?}"
         );
+    }
+
+    /// An agent is told where it can sit down, how to stand there, and whether it does.
+    #[test]
+    fn a_seat_is_told_with_the_way_to_sit_on_it() {
+        use crate::life::seats::{Place, Seats};
+        let mut world = World::new();
+        world.insert_resource(State::new(AppState::InGame));
+        world.spawn((
+            LocalPlayer,
+            GlobalTransform::from(Transform::from_xyz(0.0, 1.0, 0.0).looking_to(Vec3::Z, Vec3::Y)),
+        ));
+        let bench = |z: f32| Place {
+            at: Vec3::new(0.0, 0.45, z),
+            looks: Vec2::X,
+            before: Vec2::new(0.46, z),
+            lies: None,
+        };
+        world.insert_resource(Seats::with(vec![bench(8.0), bench(3.0), bench(60.0)]));
+        let status = snapshot(&mut world);
+        let seats = status["seats"].as_array().expect("seats");
+        assert_eq!(seats.len(), 2, "the far one is not told of: {seats:?}");
+        assert_eq!(seats[0]["stand_at"], json!([0.46, 3.0]));
+        assert_eq!(seats[0]["face_deg"], 90.0, "east is +X");
+        assert_eq!(seats[0]["to"], "sit");
+        assert_eq!(status["seated"], false);
+        assert_eq!(status["living"], json!([]));
     }
 
     /// #1990, from the slice A critic: the play kit's pieces are listed under

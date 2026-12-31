@@ -89,6 +89,7 @@ impl Lake {
             .query_filtered::<Entity, With<super::LocalPlayer>>()
             .single(world)
             .expect("one body");
+        let avatar = avatar.into();
         world.spawn((RiggedRoot, AvatarBody { avatar }, ChildOf(chassis)));
         Self {
             bench,

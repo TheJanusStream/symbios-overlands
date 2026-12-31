@@ -318,6 +318,8 @@ pub(crate) fn strip_for_distance(tree: &mut Generator) {
     match &mut tree.kind {
         GeneratorKind::Zone(params) => *params = Default::default(),
         GeneratorKind::Collectible(params) => *params = Default::default(),
+        GeneratorKind::Inhabitants(params) => *params = Default::default(),
+        GeneratorKind::Seat(params) => *params = Default::default(),
         GeneratorKind::Rules(params) => *params = Default::default(),
         _ => {}
     }
@@ -338,6 +340,8 @@ fn kept_afar(kind: &GeneratorKind) -> bool {
             | GeneratorKind::Gateway { .. }
             | GeneratorKind::Zone(_)
             | GeneratorKind::Collectible(_)
+            | GeneratorKind::Inhabitants(_)
+            | GeneratorKind::Seat(_)
             | GeneratorKind::Rules(_)
             | GeneratorKind::ParticleSystem(_)
             | GeneratorKind::Sign { .. }

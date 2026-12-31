@@ -787,6 +787,14 @@ pub struct RoomRecord {
 }
 
 impl RoomRecord {
+    /// Whether anybody lives in it (#2160).
+    pub fn is_lived_in(&self) -> bool {
+        fn has(piece: &Generator) -> bool {
+            matches!(piece.kind, GeneratorKind::Inhabitants(_)) || piece.children.iter().any(has)
+        }
+        self.generators.values().any(has)
+    }
+
     /// Whether its land was composed of shapes by its seed (#2116), as every
     /// world is that a seed makes on its own ground since 2026-12-27.
     pub fn is_composed(&self) -> bool {

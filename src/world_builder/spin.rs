@@ -83,6 +83,10 @@ const COPY_EPOCH_SPAN_S: f64 = 3600.0;
 /// with room for what it looks at.
 pub(crate) const SPIN_RANGE_M: f32 = 500.0;
 
+/// How far the app's clock and UTC come apart before the first is set by the
+/// second again (s): more than a long frame, whose clock stands while it lasts.
+const APART_S: f64 = 2.0;
+
 /// How quickly a steer term follows its target (s): the time constant of
 /// its settling, short enough to read as the wheels following the turn and
 /// long enough to smooth the frame-to-frame jitter of a measured turn rate.
@@ -171,7 +175,9 @@ impl Default for SpinSettled {
 pub enum SpinClock {
     /// Wall-clock UTC (s), so every client turns a part to the same angle
     /// with nothing exchanged: read as the offset of UTC from the real
-    /// (never paused, never clamped) app clock, taken on the first frame.
+    /// (never paused, never clamped) app clock, taken on the first frame and
+    /// again once the two have come apart: a computer that slept wakes with
+    /// its app clock where it was (#2160).
     Utc { offset: Option<f64> },
     /// The app's own clock from zero - the headless render tool's, which it
     /// steps by hand so a clip's frame `k` is the scene at `k / fps`.
@@ -190,11 +196,13 @@ impl SpinClock {
         match self {
             Self::Scene => time.elapsed_secs_f64(),
             Self::Utc { offset } => {
-                let offset = *offset.get_or_insert_with(|| {
-                    let micros = chrono::Utc::now().timestamp_micros();
-                    micros as f64 / 1e6 - real.elapsed_secs_f64()
-                });
-                offset + real.elapsed_secs_f64()
+                let utc = chrono::Utc::now().timestamp_micros() as f64 / 1e6;
+                let is = utc - real.elapsed_secs_f64();
+                let own = offset.get_or_insert(is);
+                if (is - *own).abs() > APART_S {
+                    *own = is;
+                }
+                *own + real.elapsed_secs_f64()
             }
         }
     }
@@ -1380,6 +1388,23 @@ mod tests {
         let axis_in = base.rotation * Vec3::Z;
         assert!(axis_out.distance(axis_in) < 1e-5);
         assert!(s.posed(0.0, 0.0, 0.0).rotation.angle_between(base.rotation) < 1e-6);
+    }
+
+    /// The clock is UTC, also once the computer has slept and the app's own clock stood
+    /// still meanwhile (#2160); a frame that took long does not move it.
+    #[test]
+    fn the_clock_is_utc_after_a_sleep() {
+        let (time, real) = (Time::<()>::default(), Time::<Real>::default());
+        let utc = || chrono::Utc::now().timestamp_micros() as f64 / 1e6;
+        let mut clock = SpinClock::utc();
+        assert!((clock.now(&time, &real) - utc()).abs() < 1.0);
+        let mut slept = SpinClock::Utc {
+            offset: Some(utc() - 3600.0),
+        };
+        assert!((slept.now(&time, &real) - utc()).abs() < 1.0);
+        let own = utc() - 1.5;
+        let mut hitched = SpinClock::Utc { offset: Some(own) };
+        assert_eq!(hitched.now(&time, &real), own);
     }
 
     /// An app turning spinners through the real schedule: transform

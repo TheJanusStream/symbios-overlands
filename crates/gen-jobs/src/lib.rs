@@ -560,6 +560,11 @@ pub enum GenJob {
         /// decodes, as the body it was always asking for.
         #[serde(default)]
         far_hair: bool,
+        /// Make the light body beside the whole one, of so many triangles
+        /// (#2160): what those who live in a world are drawn with far away.
+        /// `serde(default)` as `far_hair` is.
+        #[serde(default)]
+        far_body: Option<usize>,
         /// Measure a person's head before the body leaves (#1815), and
         /// answer [`GenResult::MeasuredAvatar`] with the measure beside it.
         ///
@@ -671,6 +676,7 @@ impl GenJob {
                 record,
                 atlas,
                 far_hair,
+                far_body,
                 measure_head,
                 hat,
             } => {
@@ -679,6 +685,7 @@ impl GenJob {
                     &symbios_avatar::AvatarConfig {
                         atlas,
                         far_hair,
+                        far_body,
                         hat,
                         ..symbios_avatar::AvatarConfig::default()
                     },
@@ -1152,6 +1159,7 @@ mod tests {
             record: Box::new(record),
             atlas: 64,
             far_hair: true,
+            far_body: None,
             measure_head: false,
             hat: None,
         }
@@ -1214,6 +1222,7 @@ mod tests {
             record: Box::new(record),
             atlas: 64,
             far_hair: true,
+            far_body: None,
             measure_head: false,
             hat: None,
         }
@@ -1274,6 +1283,7 @@ mod tests {
             record: Box::new(record),
             atlas: 64,
             far_hair: false,
+            far_body: None,
             measure_head: false,
             hat: None,
         }
@@ -1355,6 +1365,7 @@ mod tests {
                 record: Box::new(record.clone()),
                 atlas: 64,
                 far_hair,
+                far_body: None,
                 measure_head: false,
                 hat: None,
             }
@@ -1417,6 +1428,7 @@ mod tests {
                 record: Box::new(record),
                 atlas: 16,
                 far_hair: false,
+                far_body: None,
                 measure_head: true,
                 hat: None,
             }
@@ -1473,6 +1485,7 @@ mod tests {
             record: Box::new(record.clone()),
             atlas: 64,
             far_hair: true,
+            far_body: None,
             measure_head: true,
             hat: None,
         })

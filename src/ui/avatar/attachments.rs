@@ -105,7 +105,7 @@ impl LocalBody<'_, '_> {
                 .bodies
                 .iter()
                 .find(|(_, child_of)| self.chassis.contains(child_of.parent()))
-                .map(|(body, _)| &body.avatar),
+                .map(|(body, _)| &*body.avatar),
             seats: self
                 .props
                 .iter()

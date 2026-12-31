@@ -692,7 +692,7 @@ pub(crate) fn register(app: &mut App) {
 
 /// The node entity every play piece spawns as: its pose, `Visibility` for
 /// its children, and in a room the unit markers, as a primitive has them.
-fn spawn_node(ctx: &mut SpawnCtx<'_, '_, '_, '_, '_>, transform: Transform) -> Entity {
+pub(crate) fn spawn_node(ctx: &mut SpawnCtx<'_, '_, '_, '_, '_>, transform: Transform) -> Entity {
     let mut node = ctx.commands.spawn((transform, Visibility::default()));
     if !ctx.avatar_mode {
         node.insert((RoomEntity, PlacementUnit(ctx.placement_index)));

@@ -148,7 +148,7 @@ const TOKENS: [(CollectibleToken, &str, &str); 3] = [
 /// marks the record edited; a click on the value already set does nothing.
 /// Whether it set one.
 #[allow(clippy::too_many_arguments)]
-fn choice_row<T: Copy + PartialEq>(
+pub(super) fn choice_row<T: Copy + PartialEq>(
     ui: &mut egui::Ui,
     label: &str,
     value: &mut T,

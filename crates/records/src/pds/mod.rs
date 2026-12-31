@@ -41,8 +41,8 @@
 //!
 //! * `generators`  - name → [`Generator`] map. Each entry is a hierarchical
 //!   node carrying a [`GeneratorKind`] (Terrain / Water / RoadNetwork /
-//!   Portal / Gateway / Zone / Collectible / Rules / LSystem / Shape /
-//!   `Sign` / `ParticleSystem` / one of the sixteen parametric primitives - Cuboid /
+//!   Portal / Gateway / Zone / Collectible / Inhabitants / Seat / Rules /
+//!   LSystem / Shape / `Sign` / `ParticleSystem` / one of the sixteen parametric primitives - Cuboid /
 //!   Sphere / Cylinder / Capsule / Cone / Torus / Plane / Tetrahedron / Tube /
 //!   Bevel / Wedge / Helix / Superellipsoid / Spine / Lathe / BlobGroup), a
 //!   local [`TransformData`], and a `Vec<Generator>` of
@@ -95,7 +95,8 @@
 //!   retired; every primitive is now a first-class [`Generator`] variant).
 //! * [`generator`] - the [`Generator`] hierarchical wrapper, its
 //!   variant-specific [`generator::GeneratorKind`] payload (Terrain /
-//!   Water / RoadNetwork / Portal / Gateway / Zone / Collectible / Rules /
+//!   Water / RoadNetwork / Portal / Gateway / Zone / Collectible /
+//!   Inhabitants / Seat / Rules /
 //!   LSystem / Shape / primitives / `Sign` / `ParticleSystem`), the [`Placement`]
 //!   open-union enum, and the supporting open unions [`SignSource`], [`EmitterShape`],
 //!   [`ParticleBlendMode`], [`SimulationSpace`], [`AnimationFrameMode`],
@@ -215,6 +216,7 @@ pub mod instances;
 pub mod inventory;
 pub mod kept;
 pub mod land_shapes;
+pub mod life;
 pub mod light;
 pub mod line;
 pub mod material_finish;
@@ -274,6 +276,7 @@ pub use inventory::{
 };
 pub use kept::{Kept, Owners, owners_count};
 pub use land_shapes::{LandShape, LandShapeKind, ShapedPiece, TunnelEnd, TunnelMade};
+pub use life::{InhabitantsParams, PEOPLE, SEAT_WIDTH, SeatParams, SeatPose, Temper};
 pub use light::{LightFlicker, LightShape, LightSource};
 pub use paths::{SovereignField, SovereignPathsConfig, SovereignTrack};
 pub use play::{

@@ -810,6 +810,13 @@ record's acceleration held to the walk's ramp, about 0.3 s to a walk's pace and 
 to a run's - which is what films a start's footing (#1759). A negative lead
 (`--walker-lead=-0.5`) films the stand before it.
 
+Whoever lives in the world (#2160) is in the picture, as they are at the
+clock's nought or, with `--moment SECONDS`, at another: the tool waits until
+everybody has a body, and its log names who stands where and what they do
+(`lives here: cow Graze 12.0,-40.5; ...`) and the seats nearest the subject. A
+`--walker` counts as a visitor, so birds fly up from it and deer run. By night
+(`--hour 23`) the animals sleep and most of the people are at home.
+
 `--walker-avatar FILE` (with `--world`, #1482) makes the lead walker - the
 one `--focus walker` follows - the rigged body in a `--rigged` file instead
 of a seeded one, built, hung and dressed as the game does it, so an agent's

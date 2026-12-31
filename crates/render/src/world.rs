@@ -362,6 +362,9 @@ pub(super) struct WorldReadiness<'w, 's> {
     cover: Option<Res<'w, crate::ground_cover::CoverDirty>>,
     /// What is seen through an opening (#2102).
     seeing: Option<Res<'w, crate::crossing::see_through::SeeThrough>>,
+    /// Those who live there (#2160): their ground is read once the world stands, and
+    /// their bodies built after.
+    living: Option<Res<'w, crate::life::Living>>,
     bakes: BakesInFlight<'w, 's>,
 }
 
@@ -385,6 +388,10 @@ impl WorldReadiness<'_, '_> {
             && self.far_trees.as_ref().is_none_or(|trees| trees.is_idle())
             && self.cover_drawn()
             && self.seeing.as_ref().is_none_or(|seen| seen.is_settled())
+            && self
+                .living
+                .as_ref()
+                .is_none_or(|living| living.is_settled())
             && self.bakes.count() == 0
     }
 
@@ -872,7 +879,10 @@ pub(super) fn spawn_one_walker(
         bindposes,
     );
     // The grass parts around a walker as around a player (#1675).
-    commands.entity(chassis).insert(crate::grass::PartsGrass);
+    // Whoever lives there minds them as well.
+    commands
+        .entity(chassis)
+        .insert((crate::grass::PartsGrass, crate::life::Visits));
     if let Some(eyes) = eyes {
         commands.entity(chassis).insert((
             super::rig::FirstPersonEyes(crate::camera::EyeMount::OnFoot { eye: eyes }),

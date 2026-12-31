@@ -1578,6 +1578,48 @@ tower escape):
 - A lamp inside a closed room is a spot aimed into it: no light casts a
   shadow ([region.md](region.md), "A node can give off light").
 
+## Those who live there, and places to sit
+
+A world can have people and animals of its own (#2160). A seeded world comes with
+some; you place more like any other piece, from the catalogue (`life_cows`,
+`life_people`, `life_songbirds` and the rest: `catalogue animals`), or as JSON:
+
+```json
+{"$type": "network.symbios.gen.inhabitants", "who": "sheep", "count": 6,
+ "roam": 180000, "seed": "7", "temper": "shy"}
+```
+
+- `who` is an animal's name as the avatar engine has it (`red deer`, `house cat`,
+  `songbird`), or `people`; `count` 1 to 12; `roam` how far from the piece they go
+  (in ten-thousandths of a metre, as every length). A world draws 64 of them at
+  the most, the first in its record.
+- `temper`: `own` (left out on the wire) is their kind's, `tame` lets everybody come
+  close, `wary` and `shy` make off sooner. `dress`, for people, is a theme's name (`Medieval`): what
+  they wear.
+- **Set the piece on open ground.** They go where a body of their size fits and
+  can walk to from there: round houses, trees and water, along the streets if they
+  are people. In a closed yard they stay in it. Water birds want water within
+  their roam; they swim on it and fly between it and the shore.
+- They sit on the benches within their roam, sleep or go home at night, and follow
+  the clock: everybody in the world sees the same ones in the same places.
+- It draws nothing itself, so `nearby` does not name it: `status.living` does.
+
+A **seat** makes a place to sit of whatever it is put on:
+
+```json
+{"$type": "network.symbios.gen.seat", "places": 2}
+```
+
+- Its origin is the middle of the board's **top**, where the hips go, 0.3 to 0.7 m
+  over the ground in front; it looks along its own **-Z**. `places` stand side by
+  side along X, 0.6 m each. `"pose": "lie"` is a bed, its head towards +Z.
+- Put it in the tree of the bench as a child, so that it goes where the bench goes.
+  The benches, chairs and beds of the catalogue have theirs.
+- Leave 0.5 m free before it: one walks up to it, turns round and sits down.
+
+Clients from before this feature do not know either kind: they show the rest of the
+world as ever and refuse to save over it.
+
 ## A build, start to finish
 
 1. Look at what the build should suit - the admin's avatar, the place

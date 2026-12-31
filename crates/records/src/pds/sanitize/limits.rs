@@ -667,6 +667,19 @@ pub const MAX_SOUND_REST_SECS: f32 = 3_600.0;
 /// characters as every name is ([`super::names::clean_name`]); an empty one
 /// is kept and means the piece belongs to no course or hunt.
 pub const MAX_PLAY_NAME_CHARS: usize = 32;
+/// How many live in one piece of inhabitants (#2160): a herd, or a table's worth of
+/// people. More are more pieces, each with a home of its own.
+pub const MAX_INHABITANTS: u32 = 12;
+/// How many live in a world at the most (#2160), the pieces in record order. **Not
+/// enforced by the sanitiser**, as with [`MAX_COURSES_PER_WORLD`]: it depends on
+/// placements, and the game honours it.
+pub const MAX_INHABITANTS_PER_WORLD: usize = 64;
+/// How little and how far inhabitants roam from home (m).
+pub const MIN_ROAM_M: f32 = 1.0;
+/// See [`MIN_ROAM_M`].
+pub const MAX_ROAM_M: f32 = 80.0;
+/// How many sit side by side on one seat (#2160).
+pub const MAX_SEAT_PLACES: u32 = 8;
 /// The last place a course's gate may take: gates run from 1 to this. A
 /// longer course is several courses.
 pub const MAX_GATE_ORDER: u32 = 32;
