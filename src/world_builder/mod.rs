@@ -100,6 +100,7 @@ pub mod audio_resolver;
 pub mod avatar_spawn;
 pub(crate) mod blob_fetch;
 pub mod compile;
+mod crown;
 pub(crate) mod draw_distance;
 pub mod far_tree;
 pub mod gateway;

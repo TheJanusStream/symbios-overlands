@@ -325,6 +325,9 @@ impl GroundCoverSpecies {
             max_slope_deg: Some(Fp(max_slope_deg)),
             above_water_band,
             altitude_band,
+            // One drawing for the whole carpet: the patches are cards, and
+            // a second drawing would double their draw calls.
+            individuals: 0,
         }
     }
 }

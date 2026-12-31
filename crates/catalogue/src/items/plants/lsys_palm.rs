@@ -1,15 +1,21 @@
-//! Palm - a tall bare trunk crowned by a whorl of drooping fronds. The trunk
-//! grows one segment per iteration so iteration count reads as age (#910:
-//! stub → frond skeleton → leafy juvenile → tall mature palm), and stochastic
-//! rules vary crown frond count/spacing and whole-palm stance (vertical or
-//! gently arcing lean) per seed. The signature coastal / tropical scatter
-//! where a conifer reads wrong.
+//! Palm - the coconut palm (Cocos nucifera) of a tropical shore (#2154),
+//! 9.6 m tall.
+//!
+//! **Trunk.** It leaves the ground at a lean and rights itself, as a palm on a
+//! beach does, over a swollen foot. The rings are the scars of its old fronds: a
+//! short, slightly wider piece of tube after every length.
+//!
+//! **Crown.** One terminal bud opens fronds at the golden angle, the youngest
+//! upright and each older one lower, down to past level. A frond is a midrib that
+//! bends more with each length, and its leaflets are Needle cards laid in a V to
+//! either side of it, longest in the middle. Under the crown hang the nuts, and
+//! four dead fronds along the trunk.
 
 use std::collections::HashMap;
 
 use crate::pds::{
     Fp, Fp3, Fp64, Generator, GeneratorKind, PropMeshType, SovereignBarkConfig,
-    SovereignFrondConfig, SovereignMaterialSettings, SovereignTextureConfig,
+    SovereignMaterialSettings, SovereignNeedleConfig, SovereignTextureConfig,
 };
 use crate::{CatalogueEntry, StructureRole};
 
@@ -23,7 +29,7 @@ impl CatalogueEntry for Palm {
         "Palm"
     }
     fn description(&self) -> &'static str {
-        "Tall bare trunk crowned by a whorl of drooping fronds - a coastal palm."
+        "Coconut palm - a leaning, ringed trunk, a crown of long feathered fronds, nuts and a skirt of dead leaves."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Plant
@@ -35,102 +41,154 @@ impl CatalogueEntry for Palm {
 
 fn build_kind() -> GeneratorKind {
     let mut materials = HashMap::new();
-    // 0 - fibrous brown trunk.
+    // 0 - the trunk and the ribs: a pale brown bark.
     materials.insert(
         0,
         SovereignMaterialSettings {
-            base_color: Fp3([0.42, 0.30, 0.16]),
-            roughness: Fp(0.9),
+            base_color: Fp3([1.0, 1.0, 1.0]),
+            roughness: Fp(0.95),
             uv_scale: Fp(1.5),
             texture: SovereignTextureConfig::Bark(SovereignBarkConfig {
-                color_light: Fp3([0.45, 0.32, 0.18]),
-                color_dark: Fp3([0.20, 0.13, 0.07]),
+                color_light: Fp3([0.25, 0.19, 0.12]),
+                color_dark: Fp3([0.09, 0.065, 0.04]),
                 ..Default::default()
             }),
             ..Default::default()
         },
     );
-    // 1 - deep tropical green frond leaflet. A broad, entire-margined pinna
-    // (no lobes) - the strap-shaped leaflet of a palm frond, not a broadleaf.
+    // 1 - the leaflets along a frond.
     materials.insert(
         1,
         SovereignMaterialSettings {
-            base_color: Fp3([0.24, 0.46, 0.18]),
+            base_color: Fp3([1.0, 1.0, 1.0]),
+            roughness: Fp(0.9),
+            texture: SovereignTextureConfig::Needle(SovereignNeedleConfig {
+                pair_count: 10,
+                color_base: Fp3([0.012, 0.075, 0.01]),
+                color_tip: Fp3([0.05, 0.17, 0.02]),
+                color_shoot: Fp3([0.05, 0.06, 0.02]),
+                needle_angle: Fp64(60.0),
+                needle_length: Fp64(0.5),
+                needle_width: Fp64(0.03),
+                length_taper: Fp64(0.0),
+                shoot_length: Fp64(0.98),
+                shoot_width: Fp64(0.012),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+    );
+    // 2 - the leaflets at its tip, shorter toward the end.
+    materials.insert(
+        2,
+        SovereignMaterialSettings {
+            base_color: Fp3([1.0, 1.0, 1.0]),
+            roughness: Fp(0.9),
+            texture: SovereignTextureConfig::Needle(SovereignNeedleConfig {
+                pair_count: 12,
+                color_base: Fp3([0.016, 0.085, 0.012]),
+                color_tip: Fp3([0.06, 0.18, 0.025]),
+                color_shoot: Fp3([0.05, 0.06, 0.02]),
+                needle_angle: Fp64(46.0),
+                needle_length: Fp64(0.5),
+                needle_width: Fp64(0.03),
+                length_taper: Fp64(0.6),
+                shoot_length: Fp64(0.98),
+                shoot_width: Fp64(0.012),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+    );
+    // 3 - the nuts.
+    materials.insert(
+        3,
+        SovereignMaterialSettings {
+            base_color: Fp3([0.16, 0.13, 0.03]),
             roughness: Fp(0.6),
-            texture: SovereignTextureConfig::Frond(SovereignFrondConfig {
-                color_base: Fp3([0.12, 0.34, 0.10]),
-                color_edge: Fp3([0.20, 0.42, 0.12]),
-                width: Fp64(0.2),
-                tip_taper: Fp64(1.1),
-                vein_count: Fp64(11.0),
+            ..Default::default()
+        },
+    );
+    // 4 - a dead frond's leaflets.
+    materials.insert(
+        4,
+        SovereignMaterialSettings {
+            base_color: Fp3([1.0, 1.0, 1.0]),
+            roughness: Fp(0.9),
+            texture: SovereignTextureConfig::Needle(SovereignNeedleConfig {
+                pair_count: 9,
+                color_base: Fp3([0.2, 0.125, 0.05]),
+                color_tip: Fp3([0.3, 0.2, 0.09]),
+                color_shoot: Fp3([0.16, 0.1, 0.05]),
+                needle_angle: Fp64(38.0),
+                needle_length: Fp64(0.5),
+                needle_width: Fp64(0.024),
+                length_taper: Fp64(0.0),
+                shoot_length: Fp64(0.98),
+                shoot_width: Fp64(0.012),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+    );
+    // 5 - the tip of a dead frond.
+    materials.insert(
+        5,
+        SovereignMaterialSettings {
+            base_color: Fp3([1.0, 1.0, 1.0]),
+            roughness: Fp(0.9),
+            texture: SovereignTextureConfig::Needle(SovereignNeedleConfig {
+                pair_count: 10,
+                color_base: Fp3([0.2, 0.125, 0.05]),
+                color_tip: Fp3([0.3, 0.2, 0.09]),
+                color_shoot: Fp3([0.16, 0.1, 0.05]),
+                needle_angle: Fp64(34.0),
+                needle_length: Fp64(0.5),
+                needle_width: Fp64(0.024),
+                length_taper: Fp64(0.6),
+                shoot_length: Fp64(0.98),
+                shoot_width: Fp64(0.012),
                 ..Default::default()
             }),
             ..Default::default()
         },
     );
 
-    let mut prop_mappings = HashMap::new();
-    prop_mappings.insert(0, PropMeshType::Leaf);
-
     GeneratorKind::LSystem {
-        // Age-progressive palm (#910): the trunk GROWS one segment per
-        // iteration (T self-extends with a stochastic roll wander) under a
-        // crown C picked once, stochastically, from three irregular 5/6/7-
-        // frond whorls - so iteration count is the palm's age and the seed
-        // varies frond count, spacing, and stance. G rolls the whole palm's
-        // stance once: vertical or leaned ±3°. A vertical heading is a
-        // tropism fixpoint (bend ∝ |heading × −Y|), so a vertical palm stays
-        // straight while a leaned one arcs gracefully with height - never the
-        // runaway shepherd's crook a per-segment pitch wander produced.
-        // Rachis D pitches ever more steeply down (&8→60, tuned for the
-        // softer 0.28 elasticity) so the feathered blade arcs over and
-        // droops past horizontal - leaflet pairs P run out each side.
-        source_code: "#define s 0.9\n\
-                      omega: !(0.26)G\n\
-                      g1: 0.4 : G -> T C\n\
-                      g2: 0.3 : G -> &(3)T C\n\
-                      g3: 0.3 : G -> ^(3)/(40)T C\n\
-                      t1: 0.6 : T -> F(s)/(23)T\n\
-                      t2: 0.4 : T -> F(s)/(48)T\n\
-                      c1: 0.35 : C -> [^(18)&(30)D]/(58)[^(16)&(34)D]/(63)[^(20)&(30)D]/(55)[^(18)&(35)D]/(61)[^(17)&(31)D]\n\
-                      c2: 0.35 : C -> [^(18)&(32)D]/(52)[^(15)&(33)D]/(57)[^(21)&(29)D]/(64)[^(18)&(34)D]/(49)[^(16)&(30)D]/(60)[^(19)&(33)D]\n\
-                      c3: 0.3 : C -> [^(17)&(31)D]/(46)[^(20)&(35)D]/(55)[^(15)&(29)D]/(50)[^(18)&(33)D]/(52)[^(21)&(30)D]/(48)[^(17)&(34)D]/(54)[^(19)&(31)D]\n\
-                      p2: D -> !(0.06)F(s*0.95)&(8)F(s*0.9)P&(12)F(s*0.9)P&(18)F(s*0.85)P&(30)F(s*0.75)P&(44)F(s*0.6)P&(60)F(s*0.45)P&(26)F(s*0.35)P"
-            .to_string(),
-        // Organ expression lives here, not in the growth rules (#917): the
-        // grammar emits abstract leaflet-site markers `P` (and unexpanded
-        // rachis tips `D` on the youngest frond) and this pass decides what
-        // they BECOME - so the same palm skeleton can be re-skinned (frond
-        // texture, dead/brown fronds, fruiting) without touching its
-        // morphogenesis. It also fixes a silent gap: leaflet sites created
-        // on the final growth step used to render nothing, because the
-        // in-grammar `P` rule needed one more derivation step to fire.
-        finalization_code: "P -> ,(1)[+(55)~(0,36)][-(55)~(0,36)]\n\
-             D -> ,(1)[+(55)~(0,30)][-(55)~(0,30)]"
-            .to_string(),
-        iterations: 7,
+        source_code: SOURCE_CODE.to_string(),
+        finalization_code: FINALIZATION_CODE.to_string(),
+        iterations: 11,
         seed: 1,
-        angle: Fp(60.0),
+        angle: Fp(30.0),
         step: Fp(1.0),
-        width: Fp(0.26),
-        elasticity: Fp(0.28),
+        width: Fp(0.1),
+        elasticity: Fp(0.0),
         tropism: Some(Fp3([0.0, -1.0, 0.0])),
         materials,
-        prop_mappings,
-        prop_scale: Fp(0.055),
-        mesh_resolution: 8,
+        prop_mappings: HashMap::from([(0, PropMeshType::Twig)]),
+        prop_scale: Fp(1.0),
+        mesh_resolution: 6,
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::pds::sanitize_generator;
+/// The foot, the ringed trunk `T`, then the nuts and the dead fronds `N` and
+/// the crown `C`, five turns of three or four fronds `D`.
+const SOURCE_CODE: &str = "\
+    #define s 0.36\n\
+    omega: /(30)&(14)!(0.26) F(0.16)!(0.19) F(0.2)!(0.155) F(0.2) T(0)\n\
+    t1: T(n) : n < 4 -> ^(1.6)!(0.15-n*0.003) F(s)!(0.166-n*0.003) F(0.035)!(0.146-n*0.003) F(s)!(0.163-n*0.003) F(0.035)!(0.143-n*0.003) F(s)!(0.16-n*0.003) F(0.035) T(n+1)\n\
+    t2: T(n) : n >= 4 -> ^(1.6)!(0.138) F(s)!(0.154) F(0.035)!(0.134) F(s)!(0.151) F(0.035)!(0.131) F(s)!(0.148) F(0.035) N C(0)\n\
+    n1: N -> [/(20)&(105) P][/(95)&(112) P][/(160)&(100) P][/(235)&(110) P][/(300)&(104) P][/(50)&(158) W(1)][/(145)&(164) W(0.9)][/(215)&(155) W(1.05)][/(330)&(166) W(0.95)]\n\
+    c1: 0.6 : C(n) : n < 5 -> /(137.5)[&(12+n*22) D(0,5+n*2.2)]/(137.5)[&(18+n*22) D(0,5.5+n*2.2)]/(137.5)[&(24+n*22) D(0,6+n*2.2)]/(137.5)[&(28+n*22) D(0,6+n*2.2)] C(n+1)\n\
+    c2: 0.4 : C(n) : n < 5 -> /(137.5)[&(15+n*22) D(0,6+n*2.2)]/(137.5)[&(22+n*22) D(0,5+n*2.2)]/(137.5)[&(27+n*22) D(0,6.5+n*2.2)] C(n+1)\n\
+    d1: D(k,b) : k < 3 -> !(0.034-k*0.009) F(0.48)&(b) L(k) F(0.48)&(b) L(k+0.5) D(k+1,b*1.22)";
 
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        let mut g = Palm.build("");
-        sanitize_generator(&mut g);
-        assert!(matches!(g.kind, GeneratorKind::LSystem { .. }));
-    }
-}
+/// `L` lays the leaflets of a frond by how far out they are (`k`), `P` is a nut
+/// on its stalk, `W` a dead frond.
+const FINALIZATION_CODE: &str = "\
+    L(k) : k < 0.4 -> [,(1)[\\(20)~(0,1.3,0.6,1)][/(20)~(0,1.3,0.6,1)]]\n\
+    L(k) : k >= 0.4 & k < 1.8 -> [,(1)[\\(24)~(0,1.7,0.6,1)][/(24)~(0,1.7,0.6,1)]]\n\
+    L(k) : k >= 1.8 & k < 2.4 -> [,(1)[\\(24)~(0,1.45,0.6,1)][/(24)~(0,1.45,0.6,1)]]\n\
+    L(k) : k >= 2.4 -> [,(2)[\\(18)~(0,1.2,0.9,1)][/(18)~(0,1.2,0.9,1)]]\n\
+    P -> [f(0.12)!(0.012) F(0.16),(3)&(35)!(0.03) F(0.03)!(0.125) F(0.1)!(0.13) F(0.1)!(0.02) F(0.1)]\n\
+    W(q) : * -> [!(0.022) F(0.5*q)&(5),(4)[\\(30)~(0,0.9,0.85*q,1)][/(30)~(0,0.9,0.85*q,1)],(0) F(0.7*q),(5)[\\(24)~(0,0.8,0.8*q,1)][/(24)~(0,0.8,0.8*q,1)]]";

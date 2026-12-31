@@ -219,6 +219,7 @@ pub(crate) fn compile_room_record(
             spinning: false,
             spin_epoch: 0.0,
             grid_layer: 0,
+            individual: 0,
             shape_variant: None,
             // Set per placement by `dispatch_top_level` (#1949).
             frame: None,
@@ -1174,6 +1175,7 @@ fn step_unit(
 
                 // A small scattered copy is cut by distance (#1480).
                 ctx.begin_copy(generator_ref, &cell_tf);
+                ctx.individual = naturalness.individual(*spawned);
                 dispatch_top_level(
                     ctx,
                     generator_ref,
@@ -1181,6 +1183,7 @@ fn step_unit(
                     cursor.anchor,
                     &cursor.anchor_world_tf,
                 );
+                ctx.individual = 0;
                 ctx.end_copy(generator_ref);
                 *spawned += 1;
             }
@@ -4069,6 +4072,97 @@ mod tests {
             float_on_water: false,
             naturalness: Default::default(),
         }
+    }
+
+    /// #2156: a scatter of three individuals grows its plant from its own
+    /// seed and the two after it, copy by copy in turn, each meshed once -
+    /// and the copies stand where they stood when they were all one plant.
+    #[test]
+    fn a_scatter_mixes_its_plants_individuals() {
+        /// Where a copy stands, and its meshes with their vertices.
+        type Drawn = (Vec3, Vec<(usize, AssetId<Mesh>)>);
+
+        let plant = || {
+            let mut plant = crate::catalogue::by_slug("lsys_coneflower")
+                .expect("the catalogue's coneflower")
+                .build("");
+            let GeneratorKind::LSystem { iterations, .. } = &mut plant.kind else {
+                panic!("the coneflower is an L-system");
+            };
+            *iterations = 9;
+            plant
+        };
+        let grown = |seed_after: u64, individuals: u32| {
+            let mut record = test_record(0);
+            let mut plant = plant();
+            if let GeneratorKind::LSystem { seed, .. } = &mut plant.kind {
+                *seed += seed_after;
+            }
+            record.generators.insert("plant".to_string(), plant);
+            let mut scatter = scattered("plant", 9);
+            if let Placement::Scatter { naturalness, .. } = &mut scatter {
+                naturalness.individuals = individuals;
+            }
+            record.placements = vec![scatter];
+            let mut app = compile_app(record);
+            settle(&mut app);
+            let mut copies: Vec<Drawn> = Vec::new();
+            let roots: Vec<(Vec3, Vec<Entity>)> = app
+                .world_mut()
+                .query::<(&crate::world_builder::PrimMarker, &Transform, &Children)>()
+                .iter(app.world())
+                .filter(|(marker, ..)| marker.generator_ref == "plant")
+                .map(|(_, at, parts)| (at.translation, parts.iter().collect()))
+                .collect();
+            let meshes = app.world().resource::<Assets<Mesh>>();
+            for (at, parts) in roots {
+                let drawn = parts
+                    .iter()
+                    .filter_map(|&part| app.world().get::<Mesh3d>(part))
+                    .map(|mesh| {
+                        let vertices = meshes.get(&mesh.0).map_or(0, Mesh::count_vertices);
+                        (vertices, mesh.0.id())
+                    })
+                    .collect();
+                copies.push((at, drawn));
+            }
+            copies.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
+            copies
+        };
+        // A copy by what it draws, told apart by its meshes' vertices.
+        let kinds = |copies: &[Drawn]| {
+            let mut kinds: Vec<Vec<usize>> = copies
+                .iter()
+                .map(|(_, parts)| {
+                    let mut sizes: Vec<usize> = parts.iter().map(|part| part.0).collect();
+                    sizes.sort_unstable();
+                    sizes
+                })
+                .collect();
+            kinds.sort();
+            kinds
+        };
+        let (one, mixed) = (grown(0, 0), grown(0, 3));
+        assert_eq!((one.len(), mixed.len()), (9, 9), "fixture: every copy");
+        for (a, b) in one.iter().zip(&mixed) {
+            assert_eq!(a.0, b.0, "mixing them moved a copy");
+        }
+        let mut expected = Vec::new();
+        for after in 0..3 {
+            expected.extend_from_slice(&kinds(&grown(after, 1))[..3]);
+        }
+        expected.sort();
+        assert_eq!(kinds(&mixed), expected, "three of each seed");
+        let mut distinct = expected.clone();
+        distinct.dedup();
+        assert_eq!(distinct.len(), 3, "fixture: three seeds, three plants");
+        // Nine copies, and no more meshes than three plants have.
+        let meshes: std::collections::HashSet<_> = mixed
+            .iter()
+            .flat_map(|(_, parts)| parts.iter().map(|part| part.1))
+            .collect();
+        let parts: usize = distinct.iter().map(Vec::len).sum();
+        assert_eq!(meshes.len(), parts, "each individual is meshed once");
     }
 
     /// #1765: a scatter's copies tilt with the ground as far as

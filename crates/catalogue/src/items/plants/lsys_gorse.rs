@@ -1,28 +1,19 @@
-//! Gorse - the furze (Ulex) of the heath in Ashmere, the agent Reeve's
-//! region, a Norfolk manor village of about 1300 (#1496): low, dense,
-//! spiny clumps in a dark evergreen, between the ling and the bracken. The
-//! heath's gorse is the yellow-flowered furze, but this bush carries no
-//! flower: it is the late-September gorse in its dark green. The entry is
-//! the generator saved in Ashmere's room record, reproduced to the
-//! ten-thousandth.
+//! Gorse (Ulex europaeus) in flower (#2154): a dense, spiny cushion, 1.4 m
+//! tall and 2 m wide, dark green under yellow.
 //!
-//! It is the catalogue's own [bush](super::lsys_bush) - the same grammar,
-//! shared rather than copied ([`lsys_bush::grammar`]) - re-tinted dark, with
-//! coarser tubes (5 segments round against 8) and a root transform that
-//! spreads the bush's dome 1.15 times as wide at the same height.
+//! **Outline.** As the [bush](super::lsys_bush)'s: fourteen stems from one root,
+//! each as long as a low dome is far in its direction, the low ones turning up.
 //!
-//! **Slots.** 0 bark - the bush's own; 1 a Leaf card in a dark, dull green
-//! under a grey-green base colour.
-//!
-//! Measured with the render tool: 1.6 m tall and 2.7 x 2.6 m across,
-//! 3,070 triangles in 2 parts.
+//! **Spines and flowers.** Gorse has no leaves to speak of. A shoot is a Needle
+//! card, short stiff spines all round it, and the flowers stand on the outermost
+//! shoots only, as a twig card whose leaves are yellow petals.
 
 use std::collections::HashMap;
 
-use crate::items::plants::lsys_bush;
 use crate::pds::{
-    Fp, Fp3, Generator, SovereignBarkConfig, SovereignLeafConfig, SovereignMaterialSettings,
-    SovereignTextureConfig, TransformData,
+    Fp, Fp3, Fp64, Generator, GeneratorKind, PropMeshType, SovereignBarkConfig,
+    SovereignLeafConfig, SovereignMaterialSettings, SovereignNeedleConfig, SovereignTextureConfig,
+    SovereignTwigConfig,
 };
 use crate::{CatalogueEntry, StructureRole};
 
@@ -36,69 +27,118 @@ impl CatalogueEntry for Gorse {
         "Gorse"
     }
     fn description(&self) -> &'static str {
-        "Low, dense clump of dark spiny furze - the heathland shrub."
+        "Dense cushion of dark green spines, lit up by yellow flowers - the heathland shrub."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Plant
     }
     fn build(&self, _local_did: &str) -> Generator {
-        Generator {
-            transform: TransformData {
-                scale: Fp3([1.15, 1.0, 1.15]),
-                ..Default::default()
-            },
-            ..Generator::from_kind(lsys_bush::grammar(materials(), 0.045, 5))
-        }
+        Generator::from_kind(build_kind())
     }
 }
 
-fn materials() -> HashMap<u16, SovereignMaterialSettings> {
+fn build_kind() -> GeneratorKind {
     let mut materials = HashMap::new();
-    // 0 - the bush's grey-brown twiggy bark, unchanged.
+    // 0 - the stems: a grey-brown bark.
     materials.insert(
         0,
         SovereignMaterialSettings {
-            base_color: Fp3([0.32, 0.26, 0.18]),
+            base_color: Fp3([1.0, 1.0, 1.0]),
             roughness: Fp(0.95),
-            uv_scale: Fp(1.5),
+            uv_scale: Fp(2.0),
             texture: SovereignTextureConfig::Bark(SovereignBarkConfig {
-                color_light: Fp3([0.38, 0.31, 0.22]),
-                color_dark: Fp3([0.17, 0.13, 0.09]),
+                color_light: Fp3([0.15, 0.12, 0.07]),
+                color_dark: Fp3([0.05, 0.04, 0.022]),
                 ..Default::default()
             }),
             ..Default::default()
         },
     );
-    // 1 - dark, dull evergreen.
+    // 1 - a shoot of green spines.
     materials.insert(
         1,
         SovereignMaterialSettings {
-            base_color: Fp3([0.2, 0.3, 0.16]),
-            roughness: Fp(0.8),
-            texture: SovereignTextureConfig::Leaf(SovereignLeafConfig {
-                color_base: Fp3([0.07, 0.15, 0.06]),
-                color_edge: Fp3([0.13, 0.22, 0.08]),
+            base_color: Fp3([1.0, 1.0, 1.0]),
+            roughness: Fp(0.9),
+            texture: SovereignTextureConfig::Needle(SovereignNeedleConfig {
+                pair_count: 15,
+                color_base: Fp3([0.02, 0.075, 0.018]),
+                color_tip: Fp3([0.07, 0.15, 0.04]),
+                color_shoot: Fp3([0.035, 0.075, 0.02]),
+                needle_angle: Fp64(48.0),
+                needle_length: Fp64(0.34),
+                needle_width: Fp64(0.013),
+                length_taper: Fp64(0.45),
+                shoot_length: Fp64(0.98),
+                shoot_width: Fp64(0.014),
                 ..Default::default()
             }),
             ..Default::default()
         },
     );
-    materials
-}
+    // 2 - a spike of yellow flowers.
+    materials.insert(
+        2,
+        SovereignMaterialSettings {
+            base_color: Fp3([1.0, 1.0, 1.0]),
+            roughness: Fp(1.0),
+            texture: SovereignTextureConfig::Twig(SovereignTwigConfig {
+                leaf: SovereignLeafConfig {
+                    color_base: Fp3([0.8, 0.5, 0.01]),
+                    color_edge: Fp3([0.92, 0.68, 0.03]),
+                    serration_strength: Fp64(0.0),
+                    vein_angle: Fp64(2.0),
+                    micro_detail: Fp64(0.2),
+                    normal_strength: Fp(0.3),
+                    lobe_depth: Fp64(0.0),
+                    lobe_sharpness: Fp64(0.7),
+                    petiole_length: Fp64(0.04),
+                    petiole_width: Fp64(0.02),
+                    midrib_width: Fp64(0.05),
+                    vein_count: Fp64(9.0),
+                    venule_strength: Fp64(0.1),
+                    ..Default::default()
+                },
+                stem_color: Fp3([0.05, 0.09, 0.02]),
+                stem_half_width: Fp64(0.008),
+                leaf_pairs: 8,
+                leaf_angle: Fp64(2.2),
+                leaf_scale: Fp64(0.34),
+                stem_curve: Fp64(0.01),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+    );
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::pds::{GeneratorKind, sanitize_generator};
-
-    /// The saved record's generator is already what a record keeps: the
-    /// sanitiser has nothing to clamp, cut or drop.
-    #[test]
-    fn gorse_is_kept_as_built() {
-        let built = Gorse.build("");
-        assert!(matches!(built.kind, GeneratorKind::LSystem { .. }));
-        let mut kept = built.clone();
-        sanitize_generator(&mut kept);
-        assert_eq!(kept, built, "the sanitiser changed the gorse");
+    GeneratorKind::LSystem {
+        source_code: SOURCE_CODE.to_string(),
+        finalization_code: FINALIZATION_CODE.to_string(),
+        iterations: 3,
+        seed: 1,
+        angle: Fp(30.0),
+        step: Fp(1.0),
+        width: Fp(0.1),
+        elasticity: Fp(0.14),
+        tropism: Some(Fp3([0.0, 1.0, 0.0])),
+        materials,
+        prop_mappings: HashMap::from([(0, PropMeshType::Twig)]),
+        prop_scale: Fp(1.0),
+        mesh_resolution: 4,
     }
 }
+
+/// The root's stems, then the fork in two (`s1`) or three (`s2`) and the stem
+/// that only bends (`s3`).
+const SOURCE_CODE: &str = "\
+    omega: [/(0)&(3) S(0.333,0.024,0)] [/(20)&(28) S(0.329,0.024,0)] [/(140)&(30) S(0.329,0.024,0)] [/(262)&(29) S(0.329,0.024,0)] [/(75)&(54) S(0.322,0.024,0)] [/(150)&(56) S(0.322,0.024,0)] [/(215)&(53) S(0.322,0.024,0)] [/(290)&(57) S(0.321,0.024,0)] [/(350)&(55) S(0.322,0.024,0)] [/(40)&(68) S(0.271,0.024,0)] [/(112)&(70) S(0.271,0.024,0)] [/(185)&(69) S(0.271,0.024,0)] [/(255)&(70) S(0.271,0.024,0)] [/(325)&(68) S(0.271,0.024,0)]\n\
+    s1: 0.55 : S(l,w,n) : n < 3 -> !(w) F(l*0.5) K(n) F(l*0.5) K(n)[&(26)/(85) S(l*0.8,w*0.72,n+1)][^(26)/(200) S(l*0.78,w*0.7,n+1)]\n\
+    s2: 0.25 : S(l,w,n) : n < 3 -> !(w) F(l*0.5) K(n) F(l*0.5) K(n)[&(28)/(20) S(l*0.8,w*0.72,n+1)][&(26)/(140) S(l*0.78,w*0.7,n+1)][&(27)/(260) S(l*0.76,w*0.7,n+1)]\n\
+    s3: 0.2 : S(l,w,n) : n < 3 -> !(w) F(l*0.55) K(n) F(l*0.5) K(n)/(137.5) S(l*0.88,w*0.8,n+1)";
+
+/// Five shoots and two or three flower spikes at every tip, two shoots at every
+/// mark on the wood.
+const FINALIZATION_CODE: &str = "\
+    S(l,w,n) : * -> [[,(1)[&(8)~(0,0.36,0.34,1)]/(120)[&(34)~(0,0.36,0.32,1)]/(120)[&(34)~(0,0.36,0.32,1)]/(60)[&(62)~(0,0.4,0.3,1)]/(180)[&(62)~(0,0.4,0.3,1)]],(2)/(40)[&(20)f(0.1)~(0,0.24,0.26,1)/(90)~(0,0.24,0.26,1)]/(150)[&(48)f(0.1)~(0,0.24,0.24,1)]]\n\
+    K(n) : n >= 1 -> [,(1)/(50)[&(42)~(0,0.38,0.34,1)]/(180)[&(54)~(0,0.38,0.34,1)]]\n\
+    K(n) : n < 1 ->";

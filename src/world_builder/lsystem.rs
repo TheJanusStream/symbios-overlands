@@ -7,13 +7,14 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 use bevy_symbios::LSystemMeshBuilder;
-use symbios_turtle_3d::Skeleton;
+use symbios_turtle_3d::{Skeleton, SkeletonProp};
 
 use crate::growing::{Grown, GrowthCap, MAX_LSYSTEM_STATE_LEN, grow};
 use crate::pds::{Fp, Fp3, GeneratorKind, PropMeshType, SovereignTextureConfig};
 
 use super::RoomEntity;
 use super::compile::{SpawnCtx, budget_exceeded};
+use super::crown::Crown;
 use super::generator_cache::{GeneratorCache, GeometryHasher, part_material_fingerprint};
 use super::grammar_budget::{Account, Cost, Paid, Reduced, STAND_IN_UNITS, SYMBOLS_PER_UNIT};
 use super::material::spawn_procedural_material;
@@ -53,7 +54,8 @@ pub struct LSystemGeometry {
 /// point on the main thread. Because all scattered instances of the same
 /// generator share identical geometry (only the parent transform varies),
 /// we derive, interpret and mesh **once** per `(generator_ref, geometry_hash)`
-/// pair and reuse the resulting `Handle<Mesh>` across every spawn.
+/// pair and reuse the resulting `Handle<Mesh>` across every spawn. A scatter
+/// that mixes individuals of its plant (#2156) has one entry for each.
 ///
 /// Keyed by `generator_ref` and invalidated by
 /// [`lsystem_geometry_fingerprint`] over the geometry-relevant fields.
@@ -126,7 +128,12 @@ type LSystemGeometryBuild = Vec<(u16, Mesh)>;
 /// no-op multiply, so the prop renders with its material's albedo exactly as
 /// the old per-prop entity did. `bucket` must carry no tangents yet (some prop
 /// primitives have none); the caller makes them once every prop is folded in.
-fn bake_prop_into_bucket(bucket: &mut Mesh, mesh_type: PropMeshType, transform: Transform) {
+fn bake_prop_into_bucket(
+    bucket: &mut Mesh,
+    mesh_type: PropMeshType,
+    transform: Transform,
+    crown: Option<&Crown>,
+) {
     let mut prop = super::prop_mesh_geometry(mesh_type);
     let vertex_count = prop.count_vertices();
     prop.insert_attribute(
@@ -134,6 +141,9 @@ fn bake_prop_into_bucket(bucket: &mut Mesh, mesh_type: PropMeshType, transform: 
         vec![[1.0f32, 1.0, 1.0, 1.0]; vertex_count],
     );
     prop.transform_by(transform);
+    if let Some(crown) = crown.filter(|_| is_card(mesh_type)) {
+        crown.light(&mut prop);
+    }
     // Both are triangle lists sharing POSITION/NORMAL/COLOR/UV_0. An error
     // would mean a mesh-attribute mismatch bug - assert in debug, but in
     // release a rejected prop is just a missing decoration, never a crash.
@@ -224,7 +234,7 @@ fn mesh_skeleton(
     // `transform_by`'s non-degenerate-scale assertion.
     let ps = prop_scale.0.max(0.0);
     if ps > 0.0 {
-        for prop in &skeleton.props {
+        let posed = |prop: &SkeletonProp| {
             let mesh_type = prop_mappings
                 .get(&prop.prop_id)
                 .copied()
@@ -234,6 +244,22 @@ fn mesh_skeleton(
                 rotation: prop.rotation,
                 scale: prop.scale * ps,
             };
+            (mesh_type, transform)
+        };
+        // The leaves as one body, each card weighed by its size (#2153).
+        let cards: Vec<(Vec3, f32)> = skeleton
+            .props
+            .iter()
+            .map(posed)
+            .filter(|&(mesh_type, _)| is_card(mesh_type))
+            .map(|(_, transform)| {
+                let scale = transform.scale;
+                (transform * (0.5 * Vec3::Y), scale.x * scale.y)
+            })
+            .collect();
+        let crown = Crown::of(&cards);
+        for prop in &skeleton.props {
+            let (mesh_type, transform) = posed(prop);
             let key = prop.material_id as u16;
             let idx = match mesh_buckets.iter().position(|(id, _)| *id == key) {
                 Some(i) => i,
@@ -242,7 +268,12 @@ fn mesh_skeleton(
                     mesh_buckets.len() - 1
                 }
             };
-            bake_prop_into_bucket(&mut mesh_buckets[idx].1, mesh_type, transform);
+            bake_prop_into_bucket(
+                &mut mesh_buckets[idx].1,
+                mesh_type,
+                transform,
+                crown.as_ref(),
+            );
         }
     }
 
@@ -275,6 +306,14 @@ fn tube_pieces(skeleton: &Skeleton) -> u64 {
                 .count() as u64
         })
         .sum()
+}
+
+/// Whether a prop of `kind` is drawn as a flat card.
+fn is_card(kind: PropMeshType) -> bool {
+    matches!(
+        kind,
+        PropMeshType::Leaf | PropMeshType::Twig | PropMeshType::Unknown
+    )
 }
 
 /// How many triangles a prop of `kind` is ([`super::prop_mesh_geometry`]).
@@ -513,11 +552,20 @@ pub(super) fn spawn_lsystem_entity(
         return None;
     };
 
+    // A scatter's further individuals (#2156) are the same plant from the
+    // seeds after its own, each with an entry of its own in the cache: under
+    // the node's key and a step no path has.
+    let seed = &seed.wrapping_add(u64::from(ctx.individual));
+    let mesh_key = match ctx.individual {
+        0 => generator_ref.to_string(),
+        individual => format!("{generator_ref}/individual {individual}"),
+    };
+
     // Reuse cached geometry when the geometry-affecting settings are
     // unchanged. A scatter placement with count=100_000 would otherwise
     // re-derive the grammar, re-walk the turtle and re-upload 100_000
     // `Handle<Mesh>` entries per scatter point on the main thread.
-    ctx.lsystem_mesh_touched.insert(generator_ref.to_string());
+    ctx.lsystem_mesh_touched.insert(mesh_key.clone());
     let geometry_hash = lsystem_geometry_fingerprint(
         source_code,
         finalization_code,
@@ -534,11 +582,11 @@ pub(super) fn spawn_lsystem_entity(
     );
     // What it may cost, and what it did (#2069): one drawn before is drawn as
     // it was, unless what is left for it has changed enough to draw another.
-    let account = Account::of(ctx, generator_ref, path.len(), 0);
+    let account = Account::of(ctx, generator_ref, path.len(), u64::from(ctx.individual));
     let allowed = account.allowance(ctx);
     let geometry = ctx
         .lsystem_mesh_cache
-        .get_if(generator_ref, geometry_hash)
+        .get_if(&mesh_key, geometry_hash)
         .filter(|drawn| drawn.failure.is_some() || drawn.paid.still_holds(allowed));
 
     // A cached geometry is this exact grammar compiled earlier in the
@@ -568,9 +616,10 @@ pub(super) fn spawn_lsystem_entity(
             //
             // Two facts decide it. First, the win would be small: this cache
             // keys on `generator_ref`, so a scatter of 100_000 trees shares
-            // ONE set of bucket meshes - the retained vertex data scales with
-            // the number of distinct grammars in a room (single digits), not
-            // with the plant count, which is what makes it look large.
+            // one set of bucket meshes an individual, of which it has a few
+            // (#2156) - the retained vertex data scales with the number of
+            // distinct grammars in a room (single digits), not with the plant
+            // count, which is what makes it look large.
             // Second, the cost would be real and there is no cheap way back:
             // a plant is click- and right-click-selectable through the
             // `PrimMarker` on the parent this returns, found by walking up
@@ -611,7 +660,7 @@ pub(super) fn spawn_lsystem_entity(
                 },
             };
             ctx.lsystem_mesh_cache
-                .insert(generator_ref.to_string(), geometry_hash, built.clone());
+                .insert(mesh_key, geometry_hash, built.clone());
             built
         }
     };
@@ -833,7 +882,7 @@ mod tests {
     /// deriver builds them - grammar fields plus the prop mapping and prop
     /// scale that now feed the baked geometry (#812).
     #[allow(clippy::type_complexity)]
-    fn ternary_props(
+    fn linden(
         iterations_override: Option<u32>,
     ) -> (
         String,
@@ -945,7 +994,7 @@ mod tests {
     #[test]
     fn entity_estimate_matches_built_geometry() {
         let (src, fin, iters, seed, angle, step, width, elasticity, tropism, mappings, scale) =
-            ternary_props(None);
+            linden(None);
         let buckets = build_lsystem_geometry(
             &src, &fin, iters, seed, angle, step, width, elasticity, tropism, 4, &mappings, scale,
             "test",
@@ -964,7 +1013,7 @@ mod tests {
     #[test]
     fn props_are_baked_into_material_buckets() {
         let (src, fin, iters, seed, angle, step, width, elasticity, tropism, mappings, scale) =
-            ternary_props(None);
+            linden(None);
         let verts = |b: &[(u16, Mesh)]| b.iter().map(|(_, m)| m.count_vertices()).sum::<usize>();
 
         // `prop_scale = 0` collapses every prop, so this is the branch-only
@@ -1012,7 +1061,7 @@ mod tests {
     #[test]
     fn entity_estimate_does_not_grow_when_iterations_drop() {
         let (src, fin, iters, seed, angle, step, width, elasticity, tropism, _mappings, _scale) =
-            ternary_props(None);
+            linden(None);
         let hi = lsystem_entity_estimate(
             &src, &fin, iters, seed, angle, step, width, elasticity, tropism, "test",
         )

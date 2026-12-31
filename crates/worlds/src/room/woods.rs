@@ -201,7 +201,10 @@ fn distance(a: [f32; 2], b: [f32; 2]) -> f32 {
 
 /// Whether a species makes a wood: a tree with a crown over a trunk.
 fn is_canopy(species: TreeSpecies) -> bool {
-    !matches!(species, TreeSpecies::Bush | TreeSpecies::Fern)
+    !matches!(
+        species,
+        TreeSpecies::Bush | TreeSpecies::Fern | TreeSpecies::WoodFern
+    )
 }
 
 /// Whether a species makes a wood to stand in (#2092): a crown over a

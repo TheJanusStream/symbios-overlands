@@ -37,11 +37,11 @@ const BROADLEAF: (&str, Option<&str>) = ("lsys_ternary_props", None);
 /// The catalogue species and variant nearest each genus Berlin plants, by
 /// its Latin name.
 const SPECIES: &[(&str, &str, Option<&str>)] = &[
-    // Dense oval crowns: lindens, maples, hornbeams, ashes.
+    // Dense oval crowns: lindens, hornbeams, ashes.
     ("Tilia", "lsys_ternary_props", None),
-    ("Acer", "lsys_ternary_props", None),
     ("Carpinus", "lsys_ternary_props", None),
     ("Fraxinus", "lsys_ternary_props", None),
+    ("Acer", "lsys_maple", None),
     // Broad spreading crowns, the London plane since #1764: planes,
     // chestnuts, beeches, elms.
     ("Platanus", "lsys_sympodial_tree", None),
@@ -50,11 +50,12 @@ const SPECIES: &[(&str, &str, Option<&str>)] = &[
     ("Ulmus", "lsys_sympodial_tree", None),
     ("Quercus", "lsys_oak", None),
     ("Betula", "lsys_birch", None),
-    // Light feathered crowns: honey locusts, false acacias, pagoda trees.
-    ("Gleditsia", "lsys_acacia", None),
-    ("Robinia", "lsys_acacia", None),
-    ("Sophora", "lsys_acacia", None),
-    ("Styphnolobium", "lsys_acacia", None),
+    // Light feathered crowns, the false acacia since #2155 (they drew as the
+    // savanna's flat-topped one): honey locusts, false acacias, pagoda trees.
+    ("Gleditsia", "lsys_robinia", None),
+    ("Robinia", "lsys_robinia", None),
+    ("Sophora", "lsys_robinia", None),
+    ("Styphnolobium", "lsys_robinia", None),
     // Small flowering trees, the cherry in blossom since #1763: cherries
     // pink, apples, pears and thorns white, rowans and whitebeams - whose
     // small white clusters do not cloud a crown - in summer leaf.
@@ -86,17 +87,18 @@ const SPECIES: &[(&str, &str, Option<&str>)] = &[
 /// through sines and cosines that are not. The test
 /// `the_grown_heights_are_what_the_trees_grow_to` holds it to the trees.
 pub(crate) const GROWN_HEIGHT_M: &[(&str, f32)] = &[
-    ("lsys_acacia", 6.12),
     ("lsys_birch", 9.21),
     ("lsys_flowering_tree", 6.03),
-    ("lsys_hazel", 3.44),
+    ("lsys_hazel", 4.68),
+    ("lsys_maple", 8.84),
     ("lsys_monopodial_tree", 9.20),
     ("lsys_oak", 17.05),
     ("lsys_poplar", 14.56),
+    ("lsys_robinia", 9.87),
     ("lsys_sympodial_tree", 14.99),
-    ("lsys_ternary_gravity", 7.18),
-    ("lsys_ternary_props", 13.71),
-    ("lsys_yew", 9.50),
+    ("lsys_ternary_gravity", 8.62),
+    ("lsys_ternary_props", 12.45),
+    ("lsys_yew", 7.99),
 ];
 
 /// The height `slug`'s tree grows to ([`GROWN_HEIGHT_M`]), where pinned.

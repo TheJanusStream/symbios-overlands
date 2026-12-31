@@ -250,6 +250,7 @@ pub(crate) fn spawn_detached_tree(
         spinning: false,
         spin_epoch: 0.0,
         grid_layer: 0,
+        individual: 0,
         shape_variant: variant,
         // A detached tree moves with what carries it: no world frame to
         // register water in (#1949). The avatar sanitiser and the instance

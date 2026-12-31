@@ -49,7 +49,7 @@
 //! Sub-module map: each [`EditorTab`] variant has a dedicated file so the
 //! mod.rs stays focused on orchestration. [`widgets`] holds the shared
 //! egui helpers (sliders, colour pickers, transform editor), plus the
-//! ternary-tree L-system preset used when adding a new generator.
+//! L-system preset, a linden, used when adding a new generator.
 
 pub(crate) mod assets;
 pub mod audio;

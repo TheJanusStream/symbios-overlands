@@ -39,8 +39,7 @@
 //! 2.1, the sprays and burr tufts in proportion), since 2.1 m cards make a
 //! 9 m tree's leaves look far too big from 15 m - stands 9.2 m and spreads
 //! 11.2 x 11.1 m in 3,614 triangles and 3 parts. The trunk's foot is sunk
-//! 0.3 m below the origin so it stays buried on a slope. The
-//! [yew](super::lsys_yew) is the young oak's tree in yew's materials.
+//! 0.3 m below the origin so it stays buried on a slope.
 
 use std::collections::HashMap;
 
@@ -91,14 +90,8 @@ impl CatalogueEntry for YoungOak {
         StructureRole::Plant
     }
     fn build(&self, _local_did: &str) -> Generator {
-        young_oak(materials())
+        oak(5, YOUNG_FINALIZATION_CODE, materials())
     }
-}
-
-/// The young oak's tree dressed in `materials` - slot 0 the bark, slots 1
-/// and 2 the tip cards. The [yew](super::lsys_yew) grows from here too.
-pub(super) fn young_oak(materials: HashMap<u16, SovereignMaterialSettings>) -> Generator {
-    oak(5, YOUNG_FINALIZATION_CODE, materials)
 }
 
 /// The oak's grammar grown `iterations` years, its buds expressed by

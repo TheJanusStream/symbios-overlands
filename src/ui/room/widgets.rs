@@ -1,6 +1,6 @@
 //! Shared egui widgets and helpers used across every editor tab: fixed-point
 //! slider, u32/u64 drag, RGB/RGBA colour pickers, generator-kind combo, the
-//! transform editor, unique-key helpers, and the ternary-tree L-system
+//! transform editor, unique-key helpers, and the linden, the L-system
 //! preset factory.
 
 use bevy_egui::egui;
@@ -881,9 +881,7 @@ pub(crate) fn unique_key<T>(map: &std::collections::HashMap<String, T>, prefix: 
     )
 }
 
-/// Default LSystem starter - delegates to the foliage-rich
-/// "Ternary Tree (Foliage)" entry in the
-/// [`crate::catalogue`]. Used by the per-node kind picker that swaps
+/// Default LSystem starter - the linden of the [`crate::catalogue`]. Used by the per-node kind picker that swaps
 /// an existing node's variant in place, and by the "+ New" menu in
 /// the Generators tab via [`super::construct::make_default_for_kind`].
 /// Picking a different LSystem preset is done from the "+ From

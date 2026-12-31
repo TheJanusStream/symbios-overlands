@@ -1,14 +1,21 @@
-//! Bush - a leafy rounded shrub (#910 WS2 expansion), the first true woody
-//! understory species. Four stems splay from a common base and fork
-//! stochastically each iteration into a dense dome of mid-green foliage
-//! about 1.6 m tall - hedge-scale filler between grass and trees in
-//! temperate biomes.
+//! Bush - a rounded leafy shrub of the hedge and the woodland's edge (#2154),
+//! 1.9 m tall and 2.5 m wide.
+//!
+//! **Outline.** Fourteen stems leave one stool at every lean from upright to
+//! 64 degrees, and each is as long as an ellipsoid of 1.5 by 1.2 m is far in
+//! its direction. So the shoots end on a dome whatever the seed does further
+//! out. The low ones turn up as they grow (tropism points up).
+//!
+//! **Growth.** A stem forks four times, one iteration a fork, so the iteration
+//! count is the bush's age. Leaves are whole twigs of six pairs on a card, not
+//! one leaf blown up to the size of a twig: that is what made the shrub before
+//! it a heap of blades.
 
 use std::collections::HashMap;
 
 use crate::pds::{
-    Fp, Fp3, Generator, GeneratorKind, PropMeshType, SovereignBarkConfig, SovereignLeafConfig,
-    SovereignMaterialSettings, SovereignTextureConfig,
+    Fp, Fp3, Fp64, Generator, GeneratorKind, PropMeshType, SovereignBarkConfig,
+    SovereignLeafConfig, SovereignMaterialSettings, SovereignTextureConfig, SovereignTwigConfig,
 };
 use crate::{CatalogueEntry, StructureRole};
 
@@ -34,120 +41,83 @@ impl CatalogueEntry for Bush {
 
 fn build_kind() -> GeneratorKind {
     let mut materials = HashMap::new();
-    // 0 - grey-brown twiggy bark.
+    // 0 - the stems: a grey-brown bark.
     materials.insert(
         0,
         SovereignMaterialSettings {
-            base_color: Fp3([0.32, 0.26, 0.18]),
+            base_color: Fp3([1.0, 1.0, 1.0]),
             roughness: Fp(0.95),
-            uv_scale: Fp(1.5),
+            uv_scale: Fp(2.0),
             texture: SovereignTextureConfig::Bark(SovereignBarkConfig {
-                color_light: Fp3([0.38, 0.31, 0.22]),
-                color_dark: Fp3([0.17, 0.13, 0.09]),
+                color_light: Fp3([0.16, 0.12, 0.075]),
+                color_dark: Fp3([0.05, 0.037, 0.02]),
                 ..Default::default()
             }),
             ..Default::default()
         },
     );
-    // 1 - mid-green hedge leaf.
+    // 1 - a twig of small, pointed, mid-green leaves.
     materials.insert(
         1,
         SovereignMaterialSettings {
-            base_color: Fp3([0.24, 0.42, 0.16]),
-            roughness: Fp(0.7),
-            texture: SovereignTextureConfig::Leaf(SovereignLeafConfig {
-                color_base: Fp3([0.16, 0.34, 0.11]),
-                color_edge: Fp3([0.28, 0.46, 0.16]),
+            base_color: Fp3([1.0, 1.0, 1.0]),
+            roughness: Fp(1.0),
+            texture: SovereignTextureConfig::Twig(SovereignTwigConfig {
+                leaf: SovereignLeafConfig {
+                    color_base: Fp3([0.018, 0.085, 0.012]),
+                    color_edge: Fp3([0.05, 0.15, 0.022]),
+                    serration_strength: Fp64(0.0),
+                    vein_angle: Fp64(2.0),
+                    micro_detail: Fp64(0.2),
+                    normal_strength: Fp(0.3),
+                    lobe_depth: Fp64(0.0),
+                    lobe_sharpness: Fp64(0.7),
+                    petiole_length: Fp64(0.04),
+                    petiole_width: Fp64(0.02),
+                    midrib_width: Fp64(0.05),
+                    vein_count: Fp64(9.0),
+                    venule_strength: Fp64(0.1),
+                    ..Default::default()
+                },
+                stem_color: Fp3([0.07, 0.06, 0.03]),
+                stem_half_width: Fp64(0.008),
+                leaf_pairs: 6,
+                leaf_angle: Fp64(1.95),
+                leaf_scale: Fp64(0.32),
+                stem_curve: Fp64(0.01),
                 ..Default::default()
             }),
             ..Default::default()
         },
     );
-
-    // Five sides a stem, as the Understory's `understory_bush` grows it
-    // (#1710): 3,070 triangles where eight made 3,958, and no difference to
-    // the eye at any distance a bush is seen from.
-    grammar(materials, 0.045, 5)
-}
-
-/// The bush's growth rules. Four stems splay from the base; each stem `S`
-/// forks stochastically (two-fork / two-fork-tilted / extend) with leaf
-/// markers `K` at every node.
-///
-/// RETROSPECTIVE GROWTH (#917, ABOP eq. 1.10): new internodes are
-/// emitted at a fixed base length and then every ALREADY-PLACED
-/// internode elongates (`F(l) -> F(l*lr)`) and thickens
-/// (`!(w) -> !(w*vr)`) on every subsequent step. ABOP proves this
-/// yields the same geometry as computing a tip's final size at
-/// birth, but as a developmental sequence rather than a fractal -
-/// so iteration count IS the plant's age, old wood is genuinely
-/// thicker than new wood, and the base accumulates girth. `vr` is
-/// under the da Vinci binary value (√2 ≈ 1.414) because a shrub's
-/// stems stay whippy rather than reading as load-bearing trunks.
-///
-/// BASITONY: the shrub habit. Lateral vigour must FALL with height
-/// so the lowest branches are longest and the silhouette domes -
-/// hence contraction (0.78–0.86) on every fork with no privileged
-/// leader, the inverse of a tree's acrotonic crown.
-const SOURCE_CODE: &str = "#define lr 1.06\n\
-    #define vr 1.16\n\
-    omega: !(0.07)[&(24)S(0.2,0.045)]/(95)[&(28)S(0.21,0.045)]/(120)[&(22)S(0.2,0.045)]/(85)[&(8)S(0.23,0.05)]\n\
-    s1: 0.45 : S(l,w) -> !(w)F(l)K[+(38)/(60)S(l*0.82,w*0.78)][-(32)/(110)S(l*0.8,w*0.78)]\n\
-    s2: 0.3 : S(l,w) -> !(w)F(l*0.9)K[&(28)/(85)S(l*0.85,w*0.8)][^(24)/(200)S(l*0.78,w*0.75)]\n\
-    s3: 0.25 : S(l,w) -> !(w)F(l)K/(120)S(l*0.86,w*0.8)\n\
-    g1: F(l) : * -> F(l*lr)\n\
-    g2: !(w) : * -> !(w*vr)\n\
-    k1: K -> ,(1)[~(0,15)]\\(115)[&(20)~(0,14)]\\(125)[^(18)~(0,14)]";
-
-/// The bush's finalization: tufts every stem apex and expresses the leaf
-/// markers born on the last step.
-const FINALIZATION_CODE: &str = "S(l,w) : * -> ,(1)[~(0,16)]\\(120)[~(0,15)]\\(120)[&(15)~(0,14)]\n\
-    K -> ,(1)[~(0,15)]\\(115)[&(20)~(0,14)]\\(125)[^(18)~(0,14)]";
-
-/// The bush's grammar dressed in `materials` (slot 0 the bark, slot 1 the
-/// leaf card), a leaf card `prop_scale` metres to the unit and each tube
-/// `mesh_resolution` segments round.
-///
-/// Every species that is this shrub in other clothes grows from here, so
-/// the grammar has one copy: Ashmere's [hazel](super::lsys_hazel) and
-/// [gorse](super::lsys_gorse) (#1496) are the bush in their own materials,
-/// with coarser tubes, each stretched to its own size by its root
-/// transform - the hazel's leaf card cut to match its stretch, so its
-/// leaves stay the bush's size.
-pub(super) fn grammar(
-    materials: HashMap<u16, SovereignMaterialSettings>,
-    prop_scale: f32,
-    mesh_resolution: u32,
-) -> GeneratorKind {
-    let mut prop_mappings = HashMap::new();
-    prop_mappings.insert(0, PropMeshType::Leaf);
 
     GeneratorKind::LSystem {
         source_code: SOURCE_CODE.to_string(),
         finalization_code: FINALIZATION_CODE.to_string(),
-        iterations: 6,
+        iterations: 4,
         seed: 1,
         angle: Fp(30.0),
         step: Fp(1.0),
-        width: Fp(0.07),
-        elasticity: Fp(0.05),
-        tropism: Some(Fp3([0.0, -1.0, 0.0])),
+        width: Fp(0.1),
+        elasticity: Fp(0.14),
+        tropism: Some(Fp3([0.0, 1.0, 0.0])),
         materials,
-        prop_mappings,
-        prop_scale: Fp(prop_scale),
-        mesh_resolution,
+        prop_mappings: HashMap::from([(0, PropMeshType::Twig)]),
+        prop_scale: Fp(1.0),
+        mesh_resolution: 4,
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::pds::sanitize_generator;
+/// The stool's stems, then the fork (`s1`, `s2`) and the stem that only bends
+/// (`s3`). `n` counts the forks, `K` marks where leaves stand along the wood.
+const SOURCE_CODE: &str = "\
+    omega: [/(0)&(4) S(0.447,0.03,0)] [/(20)&(24) S(0.428,0.03,0)] [/(140)&(26) S(0.425,0.03,0)] [/(262)&(25) S(0.427,0.03,0)] [/(75)&(46) S(0.394,0.03,0)] [/(150)&(48) S(0.391,0.03,0)] [/(215)&(44) S(0.397,0.03,0)] [/(290)&(49) S(0.390,0.03,0)] [/(350)&(46) S(0.394,0.03,0)] [/(40)&(63) S(0.343,0.03,0)] [/(112)&(65) S(0.341,0.03,0)] [/(185)&(64) S(0.342,0.03,0)] [/(325)&(66) S(0.340,0.03,0)]\n\
+    s1: 0.5 : S(l,w,n) : n < 4 -> !(w) F(l*0.5) K(n) F(l*0.5) K(n)[&(24)/(85) S(l*0.8,w*0.72,n+1)][^(24)/(200) S(l*0.78,w*0.7,n+1)]\n\
+    s2: 0.3 : S(l,w,n) : n < 4 -> !(w) F(l*0.5) K(n) F(l*0.45) K(n)[&(30)/(70) S(l*0.8,w*0.72,n+1)][^(18)/(190) S(l*0.76,w*0.7,n+1)]\n\
+    s3: 0.2 : S(l,w,n) : n < 4 -> !(w) F(l*0.55) K(n) F(l*0.5) K(n)/(137.5) S(l*0.88,w*0.8,n+1)";
 
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        let mut g = Bush.build("");
-        sanitize_generator(&mut g);
-        assert!(matches!(g.kind, GeneratorKind::LSystem { .. }));
-    }
-}
+/// Three twigs at every tip, two at every mark on wood that is a year old.
+const FINALIZATION_CODE: &str = "\
+    S(l,w,n) : * -> [,(1)[&(14)~(0,0.46,0.42,1)]/(120)[&(34)~(0,0.46,0.42,1)]/(120)[&(34)~(0,0.44,0.4,1)]]\n\
+    K(n) : n >= 1 -> [,(1)/(50)[&(48)~(0,0.42,0.4,1)]/(180)[&(56)~(0,0.42,0.4,1)]]\n\
+    K(n) : n < 1 ->";

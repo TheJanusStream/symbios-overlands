@@ -116,6 +116,28 @@ Five more, found growing the cherry and the plane (#1763, #1764):
   to a fifth between seeds; the plane ships at seed 6, and seed 2 would
   cost 9,206 triangles for its 7,648. Re-measure when changing a seed.
 
+Seven more, found drawing the shrubs, the palm, the willow, the linden and
+their like anew (#2154, #2155):
+
+- **Dress a mark inside brackets of its own.** `,(1)` in a finalization rule
+  holds until the next `]`: left open, the leaves' material is also the
+  material of the wood after them, and a stem painted as a leaf is cut away by
+  its alpha mask. The old coneflower's leaves stood in the air for that
+  reason. A roll or a `|` left open turns everything that follows the same way.
+- **After `$` the pitch signs are turned over.** `$` lays the turtle level, and
+  from there `^` pitches toward the ground and `&` away from it; on an upright
+  stem `&` leans outward.
+- **Two capitals in a row are one name.** `LV(n)` is a module called `LV`:
+  write `L V(n)`.
+- **Set the first width in the axiom.** `omega: !(0.5) F(0.2)`: a tube without
+  it takes the record's `width`, a dark lump at a small plant's foot.
+- **`f` is the cheap way to hang something.** It has no tropism and draws no
+  tube, so a whip of nothing but cards, `^(a)f(0.5)L` with `a` falling by a
+  share a step, hangs straight without bending the limbs it starts from.
+- **Maths works in an argument**: `min`, `max`, `floor`, `sin`, `cos`.
+- **Angles inside the textures are not all alike.** A Needle's `needle_angle`
+  is in degrees, a Twig's `leaf_angle` in radians.
+
 ### Two traps particular to this engine
 
 - **`age` is per-rewrite, not per-plant.** We now advance the state clock once
@@ -168,8 +190,9 @@ F(l)  -> F(l*lr)          # retrospective elongation
 
 Prefer the second ("retrospective growth"). Old wood ends up genuinely longer
 and thicker than new wood, the base accumulates girth, and a sapling and a
-mature specimen are *the same ruleset at different `n`*. `lsys_ternary_props`
-and `lsys_bush` use it.
+mature specimen are *the same ruleset at different `n`*. The saguaro's arms
+(`lsys_cactus`) go one simpler: an arm adds a length a step, so the lowest is
+the oldest and the longest without anybody saying so.
 
 The alternative (**prospective**) carries explicit state and is needed when
 growth must saturate or be non-monotonic:
@@ -294,6 +317,25 @@ a1: A(l,w,n) : n < 6  -> ... strong leader ...
 a2: A(l,w,n) : n >= 6 -> ... leader replaced by two equals ...
 ```
 
+### Positional information: say the outline once
+
+A crown grown by ratios alone gets its outline from the seed, and mostly a
+ragged one. Where a species is known by its outline, read the length of each
+limb from its place instead (after Prusinkiewicz, Mündermann, Karwowski and
+Lane, *The use of positional information in the modeling of plants*, 2001):
+
+- **Limbs from one point** (bush, gorse, maple, dead shrub): the limb that
+  leans `a` from upright is as long as an ellipsoid of height `h` and radius
+  `r` is far that way, `1/sqrt((cos a / h)^2 + (sin a / r)^2)`, worked out
+  beforehand and written into the axiom. The seed's forks then end on a dome.
+- **Limbs along a leader** (linden, yew): length and lean are a function of
+  the whorl's number, `B(1.78-(k-1.6)*(k-1.6)*0.08)` with `&(84-k*11)`: widest
+  a third of the way up, closing over the top.
+- **Limbs to one height** (the umbrella thorn): the height over `cos a`.
+
+A flat shape takes its cards the same way: a frond's leaflets are as long as
+their place on it says.
+
 ---
 
 ## 6. Phyllotaxis: get 137.5° exactly right
@@ -339,13 +381,15 @@ different topology read as **different individuals**. So:
   between-species.** Don't blur the two.
 
 **Know where this lever does and does not reach.** The seed is authored *per
-generator* - one catalogue entry, one seed - and a `Scatter` placement does not
-re-roll it per instance: its `local_seed` drives position, clustering, scale and
-tilt jitter, never the derivation. So every birch in a seeded stand is the same
-derivation, distinguished only by yaw and scale. Stochastic rules buy variety
-between *species entries and hand-authored plants*, not within a scatter; adding
-stall/abort alternatives will not de-clone a forest. To see two individuals,
-`--dump` the entry and edit `seed` (see the verification loop in §10).
+generator* - one catalogue entry, one seed - and a `Scatter` placement's
+`local_seed` drives position, clustering, scale and tilt jitter, never the
+derivation. What de-clones a wood is the scatter's `naturalness.individuals`
+(#2156): with 3, as the seeded stands have it, its copies are in turn the plant
+from its own seed, the seed after it and the one after that, each derived and
+meshed once. So a species is to look good from its authored seed **and the two
+after it**: `--dump` the entry, edit `seed`, and look (see the verification loop
+in §10). In a scatter that names none, every copy is the same derivation, told
+apart by yaw and scale alone.
 
 ---
 
@@ -379,8 +423,7 @@ Three mechanical notes:
   silent gap in the palm (last-iteration leaflets were invisible).
 - **Finalization inherits `#define` constants but not `#ignore`.** Clearing the
   ruleset leaves the constant table standing, so a finalization rule can spend a
-  growth-block constant - `lsys_ternary_props` expresses its twig tufts as
-  `,(1)~(0,ps)` against the `ps` it defined for growth. The ignore list *is*
+  growth-block constant. The ignore list *is*
   cleared with the rules, so re-declare `#ignore:` inside the finalization block
   if a rule there needs context.
 
@@ -395,16 +438,13 @@ whatever stands in for it (bamboo cane, fern rachis, the cactus's succulent
 skin). Above that the catalogue runs two families: **0 bark / 1 foliage**
 (birch, acacia, bamboo, bush, hazel, gorse, the garden bed's fern - the
 catalogue's `lsys_fern` is one turned card since #1711 - palm, monopodial,
-poplar, and the plane, `lsys_sympodial_tree`) and **0 bark / 2 foliage**
-(mangrove, ternary-gravity). Only `lsys_ternary_props` uses the full **0 bark
-/ 1 twig-cluster / 2 leaf** split; Ashmere's species (#1496) use `2` beside a
-foliage `1` - `lsys_oak` and `lsys_young_oak` for their bronzing leaf cards,
-`lsys_yew` for a second copy of its needle card (the young oak's grammar,
-re-dressed), `lsys_apple` for its untextured fruit; `lsys_cactus` and
-`lsys_dead_shrub` ship slot `0` alone; and the coneflower,
-`lsys_coneflower` (#972), and the cherry, `lsys_flowering_tree` (#1763),
-number their slots as the next paragraph proposes: `0` stem or bark, `2`
-leaf, `3` flower, slot `1` empty.
+poplar, mangrove, yew, linden, maple, false acacia, weeping willow, the dead
+shrub's bare twigs, and the plane, `lsys_sympodial_tree`), with what else a
+species has after it - the gorse's flowers, the palm's nuts and dead fronds,
+the bronzing leaf cards of `lsys_oak` and `lsys_young_oak`, the untextured
+fruit of `lsys_apple` - and **0 stem / 2 leaf / 3 flower**, slot `1` empty
+(the coneflower, whose cone is `4`, the trailing ivy without a flower, and the
+cherry, `lsys_flowering_tree`). `lsys_cactus` ships slot `0` alone.
 
 Palettes and biome tinting do *not* key off the numbering - `PlantVariant::apply`
 names the slot it re-skins per species - so the rule that actually binds is
@@ -479,7 +519,8 @@ draws. Beyond that, derivation aborts at the 2²⁰-symbol state cap. Keep the
 top of a sweep at or below 12, and ship a species a step or two under it for
 headroom: a seeded stand ages its species a step either way
 (`iterations_delta`), and the seeded-room builder clamps the sum to the cap,
-so a species shipped at the cap cannot age. `lsys_birch` is the exception: it
+so a species shipped at the cap cannot age. Ship it at the step at which it is
+complete, not later: a step less is then a younger plant (#2154). `lsys_birch` is the exception: it
 is Ashmere's birch (#1496), designed at 12 and shipped as its room record
 saved it, so a seeded birch stand that rolls +1 grows at 12 all the same.
 

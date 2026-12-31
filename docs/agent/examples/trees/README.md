@@ -52,10 +52,10 @@ their builders' own output (#1763, #1764):
 | `cherry.py` | `lsys_flowering_tree` - it replaced the #910 blossom tree there, keeping the slug, so the seeded worlds' blossom stands and Berlin's cherries, apples, pears, thorns and rowans grow it (the pears, apples and thorns in its `white` re-skin, the rowans in `summer`) |
 | `plane.py` | `lsys_sympodial_tree` - it replaced the #910 sympodial broadleaf there, keeping the slug and its `autumn` and `blossom_pale` re-skins, so the seeded worlds' broadleaf stands and Berlin's planes, chestnuts, beeches and elms grow it |
 
-Ashmere's other plants joined them: `lsys_yew` is preset `y` dressed as a
-yew (a Needle card, a red-brown bark), and `lsys_hazel` and `lsys_gorse` are
-the catalogue's own `lsys_bush` grammar in Ashmere's materials, with coarser
-tubes, each stretched to its own size by a root transform. A fresh build of
+Ashmere's yew, hazel and gorse were catalogue entries too, the first preset
+`y` dressed as a yew and the others the old bush in other materials. The
+catalogue has designs of their own for them since #2154 and #2155; Ashmere's
+record keeps the plants it was saved with. A fresh build of
 each builder draws the same tree as its entry - the files differ only in
 defaults a record leaves out, and the pictures are pixel-identical - but a
 change made here does not reach the catalogue by itself: judge it, save it,

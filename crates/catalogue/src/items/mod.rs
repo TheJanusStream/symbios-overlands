@@ -584,8 +584,11 @@ pub const ENTRIES: &[&dyn CatalogueEntry] = &[
     // Plants - L-system tree entries.
     &plants::lsys_monopodial_tree::MonopodialTree,
     &plants::lsys_sympodial_tree::SympodialTree,
-    &plants::lsys_ternary_gravity::TernaryGravityTree,
-    &plants::lsys_ternary_props::TernaryPropsTree,
+    &plants::lsys_weeping_willow::WeepingWillow,
+    &plants::lsys_linden::Linden,
+    &plants::lsys_maple::Maple,
+    &plants::lsys_robinia::Robinia,
+    &plants::lsys_wood_fern::WoodFern,
     // Plants - biome-specific species (epic #458 biome overhaul).
     &plants::lsys_cactus::Cactus,
     &plants::lsys_dead_shrub::DeadShrub,

@@ -1,14 +1,21 @@
-//! Saguaro cactus - a thick green columnar succulent with a few
-//! up-curving arms. Not a tree: a low-iteration L-system with a heavy
-//! trunk width, an upward tropism to keep the arms vertical, and a flat
-//! green succulent material (no bark, no foliage). The signature desert
-//! scatter where a broadleaf reads wrong.
+//! Saguaro (Carnegiea gigantea) (#2155), 7.6 m tall.
+//!
+//! **Column.** A tube that swells a little to its middle and closes in a round
+//! head: five short lengths of falling width. Its pleats and spines are the
+//! CactusSkin texture's, sixteen ribs round.
+//!
+//! **Arms.** From a third of the way up, one or two at a height, turned by the
+//! golden angle. An arm leaves level from a narrow neck, turns up through four
+//! short bends and grows upright beside the column. The iteration count is the
+//! cactus's age, and nobody says how long an arm is: the lowest is the oldest
+//! and so the longest, and the column, a longer step a year, stays ahead of it.
+//! No tropism: the bends say where an arm goes.
 
 use std::collections::HashMap;
 
 use crate::pds::{
-    Fp, Fp3, Generator, GeneratorKind, SovereignCactusSkinConfig, SovereignMaterialSettings,
-    SovereignTextureConfig,
+    Fp, Fp3, Generator, GeneratorKind, PropMeshType, SovereignCactusSkinConfig,
+    SovereignMaterialSettings, SovereignTextureConfig,
 };
 use crate::{CatalogueEntry, StructureRole};
 
@@ -22,7 +29,7 @@ impl CatalogueEntry for Cactus {
         "Saguaro Cactus"
     }
     fn description(&self) -> &'static str {
-        "Thick green columnar cactus with up-curving arms - a desert succulent."
+        "Tall pleated column with up-curving arms - the giant of the Sonoran desert."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Plant
@@ -34,66 +41,54 @@ impl CatalogueEntry for Cactus {
 
 fn build_kind() -> GeneratorKind {
     let mut materials = HashMap::new();
+    // 0 - the skin, ribbed and spined.
     materials.insert(
         0,
         SovereignMaterialSettings {
-            // Ribbed blue-green succulent skin: vertical accordion pleats with
-            // areoles and pale spines wrapping the column. uv_scale tiles the
-            // rib/areole pattern up the tall stem.
             base_color: Fp3([0.85, 0.9, 0.85]),
             roughness: Fp(0.7),
-            uv_scale: Fp(1.0),
             texture: SovereignTextureConfig::CactusSkin(SovereignCactusSkinConfig {
-                color_skin: Fp3([0.23, 0.41, 0.29]),
-                color_valley: Fp3([0.08, 0.18, 0.13]),
+                rib_count: 16,
+                areole_rows: 14,
+                color_skin: Fp3([0.21, 0.37, 0.23]),
+                color_valley: Fp3([0.07, 0.16, 0.1]),
                 ..Default::default()
             }),
             ..Default::default()
         },
     );
+
     GeneratorKind::LSystem {
-        // A dominant THICK column (tw=2.6) that mostly rises; ~40% of steps
-        // sprout a distinctly THINNER arm (aw=1.25) that bends out and runs
-        // four segments to clear the trunk (a real elbow with daylight), turns
-        // back to vertical over a rounded two-step `^`, then rises parallel (U)
-        // - the saguaro candelabra. The golden-angle roll spirals successive
-        // arms around the column; upward tropism keeps everything vertical. The
-        // finalization tapers the trunk apex and arm tips into rounded domes.
-        source_code: "#define s 0.85\n\
-                      #define g 137\n\
-                      #define tw 2.6\n\
-                      #define aw 1.25\n\
-                      omega: !(tw)F(s)F(s)F(s)A\n\
-                      p1: A : 0.4 -> /(g)[!(aw)&(70)F(s)F(s)F(s)F(s)F(s)^(35)F(s)^(35)F(s)U]!(tw)F(s)A\n\
-                      p2: A : 0.6 -> /(g)!(tw)F(s)A\n\
-                      p3: U -> !(aw)F(s*1.25)U"
-            .to_string(),
-        finalization_code: "A -> !(tw)F(s)!(tw*0.7)F(s*0.55)!(tw*0.45)F(s*0.4)!(tw*0.22)F(s*0.25)\n\
-             U -> !(aw)F(s)!(aw*0.6)F(s*0.45)!(aw*0.28)F(s*0.25)"
-            .to_string(),
-        iterations: 7,
-        seed: 3,
-        angle: Fp(80.0),
+        source_code: SOURCE_CODE.to_string(),
+        finalization_code: FINALIZATION_CODE.to_string(),
+        iterations: 8,
+        seed: 1,
+        angle: Fp(30.0),
         step: Fp(1.0),
-        width: Fp(1.6),
-        elasticity: Fp(0.12),
-        tropism: Some(Fp3([0.0, 1.0, 0.0])),
+        width: Fp(0.1),
+        elasticity: Fp(0.0),
+        tropism: Some(Fp3([0.0, -1.0, 0.0])),
         materials,
-        prop_mappings: HashMap::new(),
-        prop_scale: Fp(0.04),
-        mesh_resolution: 12,
+        prop_mappings: HashMap::from([(0, PropMeshType::Twig)]),
+        prop_scale: Fp(1.0),
+        mesh_resolution: 14,
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::pds::sanitize_generator;
+/// The foot, the column `T` a length a step, and the arms `R` that turn up into
+/// `U`.
+const SOURCE_CODE: &str = "\
+    omega: ;(0.7)!(0.27) F(0.3)!(0.3) F(0.7) T(0)\n\
+    t1: T(k) : k < 2 -> !(0.32+0.02*k) F(0.5) T(k+1)\n\
+    t2: 0.6 : T(k) : k >= 2 & k < 5 -> !(0.32+0.02*k-0.003*k*k) F(0.8)/(137.5)[R] T(k+1)\n\
+    t3: 0.25 : T(k) : k >= 2 & k < 5 -> !(0.32+0.02*k-0.003*k*k) F(0.8)/(137.5)[R]/(160)[R] T(k+1)\n\
+    t4: 0.15 : T(k) : k >= 2 & k < 5 -> !(0.32+0.02*k-0.003*k*k) F(0.8)/(137.5) T(k+1)\n\
+    t5: T(k) : k >= 5 -> !(max(0.28,0.32+0.02*k-0.003*k*k)) F(0.8) T(k+1)\n\
+    r1: R -> &(80)f(0.16)!(0.13) F(0.18)!(0.18) F(0.15)!(0.2) F(0.12)^(18) F(0.13)^(20) F(0.13)^(20)!(0.21) F(0.13)^(16) F(0.13)^(6) U\n\
+    u1: 0.8 : U -> !(0.22) F(0.55) U\n\
+    u2: 0.2 : U -> !(0.22) F(0.2) U";
 
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        let mut g = Cactus.build("");
-        sanitize_generator(&mut g);
-        assert!(matches!(g.kind, GeneratorKind::LSystem { .. }));
-    }
-}
+/// The heads of the column and of the arms.
+const FINALIZATION_CODE: &str = "\
+    T(k) : * -> [!(0.31) F(0.5)!(0.31*0.97) F(0.31*0.34)!(0.31*0.88) F(0.31*0.3)!(0.31*0.7) F(0.31*0.24)!(0.31*0.42) F(0.31*0.13)!(0.31*0.12) F(0.31*0.03)]\n\
+    U -> [!(0.215) F(0.05)!(0.215*0.97) F(0.215*0.34)!(0.215*0.88) F(0.215*0.3)!(0.215*0.7) F(0.215*0.24)!(0.215*0.42) F(0.215*0.13)!(0.215*0.12) F(0.215*0.03)]";

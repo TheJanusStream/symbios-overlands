@@ -33,8 +33,7 @@
 //!
 //! Measured with the render tool: 14.6 m tall and 2.9 x 3.1 m across - a
 //! column five times as tall as it is wide - in 6,072 triangles in 2 parts,
-//! as many as the linden-type `lsys_ternary_props` beside it in Berlin's
-//! streets (6,176). It ships at iterations 12, the record sanitiser's cap:
+//! as many as the [linden](super::lsys_linden) beside it in Berlin's streets. It ships at iterations 12, the record sanitiser's cap:
 //! no seeded stand grows it, so no stand's age needs the headroom.
 
 use std::collections::HashMap;

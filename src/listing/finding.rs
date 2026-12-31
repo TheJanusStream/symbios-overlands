@@ -179,6 +179,9 @@ const EVERYDAY: &[(&str, &[&str])] = &[
             "lsys_monopodial_tree",
             "lsys_sympodial_tree",
             "lsys_ternary_gravity",
+            "lsys_ternary_props",
+            "lsys_maple",
+            "lsys_robinia",
             "lsys_poplar",
             "lsys_palm",
             "lsys_acacia",
@@ -195,6 +198,9 @@ const EVERYDAY: &[(&str, &[&str])] = &[
     ),
     ("blossom sakura", &["lsys_flowering_tree"]),
     ("plane", &["lsys_sympodial_tree"]),
+    ("lime", &["lsys_ternary_props"]),
+    ("robinia locust", &["lsys_robinia"]),
+    ("umbrella thorn savanna", &["lsys_acacia"]),
     (
         "flower flowers bloom",
         &[

@@ -653,8 +653,9 @@ impl Default for ScatterBounds {
 /// **Determinism.** Two of these (`clumping`, `edge_falloff`) are pure
 /// remappings of an already-drawn sample and two (`scale_jitter`,
 /// `tilt_jitter`) are drawn from a side stream keyed off the scatter's
-/// `local_seed`; `max_slope_deg` only *rejects*, and `ground_tilt` reads the
-/// ground under a copy and draws nothing. None of them consumes a draw from
+/// `local_seed`; `max_slope_deg` only *rejects*, `ground_tilt` reads the
+/// ground under a copy and `individuals` counts the copies, and neither draws
+/// anything. None of them consumes a draw from
 /// the placement RNG, so changing any knob leaves every surviving
 /// instance's position exactly where it was. The discipline that buys that
 /// is documented in the `world_builder::compile::scatter` module (a private
@@ -743,9 +744,32 @@ pub struct ScatterNaturalness {
     /// this needs no water line - only the heightmap.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub altitude_band: Option<Fp2>,
+    /// How many individuals of its plant the scatter mixes (#2156), so that
+    /// a wood is not one tree over and over. Copy by copy in turn, an L-system
+    /// in the scatter's generator is grown from its own seed, the seed after
+    /// it, and so on: which is how one of them is looked at by itself. `0`
+    /// and `1` - the default, and every scatter saved before this field
+    /// existed - are one individual. Each is derived and meshed once, and a
+    /// generator without an L-system has nothing to vary.
+    #[serde(default, skip_serializing_if = "u32_is_zero")]
+    pub individuals: u32,
+}
+
+/// The most individuals a scatter mixes ([`ScatterNaturalness::individuals`]):
+/// each is a set of meshes of its own, and nobody tells a seventh from the
+/// first six.
+pub const MAX_SCATTER_INDIVIDUALS: u32 = 6;
+
+fn u32_is_zero(value: &u32) -> bool {
+    *value == 0
 }
 
 impl ScatterNaturalness {
+    /// Which individual the scatter's copy number `copy` is, from 0.
+    pub fn individual(&self, copy: u32) -> u32 {
+        copy % self.individuals.max(1)
+    }
+
     /// `true` when every knob is at its historical default, so the sampler
     /// can take the plain uniform path and the field is elided on the wire.
     pub fn is_noop(&self) -> bool {
@@ -762,6 +786,7 @@ impl ScatterNaturalness {
         self.scale_jitter = self.scale_jitter.clamped(0.0, 1.5);
         self.tilt_jitter = self.tilt_jitter.clamped(0.0, std::f32::consts::FRAC_PI_3);
         self.ground_tilt = self.ground_tilt.clamped(0.0, 1.0);
+        self.individuals = self.individuals.min(MAX_SCATTER_INDIVIDUALS);
         if let Some(deg) = &mut self.max_slope_deg {
             *deg = deg.clamped(0.0, 90.0);
         }

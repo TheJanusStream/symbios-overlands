@@ -3816,6 +3816,7 @@ mod scatter_naturalness_wire_tests {
             max_slope_deg: Some(Fp(36.0)),
             above_water_band: Some(Fp2([0.0, 3.5])),
             altitude_band: Some(Fp2([12.0, 90.0])),
+            individuals: 3,
         };
         let v = serde_json::to_value(scatter(tuned)).unwrap();
         let block = v
@@ -3859,6 +3860,7 @@ mod scatter_naturalness_wire_tests {
             // would silently empty the scatter rather than error.
             above_water_band: Some(Fp2([9.0, 2.0])),
             altitude_band: Some(Fp2([f32::NAN, 50.0])),
+            individuals: 4_000_000,
         };
         n.sanitize();
         assert_eq!(n.clumping, Fp(0.95), "a full collapse is never allowed");
@@ -3877,6 +3879,7 @@ mod scatter_naturalness_wire_tests {
             Some(Fp2([-10_000.0, 50.0])),
             "a non-finite end collapses to the range bound"
         );
+        assert_eq!(n.individuals, crate::pds::MAX_SCATTER_INDIVIDUALS);
         // Idempotent: sanitising an already-clean block changes nothing.
         let mut again = n;
         again.sanitize();

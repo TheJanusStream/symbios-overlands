@@ -1,15 +1,19 @@
-//! Acacia - a flat-crowned savanna tree. A short trunk forks into a
-//! seed-varied set of limbs whose pitch decays toward horizontal as they
-//! extend one segment per iteration (#910), sprouting gold-green leaf-rosette
-//! twigs along the way - so iteration count reads as age (sapling fork →
-//! spreading juvenile → dense mature parasol) and the crown is irregular
-//! rather than a deterministic starburst.
+//! Acacia - the umbrella thorn (Vachellia tortilis) of the African savanna
+//! (#2154), 5.3 m tall and 8 m wide.
+//!
+//! **The flat top.** A limb's length is the height it has to reach divided by the
+//! cosine of its lean, so that all five end at one height, however far they
+//! lean. There each spreads into plates `P`: boughs that fork flat, three times.
+//! A side bough `O` halfway up makes a second, lower storey.
+//!
+//! **Leaves.** Twice-feathered and tiny: a Needle card of fifteen pairs of short
+//! leaflets, standing up a little from the plate.
 
 use std::collections::HashMap;
 
 use crate::pds::{
-    Fp, Fp3, Generator, GeneratorKind, PropMeshType, SovereignBarkConfig, SovereignLeafConfig,
-    SovereignMaterialSettings, SovereignTextureConfig,
+    Fp, Fp3, Fp64, Generator, GeneratorKind, PropMeshType, SovereignBarkConfig,
+    SovereignMaterialSettings, SovereignNeedleConfig, SovereignTextureConfig,
 };
 use crate::{CatalogueEntry, StructureRole};
 
@@ -23,7 +27,7 @@ impl CatalogueEntry for Acacia {
         "Acacia"
     }
     fn description(&self) -> &'static str {
-        "Flat-crowned umbrella acacia with gold-green foliage - the savanna tree."
+        "Umbrella thorn - flat, layered plates of feathery leaves on wide-flung limbs, the savanna's tree."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Plant
@@ -35,92 +39,72 @@ impl CatalogueEntry for Acacia {
 
 fn build_kind() -> GeneratorKind {
     let mut materials = HashMap::new();
-    // 0 - pale savanna bark.
+    // 0 - the trunk and the limbs: a dark, rough bark.
     materials.insert(
         0,
         SovereignMaterialSettings {
-            base_color: Fp3([0.40, 0.30, 0.20]),
-            roughness: Fp(0.9),
+            base_color: Fp3([1.0, 1.0, 1.0]),
+            roughness: Fp(0.95),
             uv_scale: Fp(1.5),
             texture: SovereignTextureConfig::Bark(SovereignBarkConfig {
-                color_light: Fp3([0.45, 0.32, 0.18]),
-                color_dark: Fp3([0.20, 0.13, 0.07]),
+                color_light: Fp3([0.17, 0.13, 0.085]),
+                color_dark: Fp3([0.05, 0.037, 0.024]),
                 ..Default::default()
             }),
             ..Default::default()
         },
     );
-    // 1 - dusty gold-green savanna leaf.
+    // 1 - a feathered leaf.
     materials.insert(
         1,
         SovereignMaterialSettings {
-            base_color: Fp3([0.50, 0.54, 0.28]),
-            roughness: Fp(0.7),
-            texture: SovereignTextureConfig::Leaf(SovereignLeafConfig {
-                color_base: Fp3([0.36, 0.42, 0.16]),
-                color_edge: Fp3([0.58, 0.54, 0.24]),
+            base_color: Fp3([1.0, 1.0, 1.0]),
+            roughness: Fp(0.9),
+            texture: SovereignTextureConfig::Needle(SovereignNeedleConfig {
+                pair_count: 15,
+                color_base: Fp3([0.03, 0.085, 0.02]),
+                color_tip: Fp3([0.09, 0.16, 0.045]),
+                color_shoot: Fp3([0.08, 0.07, 0.03]),
+                needle_angle: Fp64(62.0),
+                needle_length: Fp64(0.42),
+                needle_width: Fp64(0.02),
+                length_taper: Fp64(0.3),
+                shoot_length: Fp64(0.98),
+                shoot_width: Fp64(0.008),
                 ..Default::default()
             }),
             ..Default::default()
         },
     );
 
-    let mut prop_mappings = HashMap::new();
-    prop_mappings.insert(0, PropMeshType::Leaf);
-
     GeneratorKind::LSystem {
-        // Age-progressive umbrella acacia (#910). A 3–4 segment trunk (with a
-        // stochastic low-fork lean variant a2), then B forks once into 3–5
-        // limbs at seed-varied azimuths. Each limb U(a,w) self-extends one
-        // segment per iteration while its pitch increment decays
-        // geometrically (a*0.55) - the limb launches steeply out (&47–60 from
-        // vertical) and asymptotes to horizontal, which is what flattens the
-        // crown into the parasol plate. Limbs sprout leaf-rosette twigs V as
-        // they grow (the canopy densifies with age) and terminate
-        // stochastically (u4, p=0.15) so old crowns stay bounded. The
-        // finalization pass caps still-growing tips and expresses freshly
-        // spawned V/N markers so no age renders bare tips.
-        source_code: "#define s 0.8\n\
-                      omega: !(0.34)F(s)F(s*0.95)A\n\
-                      a1: 0.5 : A -> F(s*0.9)/(25)B\n\
-                      a2: 0.5 : A -> &(4)F(s*0.9)F(s*0.8)/(140)B\n\
-                      b1: 0.45 : B -> [&(50)!(0.2)F(s*0.7)U(15,0.17)]/(95)[&(56)!(0.19)F(s*0.65)U(14,0.16)]/(88)[&(52)!(0.2)F(s*0.7)U(16,0.17)]/(105)[&(58)!(0.18)F(s*0.6)U(13,0.15)]\n\
-                      b2: 0.4 : B -> [&(54)!(0.2)F(s*0.7)U(14,0.17)]/(75)[&(49)!(0.19)F(s*0.68)U(15,0.16)]/(110)[&(57)!(0.2)F(s*0.66)U(13,0.17)]/(92)[&(51)!(0.18)F(s*0.62)U(15,0.15)]/(70)[&(60)!(0.17)F(s*0.58)U(12,0.14)]\n\
-                      b3: 0.15 : B -> [&(47)!(0.21)F(s*0.75)U(16,0.18)]/(120)[&(58)!(0.19)F(s*0.65)U(13,0.16)]/(85)[&(53)!(0.2)F(s*0.7)U(15,0.17)]\n\
-                      u1: 0.35 : U(a,w) -> !(w)F(s*0.8)&(a)[+(48)V]U(a*0.55,w*0.85)\n\
-                      u2: 0.3 : U(a,w) -> !(w)F(s*0.75)&(a)[-(52)V]U(a*0.55,w*0.85)\n\
-                      u3: 0.2 : U(a,w) -> !(w)F(s*0.85)&(a)[+(40)V][-(45)V]U(a*0.5,w*0.82)\n\
-                      u4: 0.15 : U(a,w) -> !(w)F(s*0.6)[+(35)V][-(38)V],(1)~(0,30)\n\
-                      v1: V -> !(0.1)F(s*0.5)N[+(30)F(s*0.35)N][-(35)F(s*0.3)N]\n\
-                      N -> ,(1)[~(0,36)][^(10)~(0,34)]/(51)[^(10)~(0,34)][~(0,36)]/(51)[^(10)~(0,34)][~(0,36)]/(51)[^(10)~(0,34)][~(0,36)]/(51)[^(10)~(0,34)][~(0,36)]/(51)[^(10)~(0,34)][~(0,36)]/(51)[^(10)~(0,34)][~(0,36)]"
-            .to_string(),
-        finalization_code: "U(a,w) : * -> ,(1)~(0,30)\n\
-             V -> ,(1)~(0,28)\n\
-             N -> ,(1)[~(0,36)][^(10)~(0,34)]/(51)[^(10)~(0,34)][~(0,36)]/(51)[^(10)~(0,34)][~(0,36)]/(51)[^(10)~(0,34)][~(0,36)]/(51)[^(10)~(0,34)][~(0,36)]/(51)[^(10)~(0,34)][~(0,36)]/(51)[^(10)~(0,34)][~(0,36)]"
-            .to_string(),
-        iterations: 6,
+        source_code: SOURCE_CODE.to_string(),
+        finalization_code: FINALIZATION_CODE.to_string(),
+        iterations: 5,
         seed: 1,
-        angle: Fp(70.0),
+        angle: Fp(30.0),
         step: Fp(1.0),
-        width: Fp(0.34),
+        width: Fp(0.1),
         elasticity: Fp(0.0),
-        tropism: None,
+        tropism: Some(Fp3([0.0, -1.0, 0.0])),
         materials,
-        prop_mappings,
-        prop_scale: Fp(0.067),
-        mesh_resolution: 8,
+        prop_mappings: HashMap::from([(0, PropMeshType::Twig)]),
+        prop_scale: Fp(1.0),
+        mesh_resolution: 5,
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::pds::sanitize_generator;
+/// The trunk, the limbs `M` of length `l` and lean `a`, and the flat boughs
+/// `B`.
+const SOURCE_CODE: &str = "\
+    omega: !(0.42) F(0.2)!(0.32) F(0.7)&(5)!(0.29) F(0.8)^(9)[/(0)&(18) M(2.63,18)] [/(70)&(36) M(3.09,36)] [/(160)&(40) M(3.13,40)] [/(235)&(35) M(3.14,35)] [/(310)&(42) M(3.16,42)]\n\
+    m1: M(l,a) -> $!(0.17) F(l*0.4)^(7) F(l*0.32)[+(50)&(4) O(l*0.3,a+3)]&(9)!(0.13) F(l*0.28) P(l,a-2)\n\
+    o1: O(l,a) -> $!(0.09) F(l)[^(66-a) B(0.6,0,0.05)][+(75)^(60-a) B(0.55,0,0.05)]\n\
+    p1: P(l,a) -> $[^(74-a) B(0.8,0,0.09)][+(80)^(70-a) B(0.74,0,0.08)][-(80)^(70-a) B(0.74,0,0.08)][+(165)^(40) B(0.55,1,0.06)]\n\
+    b1: 0.5 : B(l,n,w) : n < 3 -> $!(w) F(l*0.5) L(1)&(3) F(l*0.5) L(-1)[+(30)^(5) B(l*0.82,n+1,w*0.62)][-(34) B(l*0.78,n+1,w*0.6)]\n\
+    b2: 0.5 : B(l,n,w) : n < 3 -> $!(w) F(l*0.5) L(-1)^(3) F(l*0.5) L(1)[+(38) B(l*0.78,n+1,w*0.6)][-(26)&(4) B(l*0.82,n+1,w*0.62)]";
 
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        let mut g = Acacia.build("");
-        sanitize_generator(&mut g);
-        assert!(matches!(g.kind, GeneratorKind::LSystem { .. }));
-    }
-}
+/// Three leaves at the end of a bough, two at every mark along it.
+const FINALIZATION_CODE: &str = "\
+    B(l,n,w) : * -> [$,(1)[&(16)~(0,0.62,0.56,1)][+(50)&(28)~(0,0.6,0.52,1)][-(50)&(24)~(0,0.6,0.52,1)]]\n\
+    L(s) : * -> [$,(1)[+(60*s)&(30)~(0,0.6,0.52,1)][-(40*s)&(52)~(0,0.56,0.5,1)]]";

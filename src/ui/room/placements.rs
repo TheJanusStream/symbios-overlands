@@ -1443,6 +1443,24 @@ fn draw_naturalness(ui: &mut egui::Ui, n: &mut ScatterNaturalness, dirty: &mut b
          floating on water stays level.",
     );
 
+    // A count, not a share: 1 and the record's 0 are one plant.
+    let mut individuals = n.individuals.max(1);
+    if ui
+        .add(
+            crate::ui::num::slider(&mut individuals, 1..=crate::pds::MAX_SCATTER_INDIVIDUALS)
+                .text("Individuals"),
+        )
+        .on_hover_text(
+            "How many individuals of its plant the stand mixes, so that a \
+             wood is not one tree over and over. Each is the plant grown from \
+             the next seed. Something that is not an L-system stays as it is.",
+        )
+        .changed()
+    {
+        n.individuals = if individuals > 1 { individuals } else { 0 };
+        *dirty = true;
+    }
+
     // Microbiome bands (#913). Each is a two-ended range, so they get a
     // checkbox plus a pair of drags rather than a slider.
     let mut band = |label: &str,

@@ -71,6 +71,7 @@ pub fn field_naturalness() -> ScatterNaturalness {
         // band here would remove scree that belongs where it is.
         above_water_band: None,
         altitude_band: None,
+        individuals: 0,
     }
 }
 

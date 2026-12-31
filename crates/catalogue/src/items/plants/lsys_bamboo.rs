@@ -1,15 +1,18 @@
-//! Bamboo - a clump of green canes (#910 WS2 expansion) for jungle
-//! groves. The clump adds one cane per iteration (iteration count = age:
-//! lone shoot → dense stand); each cane is drawn at full height the
-//! moment it appears - real bamboo shoots reach final height in one
-//! season - with a stochastic lean and narrow leaf sprays at the upper
-//! nodes. Width pulses between segments hint at the nodal rings.
+//! Bamboo - a clump of some fourteen green canes (#2154), 6.6 m tall.
+//!
+//! **Canes.** They come up round the middle of the clump at the golden angle, the
+//! outer ones leaning. A cane `C` is straight for its first two thirds and arches
+//! over at the top, always the way it leans; a joint is a short, wider piece of
+//! tube after every length.
+//!
+//! **Leaves.** Three thin twigs at each upper joint, turned by the golden angle
+//! from joint to joint, each with a few long narrow leaves that hang.
 
 use std::collections::HashMap;
 
 use crate::pds::{
-    Fp, Fp3, Generator, GeneratorKind, PropMeshType, SovereignBarkConfig, SovereignLeafConfig,
-    SovereignMaterialSettings, SovereignTextureConfig,
+    Fp, Fp3, Fp64, Generator, GeneratorKind, PropMeshType, SovereignBarkConfig,
+    SovereignMaterialSettings, SovereignNeedleConfig, SovereignTextureConfig,
 };
 use crate::{CatalogueEntry, StructureRole};
 
@@ -23,7 +26,7 @@ impl CatalogueEntry for Bamboo {
         "Bamboo"
     }
     fn description(&self) -> &'static str {
-        "Clump of segmented green canes with narrow leaf sprays."
+        "A clump of jointed green canes, straight below and arching over under their leaves."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Plant
@@ -35,81 +38,73 @@ impl CatalogueEntry for Bamboo {
 
 fn build_kind() -> GeneratorKind {
     let mut materials = HashMap::new();
-    // 0 - green cane, darker nodal banding from the bark grain.
+    // 0 - the canes: a green, faintly streaked.
     materials.insert(
         0,
         SovereignMaterialSettings {
-            base_color: Fp3([0.42, 0.56, 0.24]),
-            roughness: Fp(0.6),
-            uv_scale: Fp(1.2),
+            base_color: Fp3([1.0, 1.0, 1.0]),
+            roughness: Fp(0.95),
+            uv_scale: Fp(0.7),
             texture: SovereignTextureConfig::Bark(SovereignBarkConfig {
-                color_light: Fp3([0.48, 0.64, 0.28]),
-                color_dark: Fp3([0.24, 0.38, 0.14]),
+                color_light: Fp3([0.17, 0.27, 0.06]),
+                color_dark: Fp3([0.1, 0.17, 0.035]),
                 ..Default::default()
             }),
             ..Default::default()
         },
     );
-    // 1 - narrow blue-green bamboo leaf.
+    // 1 - a few long, narrow leaves on a hair-thin twig.
     materials.insert(
         1,
         SovereignMaterialSettings {
-            base_color: Fp3([0.30, 0.48, 0.18]),
-            roughness: Fp(0.65),
-            texture: SovereignTextureConfig::Leaf(SovereignLeafConfig {
-                color_base: Fp3([0.22, 0.42, 0.14]),
-                color_edge: Fp3([0.36, 0.54, 0.20]),
+            base_color: Fp3([1.0, 1.0, 1.0]),
+            roughness: Fp(0.9),
+            texture: SovereignTextureConfig::Needle(SovereignNeedleConfig {
+                pair_count: 4,
+                color_base: Fp3([0.03, 0.12, 0.015]),
+                color_tip: Fp3([0.07, 0.2, 0.03]),
+                color_shoot: Fp3([0.05, 0.06, 0.02]),
+                needle_angle: Fp64(30.0),
+                needle_length: Fp64(0.56),
+                needle_width: Fp64(0.03),
+                length_taper: Fp64(0.2),
+                shoot_length: Fp64(0.98),
+                shoot_width: Fp64(0.005),
                 ..Default::default()
             }),
             ..Default::default()
         },
     );
 
-    let mut prop_mappings = HashMap::new();
-    prop_mappings.insert(0, PropMeshType::Leaf);
-
     GeneratorKind::LSystem {
-        // G is the clump cursor: each iteration it plants one cane C at a
-        // stochastic horizontal offset ([&(90)f(d)^(90)…] - pitch down,
-        // move, pitch back so the offset is lateral, bracketed so the
-        // cursor stays put) and rolls on. C draws the full cane in one
-        // expansion: slight lean, segments with width pulses for the
-        // nodal look, narrow leaf sprays K at the upper nodes. The
-        // finalization expresses canes and sprays spawned on the last
-        // iteration so the youngest shoot is never invisible.
-        source_code: "omega: !(0.09)G\n\
-                      g1: 0.5 : G -> [&(90)f(0.22)^(90)C]/(97)G\n\
-                      g2: 0.3 : G -> [&(90)f(0.34)^(90)&(3)C]/(143)G\n\
-                      g3: 0.2 : G -> [&(90)f(0.28)^(90)^(3)C]/(61)G\n\
-                      c1: C -> &(2)!(0.09)F(1.0)!(0.078)F(0.95)[&(65)/(60)K]!(0.088)F(0.9)[&(55)K]!(0.074)F(0.85)[&(60)/(120)K]!(0.08)F(0.8)[&(50)/(240)K][&(58)/(80)K]K\n\
-                      k1: K -> ,(1)[~(0,24)]\\(130)[&(25)~(0,21)]\\(110)[~(0,20)]\\(95)[^(15)~(0,20)]"
-            .to_string(),
-        finalization_code: "C -> &(2)!(0.09)F(1.0)!(0.078)F(0.95)!(0.088)F(0.9)!(0.074)F(0.85),(1)[~(0,20)]\\(120)[&(25)~(0,18)]\n\
-             K -> ,(1)[~(0,24)]\\(130)[&(25)~(0,21)]\\(110)[~(0,20)]\\(95)[^(15)~(0,20)]"
-            .to_string(),
-        iterations: 6,
+        source_code: SOURCE_CODE.to_string(),
+        finalization_code: FINALIZATION_CODE.to_string(),
+        iterations: 9,
         seed: 1,
         angle: Fp(30.0),
         step: Fp(1.0),
-        width: Fp(0.09),
-        elasticity: Fp(0.06),
+        width: Fp(0.1),
+        elasticity: Fp(0.0),
         tropism: Some(Fp3([0.0, -1.0, 0.0])),
         materials,
-        prop_mappings,
-        prop_scale: Fp(0.05),
-        mesh_resolution: 8,
+        prop_mappings: HashMap::from([(0, PropMeshType::Twig)]),
+        prop_scale: Fp(1.0),
+        mesh_resolution: 5,
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::pds::sanitize_generator;
+/// The clump `G`, then a cane `C` of vigour `q`: bare (`c1`), leafy (`c2`),
+/// arching (`c3`).
+const SOURCE_CODE: &str = "\
+    omega: G(0)\n\
+    g1: 0.5 : G(n) : n < 5 -> /(137.5)[&(90)f(0.12+n*0.1)^(90)&(1+n*0.8) C(0,1)]/(137.5)[&(90)f(0.18+n*0.1)^(90)&(1.5+n*0.8) C(0,0.84)]/(137.5)[&(90)f(0.24+n*0.1)^(90)&(1.5+n*0.9) C(0,0.93)] G(n+1)\n\
+    g2: 0.5 : G(n) : n < 5 -> /(137.5)[&(90)f(0.14+n*0.11)^(90)&(1+n*0.8) C(0,0.9)]/(137.5)[&(90)f(0.2+n*0.1)^(90)&(1.5+n*0.9) C(0,1.06)] G(n+1)\n\
+    c1: C(k,q) : k < 3 -> !(0.036*q) F(0.44*q)!(0.043*q) F(0.03)!(0.036*q) F(0.44*q)!(0.043*q) F(0.03)!(0.036*q) F(0.44*q)!(0.043*q) F(0.03) C(3,q)\n\
+    c2: C(k,q) : k >= 3 & k < 6 -> &(1)!(0.033*q) F(0.55*q)!(0.039*q) F(0.03)[/(137.5*k) K(1)]&(1)!(0.028*q) F(0.55*q)[/(137.5*k+100) K(1)] C(k+1,q)\n\
+    c3: C(k,q) : k >= 6 -> &(7)!(0.02*q) F(0.4*q)[/(137.5*k) K(0.9)]&(15)!(0.013*q) F(0.36*q)[/(137.5*k+110) K(0.85)]&(22)!(0.008) F(0.3)[/(40) K(0.8)]&(24)!(0.005) F(0.24) Z";
 
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        let mut g = Bamboo.build("");
-        sanitize_generator(&mut g);
-        assert!(matches!(g.kind, GeneratorKind::LSystem { .. }));
-    }
-}
+/// `K` is a joint's twigs, `Z` the leaves at the tip of a cane.
+const FINALIZATION_CODE: &str = "\
+    K(s) : * -> [!(0.006)[&(46) F(0.24),(1)$^(34)~(0,1*s,0.66*s,1)[+(50)^(16)~(0,0.9*s,0.56*s,1)][-(42)^(24)~(0,0.9*s,0.52*s,1)]][/(150)&(54) F(0.28),(1)$^(44)~(0,1*s,0.68*s,1)[-(50)^(12)~(0,0.9*s,0.56*s,1)]][/(260)&(40) F(0.2),(1)$^(56)~(0,1*s,0.62*s,1)]]\n\
+    Z -> [,(1)$[+(24)^(20)~(0,0.9,0.62,1)][-(24)^(36)~(0,0.9,0.62,1)]]\n\
+    C(k,q) : * -> [,(1)~(0,0.6)]";

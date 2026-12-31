@@ -85,7 +85,7 @@ pub(super) const CLEARING: f32 = 12.0;
 
 /// The trees that stand as a giant, of those a world grows: a bush, a reed,
 /// a fern or a mangrove drawn two and a half times its size is no tree.
-const GIANT_TREES: [&str; 12] = [
+const GIANT_TREES: [&str; 14] = [
     "lsys_oak",
     "lsys_young_oak",
     "lsys_birch",
@@ -97,6 +97,8 @@ const GIANT_TREES: [&str; 12] = [
     "lsys_monopodial_tree",
     "lsys_sympodial_tree",
     "lsys_ternary_gravity",
+    "lsys_ternary_props",
+    "lsys_robinia",
     "lsys_palm",
 ];
 

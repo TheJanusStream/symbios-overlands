@@ -180,6 +180,14 @@ pub(super) fn split_colours(
             &mut flower.petal.color_throat,
             &mut flower.center_color,
         ],
+        SovereignTextureConfig::Bark(bark) => vec![&mut bark.color_light, &mut bark.color_dark],
+        SovereignTextureConfig::Leaf(leaf) => vec![&mut leaf.color_base, &mut leaf.color_edge],
+        SovereignTextureConfig::Petal(petal) => vec![
+            &mut petal.color_base,
+            &mut petal.color_edge,
+            &mut petal.color_throat,
+        ],
+        SovereignTextureConfig::None => vec![],
         other => panic!("no re-skinned species wears {other:?}"),
     };
     let colours = fields

@@ -4,7 +4,7 @@
 //! lush / coastal rooms get a forested feel, arid / volcanic rooms
 //! stay sparse, tundra / alpine sit in the middle. Each scatter picks
 //! a [`TreeSpecies`] from a biome-weighted pool (conifers on alpine
-//! ridges, gnarled gravity-bent trees in deserts, broadleaf mixes in
+//! ridges, saguaros and dead scrub in deserts, broadleaf mixes in
 //! lush valleys), with its iteration count optionally bumped by ±1 so
 //! two scatters of the same species read as different ages.
 //!
@@ -34,15 +34,19 @@ const SCATTER_LOCAL_SEED_SALT: u64 = 0x7E55_7E55_7E55_7E55;
 /// the catalogue's L-system plant entries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TreeSpecies {
-    /// Broadleaf with foliage props (`lsys_ternary_props`).
-    TernaryProps,
+    /// Linden, an egg-shaped head on a straight trunk (`lsys_ternary_props`,
+    /// whose slug is older than the tree, #2155).
+    Linden,
+    /// Norway maple, a broad round head (`lsys_maple`, #2155).
+    Maple,
     /// Conifer-like single leader (`lsys_monopodial_tree`).
     Monopodial,
     /// London plane, a high broad dome on a mottled bole
     /// (`lsys_sympodial_tree`, #1764).
     Sympodial,
-    /// Gnarled, gravity-bent silhouette (`lsys_ternary_gravity`).
-    TernaryGravity,
+    /// Weeping willow, a curtain of whips (`lsys_ternary_gravity`, whose slug
+    /// is older than the tree, #2154) - wet ground only.
+    WeepingWillow,
     /// Columnar saguaro cactus (`lsys_cactus`) - desert succulent.
     Cactus,
     /// Leafless gnarled deadwood (`lsys_dead_shrub`) - dry / scorched scrub.
@@ -57,9 +61,15 @@ pub enum TreeSpecies {
     Birch,
     /// Rounded leafy shrub (`lsys_bush`) - woody understory filler.
     Bush,
+    /// Coppiced hazel (`lsys_hazel`) - the understory of a broadleaf wood.
+    Hazel,
+    /// Spiny shrub in yellow flower (`lsys_gorse`) - the first on poor ground.
+    Gorse,
     /// Low fern rosette (`lsys_fern`) - shade floors. One turned card, not
     /// an L-system, since #1711: its stand's age delta passes it by.
     Fern,
+    /// Large grown fern (`lsys_wood_fern`, #2155) - a damp wood's floor.
+    WoodFern,
     /// Clump of green canes (`lsys_bamboo`) - jungle groves.
     Bamboo,
     /// Japanese cherry in full blossom (`lsys_flowering_tree`, #1763).
@@ -70,10 +80,11 @@ impl TreeSpecies {
     /// Catalogue slug for [`crate::catalogue::by_slug`].
     pub fn slug(self) -> &'static str {
         match self {
-            Self::TernaryProps => "lsys_ternary_props",
+            Self::Linden => "lsys_ternary_props",
+            Self::Maple => "lsys_maple",
             Self::Monopodial => "lsys_monopodial_tree",
             Self::Sympodial => "lsys_sympodial_tree",
-            Self::TernaryGravity => "lsys_ternary_gravity",
+            Self::WeepingWillow => "lsys_ternary_gravity",
             Self::Cactus => "lsys_cactus",
             Self::DeadShrub => "lsys_dead_shrub",
             Self::Palm => "lsys_palm",
@@ -81,7 +92,10 @@ impl TreeSpecies {
             Self::Acacia => "lsys_acacia",
             Self::Birch => "lsys_birch",
             Self::Bush => "lsys_bush",
+            Self::Hazel => "lsys_hazel",
+            Self::Gorse => "lsys_gorse",
             Self::Fern => "lsys_fern",
+            Self::WoodFern => "lsys_wood_fern",
             Self::Bamboo => "lsys_bamboo",
             Self::Blossom => "lsys_flowering_tree",
         }
@@ -119,8 +133,8 @@ const fn skin(species: TreeSpecies, variant: &'static str) -> PlantPick {
 /// conifer-only. These are `const` items rather than inline slice literals
 /// because a slice built from `const fn` calls is not promoted to `'static`.
 const POOL_LUSH: &[PlantPick] = &[
-    plain(TreeSpecies::TernaryProps),
-    plain(TreeSpecies::TernaryProps),
+    plain(TreeSpecies::Linden),
+    plain(TreeSpecies::Maple),
     plain(TreeSpecies::Sympodial),
     plain(TreeSpecies::Monopodial),
     plain(TreeSpecies::Bush),
@@ -132,16 +146,16 @@ const POOL_COASTAL: &[PlantPick] = &[
     plain(TreeSpecies::Palm),
     plain(TreeSpecies::Palm),
     plain(TreeSpecies::Sympodial),
-    plain(TreeSpecies::TernaryProps),
+    plain(TreeSpecies::Linden),
     plain(TreeSpecies::Bush),
 ];
 
 // Warm-olive pine reads as a different conifer from the taiga
-// spruce, off the same skeleton (#910).
+// spruce, off the same skeleton (#910), and the mountain's maple.
 const POOL_ALPINE: &[PlantPick] = &[
     skin(TreeSpecies::Monopodial, "pine"),
     skin(TreeSpecies::Monopodial, "pine"),
-    skin(TreeSpecies::TernaryProps, "dry"),
+    plain(TreeSpecies::Maple),
 ];
 
 // Frost-bleached needles + the odd gold larch: the treeline.
@@ -151,25 +165,23 @@ const POOL_TUNDRA: &[PlantPick] = &[
     skin(TreeSpecies::Monopodial, "larch_gold"),
 ];
 
-// Saguaro + dead scrub over the odd gnarled survivor (#487).
+// Saguaro + dead scrub under the odd thorn tree (#487).
 const POOL_ARID: &[PlantPick] = &[
     plain(TreeSpecies::Cactus),
     plain(TreeSpecies::DeadShrub),
-    plain(TreeSpecies::TernaryGravity),
+    plain(TreeSpecies::Acacia),
 ];
 
-// Scorched near-bare: deadwood + gnarled survivor (#490).
-const POOL_VOLCANIC: &[PlantPick] = &[
-    plain(TreeSpecies::DeadShrub),
-    plain(TreeSpecies::TernaryGravity),
-];
+// Scorched near-bare: deadwood, and gorse, the first shrub to settle on
+// young rock (#490).
+const POOL_VOLCANIC: &[PlantPick] = &[plain(TreeSpecies::DeadShrub), plain(TreeSpecies::Gorse)];
 
 // Tropical wall - palms over deep-green broadleaf + bamboo groves
 // and floor ferns (#910).
 const POOL_JUNGLE: &[PlantPick] = &[
     plain(TreeSpecies::Palm),
-    skin(TreeSpecies::TernaryProps, "deep_jungle"),
-    skin(TreeSpecies::TernaryProps, "deep_jungle"),
+    skin(TreeSpecies::Linden, "deep_jungle"),
+    skin(TreeSpecies::Linden, "deep_jungle"),
     plain(TreeSpecies::Sympodial),
     plain(TreeSpecies::Bamboo),
     plain(TreeSpecies::Fern),
@@ -179,13 +191,15 @@ const POOL_JUNGLE: &[PlantPick] = &[
 // A minority of the stand carries autumn colour so the woodland
 // reads mixed-age rather than uniformly green.
 const POOL_TEMPERATE_FOREST: &[PlantPick] = &[
-    plain(TreeSpecies::TernaryProps),
-    skin(TreeSpecies::TernaryProps, "autumn"),
+    plain(TreeSpecies::Linden),
+    skin(TreeSpecies::Linden, "autumn"),
+    skin(TreeSpecies::Maple, "autumn"),
     plain(TreeSpecies::Sympodial),
     skin(TreeSpecies::Sympodial, "autumn"),
     plain(TreeSpecies::Monopodial),
     plain(TreeSpecies::Birch),
     skin(TreeSpecies::Birch, "autumn_gold"),
+    plain(TreeSpecies::Hazel),
     plain(TreeSpecies::Bush),
 ];
 
@@ -193,20 +207,20 @@ const POOL_TEMPERATE_FOREST: &[PlantPick] = &[
 const POOL_BOREAL: &[PlantPick] = &[
     plain(TreeSpecies::Monopodial),
     plain(TreeSpecies::Monopodial),
-    plain(TreeSpecies::TernaryProps),
+    skin(TreeSpecies::Monopodial, "larch_gold"),
     plain(TreeSpecies::Birch),
     skin(TreeSpecies::Birch, "autumn_gold"),
 ];
 
-// Stilt-rooted mangroves over a gnarled understory + floor ferns;
+// Stilt-rooted mangroves, willows trailing in the shallows, floor ferns;
 // the river-birch skin suits wet ground better than chalk-white.
 const POOL_WETLAND: &[PlantPick] = &[
     plain(TreeSpecies::Mangrove),
     plain(TreeSpecies::Mangrove),
-    plain(TreeSpecies::TernaryGravity),
+    plain(TreeSpecies::WeepingWillow),
     plain(TreeSpecies::Sympodial),
     skin(TreeSpecies::Birch, "dark_bark"),
-    plain(TreeSpecies::Fern),
+    plain(TreeSpecies::WoodFern),
 ];
 
 // Few trees over the grass - broad crowns, blossom ornamentals and
@@ -214,25 +228,22 @@ const POOL_WETLAND: &[PlantPick] = &[
 const POOL_MEADOW: &[PlantPick] = &[
     plain(TreeSpecies::Sympodial),
     skin(TreeSpecies::Sympodial, "blossom_pale"),
-    plain(TreeSpecies::TernaryProps),
+    plain(TreeSpecies::Linden),
+    plain(TreeSpecies::Maple),
     plain(TreeSpecies::Blossom),
     plain(TreeSpecies::Blossom),
     plain(TreeSpecies::Bush),
 ];
 
-// Scattered flat-crowned acacia + a drought-stressed survivor (#488).
+// Scattered flat-crowned acacia over bleached scrub (#488).
 const POOL_SAVANNA: &[PlantPick] = &[
     plain(TreeSpecies::Acacia),
     plain(TreeSpecies::Acacia),
-    plain(TreeSpecies::TernaryGravity),
-    skin(TreeSpecies::TernaryProps, "dry"),
+    plain(TreeSpecies::DeadShrub),
 ];
 
 // Only the most stubborn dead scrub clings to the rock (#489).
-const POOL_BADLANDS: &[PlantPick] = &[
-    plain(TreeSpecies::DeadShrub),
-    plain(TreeSpecies::TernaryGravity),
-];
+const POOL_BADLANDS: &[PlantPick] = &[plain(TreeSpecies::DeadShrub)];
 
 // No vegetation; `count_range` keeps the count at zero so this
 // pool is never indexed.
@@ -269,7 +280,7 @@ pub struct TreeScatter {
     /// the species' authored default materials. Geometry is unaffected -
     /// only bark/foliage colour and texture config change.
     pub variant: &'static str,
-    /// Added to `lsys_ternary_props`'s base iteration count. The
+    /// Added to the species' own iteration count. The
     /// deriver only samples `{-1, 0, +1}` - anything wider risks
     /// compile times spiking on a stray `+2` roll, or empty stubs on
     /// `-2`. The wiring layer is responsible for clamping the final
@@ -289,6 +300,10 @@ pub struct TreeScatter {
     pub local_seed: u64,
 }
 
+/// How many individuals of its species a seeded stand mixes (#2156): three
+/// trees, each turned and sized its own way, are not found out as copies.
+const INDIVIDUALS: u32 = 3;
+
 /// Placement naturalness for a tree stand (#912).
 ///
 /// Restrained next to the ground-cover tier's numbers, and each restraint
@@ -303,6 +318,8 @@ pub struct TreeScatter {
 /// * **Scale** matters more here than anywhere else, because a stand shares
 ///   one generator: before this, `iterations_delta` varied trees between
 ///   *stands* but every tree within a stand was a pixel-identical clone.
+/// * **Individuals** (#2156) took the rest of that away: a stand is of three
+///   trees that forked differently.
 /// * **Slope** is the gap this issue closed. The biome allow-list keeps
 ///   trees off the Rock layer, but the Grass and Dirt bands still cover
 ///   plenty of ground too steep to hold a mature canopy.
@@ -357,6 +374,7 @@ pub fn stand_naturalness(
         // `-10_000` rather than 0: terrain dips below the origin plane, and
         // a floor at 0 would silently strip every stand in a low valley.
         altitude_band: (ceiling < 1.0).then_some(Fp2([-10_000.0, water_y + ceiling * relief])),
+        individuals: INDIVIDUALS,
     }
 }
 

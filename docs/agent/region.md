@@ -1226,6 +1226,11 @@ A forest is a few generators and a scatter placement each:
   scatter did before it; without it a cushion's downhill edge stands
   clear of a slope - a moss patch 28 cm at 20 degrees. A copy floating on
   water stays level.
+- **Several plants to a stand** with `naturalness.individuals`, 1 to 6
+  (#2156): the copies of an L-system in a scatter are grown from that many
+  neighbouring seeds, so no two next to each other are the same tree. The
+  seeder writes 3 for trees and none for ground cover, whose cards look
+  alike anyway. Each one more is another mesh to build and to draw.
 - **`biomes` are your own splat layers**, by index. Filtering the trees to
   every layer but the one round the water leaves a clearing that follows the
   land.
@@ -1324,8 +1329,8 @@ A forest is a few generators and a scatter placement each:
   the catalogue's usual 8, a broadleaf is 9,578 triangles, at 5 it is 6,176
   (conifer 5,100 -> 3,570, the #910 birch 5,166 -> 3,888, bush 3,958 ->
   3,070; measured in session 878). The catalogue's `lsys_birch` is Ashmere's
-  birch since #1496, 4,316 triangles at 5, and the six plants that came with
-  it (oak, young oak, apple, hazel, gorse, yew) all ship at 5. The
+  birch since #1496, 4,316 triangles at 5, and the three trees that came with
+  it (oak, young oak, apple) ship at 5 too. The
   Understory's four species at 5 took the world from 19.2M to 15.1M
   triangles (session 878), and renders from 3.5 m to the horizon showed no
   difference - the leaves and the bark texture carry the look. Try 5 before

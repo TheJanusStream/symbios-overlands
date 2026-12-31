@@ -341,6 +341,11 @@ pub struct SpawnCtx<'a, 'wc, 'sc, 'wq, 'sq> {
     /// apart the lights of one grid column, whose copies share one
     /// [`Self::spin_epoch`] - see [`crate::world_builder::light::light_seed`].
     pub(crate) grid_layer: u32,
+    /// Which individual of its scatter's plant the copy being spawned is
+    /// ([`ScatterNaturalness::individuals`](crate::pds::ScatterNaturalness),
+    /// #2156): added to the seed of every L-system in it. 0 for every other
+    /// placement, whose plants are as their record says.
+    pub(crate) individual: u32,
     /// The variant of an instance set a template is grown with (#1643):
     /// its seed and values in place of any placement's. `None` outside a
     /// template.
