@@ -188,7 +188,8 @@ pub(crate) fn is_still(tree: &Generator) -> bool {
 }
 
 /// The kinds that stand in a garden, against those that belong in the wild.
-const GARDEN_TREES: [TreeSpecies; 10] = [
+const GARDEN_TREES: [TreeSpecies; 12] = [
+    TreeSpecies::LanternTree,
     TreeSpecies::Blossom,
     TreeSpecies::Birch,
     TreeSpecies::Linden,
@@ -199,6 +200,7 @@ const GARDEN_TREES: [TreeSpecies; 10] = [
     TreeSpecies::Acacia,
     TreeSpecies::Mangrove,
     TreeSpecies::Monopodial,
+    TreeSpecies::Banana,
 ];
 
 /// The place's own trees as sets, of one or two of the kinds that grow in

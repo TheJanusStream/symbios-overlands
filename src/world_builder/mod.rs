@@ -98,6 +98,7 @@ pub mod asset_failure;
 pub(crate) mod audio_probe;
 pub mod audio_resolver;
 pub mod avatar_spawn;
+pub mod blade;
 pub(crate) mod blob_fetch;
 pub mod compile;
 mod crown;
@@ -816,6 +817,7 @@ pub(crate) fn prop_mesh_geometry(kind: PropMeshType) -> Mesh {
         PropMeshType::Cone => Cone::new(0.15, 0.4).mesh().resolution(8).into(),
         PropMeshType::Cylinder => Cylinder::new(0.1, 0.5).mesh().resolution(8).into(),
         PropMeshType::Cube => Cuboid::new(0.3, 0.3, 0.3).into(),
+        PropMeshType::Blade => blade::mesh(),
     }
 }
 

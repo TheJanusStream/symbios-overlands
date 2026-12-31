@@ -39,6 +39,9 @@ pub type LSystemMaterialCache = GeneratorCache<(String, u16), Handle<WeatheredMa
 #[derive(Clone)]
 pub struct LSystemGeometry {
     pub mesh_buckets: Arc<[(u16, Handle<Mesh>)]>,
+    /// The buckets that are blades and nothing else: leaves, which sway
+    /// whatever they are painted with ([`all_blades`]).
+    pub(crate) blades: Arc<[u16]>,
     /// What it cost and how it was made to fit its budget (#2069).
     pub(crate) paid: Arc<Paid>,
     /// Why it draws nothing, where it does not: remembered like the meshes
@@ -136,10 +139,13 @@ fn bake_prop_into_bucket(
 ) {
     let mut prop = super::prop_mesh_geometry(mesh_type);
     let vertex_count = prop.count_vertices();
-    prop.insert_attribute(
-        Mesh::ATTRIBUTE_COLOR,
-        vec![[1.0f32, 1.0, 1.0, 1.0]; vertex_count],
-    );
+    // A blade comes shaded already.
+    if !prop.contains_attribute(Mesh::ATTRIBUTE_COLOR) {
+        prop.insert_attribute(
+            Mesh::ATTRIBUTE_COLOR,
+            vec![[1.0f32, 1.0, 1.0, 1.0]; vertex_count],
+        );
+    }
     prop.transform_by(transform);
     if let Some(crown) = crown.filter(|_| is_card(mesh_type)) {
         crown.light(&mut prop);
@@ -286,6 +292,32 @@ fn mesh_skeleton(
     mesh_buckets
 }
 
+/// The buckets of `meshes` that hold blades and nothing else. Foliage is told
+/// by its texture, which a blade often has none of: it has the shape of a leaf
+/// by itself and is painted in its plant's colours. A bucket it shares with a
+/// stalk or a fruit stays stiff, or the stalk would sway as well.
+fn all_blades(
+    skeleton: &Skeleton,
+    prop_mappings: &HashMap<u16, PropMeshType>,
+    meshes: &[(u16, Mesh)],
+) -> Arc<[u16]> {
+    let blades_in = |slot: u16| {
+        let blades = skeleton.props.iter().filter(|prop| {
+            prop.material_id as u16 == slot
+                && prop_mappings.get(&prop.prop_id) == Some(&PropMeshType::Blade)
+        });
+        blades.count() as u64
+    };
+    meshes
+        .iter()
+        .filter(|(slot, mesh)| {
+            let corners = mesh.indices().map_or(0, |indices| indices.len() as u64);
+            corners > 0 && corners == 3 * super::blade::TRIANGLES * blades_in(*slot)
+        })
+        .map(|&(slot, _)| slot)
+        .collect()
+}
+
 /// How many pieces of tube `skeleton` is drawn as: the steps of each strand
 /// that go anywhere, as the mesher takes them.
 fn tube_pieces(skeleton: &Skeleton) -> u64 {
@@ -324,6 +356,7 @@ fn prop_triangles(kind: PropMeshType) -> u64 {
         PropMeshType::Cone => 14,
         PropMeshType::Cylinder => 28,
         PropMeshType::Cube => 12,
+        PropMeshType::Blade => super::blade::TRIANGLES,
     }
 }
 
@@ -631,17 +664,21 @@ pub(super) fn spawn_lsystem_entity(
             // would have saved.
             let built = match fitted {
                 Ok(Fitted { skeleton, paid }) => {
-                    let meshes = match skeleton {
+                    let (meshes, blades) = match skeleton {
                         Some((skeleton, sides)) => {
-                            mesh_skeleton(&skeleton, sides, prop_mappings, *prop_scale)
+                            let meshes =
+                                mesh_skeleton(&skeleton, sides, prop_mappings, *prop_scale);
+                            let blades = all_blades(&skeleton, prop_mappings, &meshes);
+                            (meshes, blades)
                         }
-                        None => stand_in_box(*step, *width),
+                        None => (stand_in_box(*step, *width), Arc::default()),
                     };
                     LSystemGeometry {
                         mesh_buckets: meshes
                             .into_iter()
                             .map(|(mat_id, mesh)| (mat_id, ctx.meshes.add(mesh)))
                             .collect(),
+                        blades,
                         paid: Arc::new(paid),
                         failure: None,
                     }
@@ -651,6 +688,7 @@ pub(super) fn spawn_lsystem_entity(
                 // edit that fixes it is derived afresh.
                 Err((message, cost)) => LSystemGeometry {
                     mesh_buckets: Arc::new([]),
+                    blades: Arc::default(),
                     paid: Arc::new(Paid {
                         cost,
                         given: allowed,
@@ -679,6 +717,7 @@ pub(super) fn spawn_lsystem_entity(
         geometry.paid.reduced.as_ref(),
     );
     let mesh_bucket_handles = geometry.mesh_buckets;
+    let blades = geometry.blades;
 
     // Parent every mesh under a single transform so the placement's
     // rotation/position anchors the whole plant/shape as a unit. Avatar
@@ -836,7 +875,8 @@ pub(super) fn spawn_lsystem_entity(
             MeshMaterial3d(material),
             Transform::IDENTITY,
         ));
-        // Foliage buckets sway; bark and everything else stays rigid (#916).
+        // Foliage buckets sway, by their texture or as blades (#2159); bark
+        // and everything else stays rigid (#916).
         // The marker is all this path does - `wind::attach_wind_materials`
         // swaps in the extended material once the source material exists,
         // which it cannot do here because a procedural material's textures
@@ -846,7 +886,7 @@ pub(super) fn spawn_lsystem_entity(
         // anchored at the plant's base, so the shader's "height above the
         // entity origin" is height above the ground - which is exactly what
         // `WindSway::Branch` expects.
-        if swaying_slots.contains(material_id) {
+        if swaying_slots.contains(material_id) || blades.contains(material_id) {
             child_cmd.insert(crate::wind::WindSway::Branch);
         }
         if let Some(painted) = painted {
@@ -1049,6 +1089,46 @@ mod tests {
         // Every bucket the trunk produced is still present; props may add
         // more (a prop material with no branch geometry), never fewer.
         assert!(merged.len() >= trunk_only.len());
+    }
+
+    /// A bucket of blades is foliage by its shape (#2159); one the blades share
+    /// with a stalk or another prop is not, and neither is a flat card's, which
+    /// its texture answers for.
+    #[test]
+    fn a_bucket_of_blades_alone_sways() {
+        let blades_of = |source: &str, scale: f32| {
+            let skeleton = crate::growing::expand_lsystem_skeleton(
+                source,
+                "",
+                0,
+                1,
+                Fp(25.0),
+                Fp(1.0),
+                Fp(0.1),
+                Fp(0.0),
+                None,
+                "test_gen",
+            )
+            .expect("the grammar grows");
+            let mappings = HashMap::from([
+                (0, PropMeshType::Leaf),
+                (1, PropMeshType::Blade),
+                (2, PropMeshType::Sphere),
+            ]);
+            let meshes = mesh_skeleton(&skeleton, 4, &mappings, Fp(scale));
+            all_blades(&skeleton, &mappings, &meshes).to_vec()
+        };
+        let stalk = "omega: ,(0)!(0.1)F(1)";
+        assert_eq!(blades_of(&format!("{stalk}[,(1)~(1)][,(1)~(1)]"), 1.0), [1]);
+        // Two steps: a branch's first keeps the material from before it.
+        assert_eq!(
+            blades_of(&format!("{stalk}[,(1)~(1)F(1)F(1)]"), 1.0),
+            [0; 0]
+        );
+        assert_eq!(blades_of(&format!("{stalk}[,(1)~(1)~(2)]"), 1.0), [0; 0]);
+        assert_eq!(blades_of(&format!("{stalk}[~(1)]"), 1.0), [0; 0]);
+        assert_eq!(blades_of(&format!("{stalk}[,(1)~(0)]"), 1.0), [0; 0]);
+        assert_eq!(blades_of(&format!("{stalk}[,(1)~(1)]"), 0.0), [0; 0]);
     }
 
     /// Stepping iterations down must never *increase* the estimate - the

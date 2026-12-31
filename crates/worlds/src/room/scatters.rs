@@ -18,7 +18,7 @@ use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::SeedableRng;
 
 use crate::pds::{Fp, Fp2, ScatterNaturalness};
-use crate::seeded::scene::{BiomeArchetype, SceneCharacter, range_f32, unit_f32};
+use crate::seeded::scene::{BiomeArchetype, SceneCharacter, ThemeArchetype, range_f32, unit_f32};
 
 /// Sub-stream salt for the scatter deriver, distinct from palette /
 /// terrain / textures / atmosphere so a future scatter-knob change
@@ -74,6 +74,30 @@ pub enum TreeSpecies {
     Bamboo,
     /// Japanese cherry in full blossom (`lsys_flowering_tree`, #1763).
     Blossom,
+    /// Banana, great arching leaves on a green stem (`lsys_banana`, #2158).
+    Banana,
+    /// The jungle's giant with its lianas (`lsys_kapok`, #2158).
+    Kapok,
+    /// Rosette of stiff blades, now and then with its mast (`lsys_agave`,
+    /// #2158).
+    Agave,
+    /// Low cactus of flat pads (`lsys_prickly_pear`, #2158).
+    PricklyPear,
+    /// Bottle-trunked landmark of the savanna (`lsys_baobab`, #2158).
+    Baobab,
+    /// Invented (#2158), for the enchanted theme: a tree that fruits in
+    /// lights (`lsys_lantern_tree`).
+    LanternTree,
+    /// And a great fern that never uncurls (`lsys_fiddlehead`).
+    Fiddlehead,
+    /// Invented (#2158), for alien ground that is alive: a glowing flower
+    /// (`lsys_siphon_lily`).
+    SiphonLily,
+    /// And a sea fan on dry land (`lsys_nerve_fan`).
+    NerveFan,
+    /// Invented (#2158), for alien ground that was built: black stems with
+    /// square plates (`lsys_glass_reed`).
+    GlassReed,
 }
 
 impl TreeSpecies {
@@ -98,6 +122,16 @@ impl TreeSpecies {
             Self::WoodFern => "lsys_wood_fern",
             Self::Bamboo => "lsys_bamboo",
             Self::Blossom => "lsys_flowering_tree",
+            Self::Banana => "lsys_banana",
+            Self::Kapok => "lsys_kapok",
+            Self::Agave => "lsys_agave",
+            Self::PricklyPear => "lsys_prickly_pear",
+            Self::Baobab => "lsys_baobab",
+            Self::LanternTree => "lsys_lantern_tree",
+            Self::Fiddlehead => "lsys_fiddlehead",
+            Self::SiphonLily => "lsys_siphon_lily",
+            Self::NerveFan => "lsys_nerve_fan",
+            Self::GlassReed => "lsys_glass_reed",
         }
     }
 }
@@ -165,9 +199,13 @@ const POOL_TUNDRA: &[PlantPick] = &[
     skin(TreeSpecies::Monopodial, "larch_gold"),
 ];
 
-// Saguaro + dead scrub under the odd thorn tree (#487).
+// Saguaro, prickly pear and agave (#2158) and dead scrub under the odd thorn
+// tree (#487).
 const POOL_ARID: &[PlantPick] = &[
     plain(TreeSpecies::Cactus),
+    plain(TreeSpecies::Cactus),
+    plain(TreeSpecies::PricklyPear),
+    plain(TreeSpecies::Agave),
     plain(TreeSpecies::DeadShrub),
     plain(TreeSpecies::Acacia),
 ];
@@ -176,14 +214,15 @@ const POOL_ARID: &[PlantPick] = &[
 // young rock (#490).
 const POOL_VOLCANIC: &[PlantPick] = &[plain(TreeSpecies::DeadShrub), plain(TreeSpecies::Gorse)];
 
-// Tropical wall - palms over deep-green broadleaf + bamboo groves
-// and floor ferns (#910).
+// Tropical wall - kapoks with their lianas over palms and deep-green
+// broadleaf (#2158), bamboo groves, bananas and floor ferns (#910).
 const POOL_JUNGLE: &[PlantPick] = &[
+    plain(TreeSpecies::Kapok),
     plain(TreeSpecies::Palm),
     skin(TreeSpecies::Linden, "deep_jungle"),
-    skin(TreeSpecies::Linden, "deep_jungle"),
-    plain(TreeSpecies::Sympodial),
     plain(TreeSpecies::Bamboo),
+    plain(TreeSpecies::Banana),
+    plain(TreeSpecies::Banana),
     plain(TreeSpecies::Fern),
 ];
 
@@ -235,19 +274,41 @@ const POOL_MEADOW: &[PlantPick] = &[
     plain(TreeSpecies::Bush),
 ];
 
-// Scattered flat-crowned acacia over bleached scrub (#488).
+// Scattered flat-crowned acacia and baobabs (#2158) over bleached scrub
+// (#488).
 const POOL_SAVANNA: &[PlantPick] = &[
     plain(TreeSpecies::Acacia),
     plain(TreeSpecies::Acacia),
+    plain(TreeSpecies::Baobab),
     plain(TreeSpecies::DeadShrub),
 ];
 
-// Only the most stubborn dead scrub clings to the rock (#489).
-const POOL_BADLANDS: &[PlantPick] = &[plain(TreeSpecies::DeadShrub)];
+// Only the most stubborn clings to the rock (#489): dead scrub, and agave
+// (#2158).
+const POOL_BADLANDS: &[PlantPick] = &[plain(TreeSpecies::DeadShrub), plain(TreeSpecies::Agave)];
 
 // No vegetation; `count_range` keeps the count at zero so this
 // pool is never indexed.
 const POOL_GLACIAL: &[PlantPick] = &[plain(TreeSpecies::Monopodial)];
+
+/// What grows in a world for its theme's sake, whatever its climate (#2158):
+/// an enchanted wood has its lantern trees and an alien country its own
+/// growths. Each is one more stand beside the climate's, and the first of
+/// them, so that a wood by the landmark is of it.
+fn dreamt(theme: ThemeArchetype) -> &'static [PlantPick] {
+    const ENCHANTED: &[PlantPick] = &[
+        plain(TreeSpecies::LanternTree),
+        plain(TreeSpecies::Fiddlehead),
+    ];
+    const ALIVE: &[PlantPick] = &[plain(TreeSpecies::NerveFan), plain(TreeSpecies::SiphonLily)];
+    const BUILT: &[PlantPick] = &[plain(TreeSpecies::GlassReed)];
+    match theme {
+        ThemeArchetype::Fantasy => ENCHANTED,
+        ThemeArchetype::AlienOrganic => ALIVE,
+        ThemeArchetype::AlienMonolithic => BUILT,
+        _ => &[],
+    }
+}
 
 fn species_pool(biome: BiomeArchetype) -> &'static [PlantPick] {
     match biome {
@@ -357,7 +418,10 @@ pub fn stand_naturalness(
     // - neither is a canopy tree, and both belong on bare high ground.
     let ceiling = match species {
         TreeSpecies::Monopodial => 0.88,
-        TreeSpecies::Cactus | TreeSpecies::DeadShrub => 1.0,
+        TreeSpecies::Cactus
+        | TreeSpecies::DeadShrub
+        | TreeSpecies::Agave
+        | TreeSpecies::PricklyPear => 1.0,
         _ => 0.65,
     };
     ScatterNaturalness {
@@ -409,10 +473,25 @@ fn count_range(biome: BiomeArchetype) -> (u32, u32) {
         // Open grassland with the odd stand of trees.
         BiomeArchetype::Savanna => (1, 3),
         BiomeArchetype::Meadow => (1, 2),
-        BiomeArchetype::Arid | BiomeArchetype::Volcanic | BiomeArchetype::Badlands => (0, 1),
+        // Two or three of the desert's kinds stand in one desert (#2158).
+        BiomeArchetype::Arid => (1, 3),
+        BiomeArchetype::Badlands => (0, 2),
+        BiomeArchetype::Volcanic => (0, 1),
         // No trees on the ice.
         BiomeArchetype::Glacial => (0, 0),
     }
+}
+
+/// What of `pool` no stand is of yet, or all of it when each has one: a desert
+/// of three stands shows three kinds, not one thrice (#2158).
+fn left(pool: &[PlantPick], stands: &[TreeScatter]) -> Vec<PlantPick> {
+    let new = |pick: &&PlantPick| {
+        let same =
+            |stand: &TreeScatter| (stand.species, stand.variant) == (pick.species, pick.variant);
+        !stands.iter().any(same)
+    };
+    let left: Vec<PlantPick> = pool.iter().filter(new).copied().collect();
+    if left.is_empty() { pool.to_vec() } else { left }
 }
 
 fn derive(scene: &SceneCharacter, rng: &mut ChaCha8Rng, room_seed: u64) -> TreeScatters {
@@ -424,9 +503,19 @@ fn derive(scene: &SceneCharacter, rng: &mut ChaCha8Rng, room_seed: u64) -> TreeS
     // (#2090) - deadwood on the lava, a cactus on the dunes: its groves are
     // planted from it.
     let n = n.max(1).min(hi);
-    let mut scatters = Vec::with_capacity(n as usize);
-    for i in 0..n {
-        let pick = pool[((unit_f32(rng) * pool.len() as f32) as usize).min(pool.len() - 1)];
+    // Nothing grows on the ice, dreamt up or not.
+    let dreamt = if hi > 0 { dreamt(scene.theme) } else { &[] };
+    let mut scatters = Vec::with_capacity(n as usize + dreamt.len());
+    for i in 0..n + dreamt.len() as u32 {
+        // The climate's own are rolled first, as they were before there were
+        // others; the others take their rolls after them.
+        let pick = match dreamt.get(i.wrapping_sub(n) as usize) {
+            Some(&pick) => pick,
+            None => {
+                let left: Vec<PlantPick> = left(pool, &scatters);
+                left[((unit_f32(rng) * left.len() as f32) as usize).min(left.len() - 1)]
+            }
+        };
         // Centre is held inside a 200 m square so a 300 m radius
         // scatter still fits comfortably inside the ~1024 m playable
         // terrain plane.
@@ -459,6 +548,8 @@ fn derive(scene: &SceneCharacter, rng: &mut ChaCha8Rng, room_seed: u64) -> TreeS
             local_seed,
         });
     }
+    // The first stands make the first woods.
+    scatters.rotate_left(n as usize);
 
     TreeScatters { scatters }
 }
@@ -502,6 +593,8 @@ mod tests {
                 scene.biome = biome;
                 let ts = TreeScatters::from_scene(&scene, s);
                 let (lo, hi) = count_range(biome);
+                let dreamt = if hi > 0 { dreamt(scene.theme) } else { &[] };
+                let hi = hi + dreamt.len() as u32;
                 assert!(
                     ts.scatters.len() as u32 >= lo && ts.scatters.len() as u32 <= hi,
                     "{biome:?} seed {s}: scatter count {} not in [{lo}, {hi}]",
@@ -511,6 +604,7 @@ mod tests {
                     assert!(
                         species_pool(biome)
                             .iter()
+                            .chain(dreamt)
                             .any(|p| p.species == sc.species && p.variant == sc.variant),
                         "{biome:?} rolled out-of-pool pick {:?}/{:?}",
                         sc.species,
@@ -534,12 +628,14 @@ mod tests {
         // A scatter references its species by slug; if a pool names a species
         // whose catalogue plant isn't registered, the wiring layer would
         // build nothing. Guard every species used by every biome's pool.
-        for biome in BiomeArchetype::ALL {
-            for pick in species_pool(biome) {
+        let climates = BiomeArchetype::ALL.map(|biome| (format!("{biome:?}"), species_pool(biome)));
+        let themes = ThemeArchetype::ALL.map(|theme| (format!("{theme:?}"), dreamt(theme)));
+        for (biome, pool) in climates.into_iter().chain(themes) {
+            for pick in pool {
                 let sp = pick.species;
                 assert!(
                     crate::catalogue::by_slug(sp.slug()).is_some(),
-                    "{biome:?} pool species {sp:?} (slug {}) has no catalogue entry",
+                    "{biome} pool species {sp:?} (slug {}) has no catalogue entry",
                     sp.slug()
                 );
                 // A named variant that no longer exists resolves to the
@@ -557,13 +653,13 @@ mod tests {
                             entry.build("").kind,
                             crate::pds::GeneratorKind::LSystem { .. }
                         ),
-                        "{biome:?} pool names variant {:?} for {sp:?}, which is not an \
+                        "{biome} pool names variant {:?} for {sp:?}, which is not an \
                          L-system: the stand's re-skin would find no slot",
                         pick.variant
                     );
                     assert!(
                         entry.variants().iter().any(|v| v.name == pick.variant),
-                        "{biome:?} pool names variant {:?} for {sp:?}, which the catalogue \
+                        "{biome} pool names variant {:?} for {sp:?}, which the catalogue \
                          entry does not define",
                         pick.variant
                     );
@@ -592,6 +688,59 @@ mod tests {
             lush_total > arid_total,
             "lush should average more scatters than arid (lush={lush_total} arid={arid_total})"
         );
+    }
+
+    /// No kind stands twice in a world whose climate has another (#2158).
+    #[test]
+    fn a_world_shows_as_many_kinds_as_it_has_stands() {
+        for biome in BiomeArchetype::ALL {
+            let mut kinds: Vec<&PlantPick> = Vec::new();
+            for pick in species_pool(biome) {
+                if !kinds.contains(&pick) {
+                    kinds.push(pick);
+                }
+            }
+            for seed in 0..24 {
+                let mut scene = SceneCharacter::for_seed(seed);
+                (scene.biome, scene.theme) = (biome, ThemeArchetype::Nordic);
+                let stands = TreeScatters::from_scene(&scene, seed).scatters;
+                let mut seen: Vec<_> = stands.iter().map(|s| (s.species, s.variant)).collect();
+                seen.sort_by_key(|(species, variant)| (species.slug(), *variant));
+                seen.dedup();
+                assert_eq!(
+                    seen.len(),
+                    stands.len().min(kinds.len()),
+                    "{biome:?} {seed}"
+                );
+            }
+        }
+    }
+
+    /// An enchanted or an alien world grows its own beside its climate's, and
+    /// the climate's are the ones it would have without (#2158).
+    #[test]
+    fn a_theme_adds_its_own_growths_and_takes_none_away() {
+        for seed in 0..24 {
+            let mut scene = SceneCharacter::for_seed(seed);
+            let grown = |scene: &SceneCharacter| -> Vec<TreeSpecies> {
+                let stands = TreeScatters::from_scene(scene, seed).scatters;
+                stands.iter().map(|stand| stand.species).collect()
+            };
+            scene.theme = ThemeArchetype::Nordic;
+            let plain = grown(&scene);
+            for theme in [
+                ThemeArchetype::Fantasy,
+                ThemeArchetype::AlienOrganic,
+                ThemeArchetype::AlienMonolithic,
+            ] {
+                scene.theme = theme;
+                let own: Vec<TreeSpecies> = match plain.is_empty() {
+                    true => Vec::new(),
+                    false => dreamt(theme).iter().map(|pick| pick.species).collect(),
+                };
+                assert_eq!(grown(&scene), [own, plain.clone()].concat(), "{theme:?}");
+            }
+        }
     }
 
     /// Diagnostic-only: enumerate candidate DIDs the local user might be

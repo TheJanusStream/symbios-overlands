@@ -138,6 +138,31 @@ their like anew (#2154, #2155):
 - **Angles inside the textures are not all alike.** A Needle's `needle_angle`
   is in degrees, a Twig's `leaf_angle` in radians.
 
+Six more, found growing the banana, the agave and the garden's plants again
+(#2157, #2158):
+
+- **A long bent leaf is a `Blade`.** `~(id, width, length, arch)` with the prop
+  shape `Blade`: a mesh with a leaf's outline, folded along its midrib, in
+  metres at a `prop_scale` of 1. It arches away from the stem after `&`;
+  `arch` is a third of the length for a leaf that leans and as much as the
+  length for one that hangs. Give it a plain colour, not a leaf texture. It is
+  36 triangles; a client older than it draws a leaf card instead.
+- **A stiff pointed leaf is a flattened `Cone`**, 14 triangles: the agave's
+  blades are `~(id, 0.8, 2.6, 0.24)`. Its middle sits at the turtle, so step
+  half its length out first.
+- **A rule takes 128 successors at the most.** One more, and the whole
+  finalization is refused with `TooLarge` in the log: the plant stands there
+  without its leaves. Build a bunch, a mast or a coil out of several modules,
+  or in the growth rules.
+- **Finalization is one pass.** A rule there may not lean on another one: what
+  it writes is drawn, not rewritten.
+- **A strand's first point keeps the width and colour from before it.** Set
+  both, then `f(0)`, then draw: `'(0.3,0.4,0.1)!(0.2)f(0)F(1)`. Without the
+  `f(0)` its foot is white, or a funnel.
+- **Let a third of a stand differ.** A mast, a lantern or a flower that a
+  weighted rule grants to some seeds makes a stand of three individuals look
+  like many. Count how many seeds get it before choosing the species' own.
+
 ### Two traps particular to this engine
 
 - **`age` is per-rewrite, not per-plant.** We now advance the state clock once

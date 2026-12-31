@@ -958,9 +958,18 @@ fn derive_plant(g: &Generator, crown: [f32; 3]) -> Option<PlantGeometry> {
         let (w, h) = match prop_mappings.get(&prop.prop_id).copied() {
             Some(PropMeshType::Twig) => (0.7, 1.0),
             Some(PropMeshType::Leaf | PropMeshType::Unknown) | None => (0.5, 0.8),
+            // An arched blade is measured along its own line below.
             Some(_) => (0.0, 0.0),
         };
         let k = prop.scale * prop_scale.0;
+        if prop_mappings.get(&prop.prop_id) == Some(&PropMeshType::Blade) {
+            for [x, y, z] in crate::world_builder::blade::outline() {
+                let v = prop.rotation * bevy::math::Vec3::new(x * k.x, y * k.y, z * k.z)
+                    + prop.position;
+                cards.push(place(v.to_array()));
+            }
+            continue;
+        }
         for local in [[-w / 2.0, 0.0], [w / 2.0, 0.0], [w / 2.0, h], [-w / 2.0, h]] {
             let v = prop.rotation * bevy::math::Vec3::new(local[0] * k.x, local[1] * k.y, 0.0)
                 + prop.position;

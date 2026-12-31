@@ -203,14 +203,28 @@ fn distance(a: [f32; 2], b: [f32; 2]) -> f32 {
 fn is_canopy(species: TreeSpecies) -> bool {
     !matches!(
         species,
-        TreeSpecies::Bush | TreeSpecies::Fern | TreeSpecies::WoodFern
+        TreeSpecies::Bush
+            | TreeSpecies::Fern
+            | TreeSpecies::WoodFern
+            | TreeSpecies::Banana
+            | TreeSpecies::Fiddlehead
+            | TreeSpecies::SiphonLily
     )
 }
 
 /// Whether a species makes a wood to stand in (#2092): a crown over a
 /// visitor's head, unlike a cactus or a dead shrub.
 fn shades(species: TreeSpecies) -> bool {
-    is_canopy(species) && !matches!(species, TreeSpecies::Cactus | TreeSpecies::DeadShrub)
+    is_canopy(species)
+        && !matches!(
+            species,
+            TreeSpecies::Cactus
+                | TreeSpecies::DeadShrub
+                | TreeSpecies::Agave
+                | TreeSpecies::PricklyPear
+                | TreeSpecies::NerveFan
+                | TreeSpecies::GlassReed
+        )
 }
 
 /// The highest ground the trees of the world of `scene` and `room_seed` grow

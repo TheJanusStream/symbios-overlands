@@ -13,6 +13,11 @@
 //! their card, so `D` lays the card the other way round; `C` lays it from its
 //! foot and `O` round its middle, all in metres.
 //!
+//! **A leaf that bends is a blade** (#2157), `B(w,h,d)`: maize, chard, a head
+//! of lettuce and a sunflower's leaves arch over and are folded along the
+//! midrib, in a plain colour, for their outline is their mesh
+//! ([`PropMeshType::Blade`]).
+//!
 //! Every species rolls its habit - how a frond arches, which node of a bean
 //! flowers - from the garden's seed, so no two plants of a bed are alike.
 
@@ -219,7 +224,7 @@ impl Garden {
         let rules: Vec<&str> = self.sections.iter().map(|name| section(name)).collect();
         let rules = rules.join("\n");
         let used = |slot: &u16| *slot == 0 || rules.contains(&format!(",({slot})"));
-        let materials = (0..=18u16).filter(used).map(|slot| (slot, skin(slot)));
+        let materials = (0..=25u16).filter(used).map(|slot| (slot, skin(slot)));
         let kind = GeneratorKind::LSystem {
             source_code: format!("omega: {}\n{rules}", self.planted),
             finalization_code: section("common").to_string(),
@@ -231,7 +236,7 @@ impl Garden {
             elasticity: Fp(0.0),
             tropism: None,
             materials: materials.collect(),
-            prop_mappings: HashMap::from([(0, PropMeshType::Leaf)]),
+            prop_mappings: HashMap::from([(0, PropMeshType::Leaf), (1, PropMeshType::Blade)]),
             prop_scale: Fp(1.0),
             mesh_resolution: self.sides,
         };
@@ -324,6 +329,28 @@ fn wing([base, edge, throat]: [[f32; 3]; 3], wide: f64) -> SovereignTextureConfi
     })
 }
 
+/// A leaf with veins like a hand: its colours, how many lobes and how deep, how
+/// wide its fan opens and how deep the notch at its stalk is, and its veins.
+fn broad(
+    [base, edge]: [[f32; 3]; 2],
+    (lobes, deep): (f64, f64),
+    (fan, notch): (f64, f64),
+    vein: f64,
+) -> SovereignTextureConfig {
+    SovereignTextureConfig::Broadleaf(SovereignBroadleafConfig {
+        color_base: Fp3(base),
+        color_edge: Fp3(edge),
+        lobe_count: Fp64(lobes),
+        lobe_depth: Fp64(deep),
+        fan_angle: Fp64(fan),
+        base_notch: Fp64(notch),
+        vein_width: Fp64(vein),
+        petiole_length: Fp64(0.0),
+        radius: Fp64(0.95),
+        ..Default::default()
+    })
+}
+
 /// What slot `slot` of the rules is drawn in.
 fn skin(slot: u16) -> SovereignMaterialSettings {
     use SovereignTextureConfig as T;
@@ -345,7 +372,7 @@ fn skin(slot: u16) -> SovereignMaterialSettings {
             normal_strength: Fp(0.8),
             ..Default::default()
         }),
-        // An oval leaf with veins: bean, sunflower, ivy.
+        // An oval leaf with veins: bean.
         2 => T::Frond(SovereignFrondConfig {
             color_base: Fp3([0.055, 0.17, 0.02]),
             color_edge: Fp3([0.14, 0.30, 0.045]),
@@ -355,22 +382,16 @@ fn skin(slot: u16) -> SovereignMaterialSettings {
             midrib_width: Fp64(0.05),
             ..Default::default()
         }),
-        // Chard.
-        3 => T::Leaf(SovereignLeafConfig {
-            lobe_count: Fp64(0.5),
-            lobe_depth: Fp64(0.25),
-            midrib_width: Fp64(0.03),
-            normal_strength: Fp(1.4),
-            ..green([0.035, 0.13, 0.02], [0.07, 0.21, 0.03], 0.10)
-        }),
+        // Chard, as a blade.
+        3 => return finish([0.085, 0.27, 0.045], 0.65, 0.0),
         // A sunflower's rays.
         4 => T::Flower(flower(
             12,
-            0.36,
-            [[0.98, 0.55, 0.02], [0.98, 0.68, 0.05], [0.90, 0.32, 0.01]],
-            (0.16, [0.10, 0.045, 0.012]),
+            0.30,
+            [[0.98, 0.55, 0.02], [0.98, 0.68, 0.05], [0.90, 0.36, 0.01]],
+            (0.30, [0.085, 0.036, 0.012]),
         )),
-        // A round leaf with a pale eye: nasturtium, pumpkin, lily.
+        // A round leaf with a pale eye: nasturtium.
         5 => T::Flower(SovereignFlowerConfig {
             dot_density: Fp64(0.0),
             ..flower(
@@ -380,7 +401,7 @@ fn skin(slot: u16) -> SovereignMaterialSettings {
                 (0.13, [0.42, 0.56, 0.20]),
             )
         }),
-        // Lettuce.
+        // The outer leaves of a lettuce.
         6 => T::Broadleaf(SovereignBroadleafConfig {
             color_base: Fp3([0.34, 0.55, 0.08]),
             color_edge: Fp3([0.24, 0.47, 0.06]),
@@ -401,10 +422,10 @@ fn skin(slot: u16) -> SovereignMaterialSettings {
         }),
         // Tomato.
         8 => twig(
-            green([0.07, 0.17, 0.03], [0.11, 0.23, 0.04], 0.2),
-            3,
-            0.42,
-            1.1,
+            green([0.05, 0.15, 0.025], [0.10, 0.22, 0.04], 0.25),
+            4,
+            0.36,
+            1.05,
         ),
         // A daisy.
         9 => T::Flower(flower(
@@ -417,22 +438,22 @@ fn skin(slot: u16) -> SovereignMaterialSettings {
         10 => twig(
             green([0.10, 0.22, 0.03], [0.16, 0.31, 0.05], 0.03),
             5,
-            0.32,
-            1.2,
+            0.30,
+            1.1,
         ),
         // A raceme of wisteria.
         11 => T::Needle(SovereignNeedleConfig {
-            pair_count: 21,
-            color_base: Fp3([0.46, 0.26, 0.76]),
-            color_tip: Fp3([0.70, 0.52, 0.90]),
-            color_shoot: Fp3([0.35, 0.30, 0.45]),
-            needle_angle: Fp64(70.0),
-            needle_length: Fp64(0.36),
+            pair_count: 15,
+            color_base: Fp3([0.40, 0.20, 0.72]),
+            color_tip: Fp3([0.70, 0.52, 0.92]),
+            color_shoot: Fp3([0.30, 0.34, 0.22]),
+            needle_angle: Fp64(74.0),
+            needle_length: Fp64(0.40),
             needle_width: Fp64(0.03),
-            length_taper: Fp64(0.35),
+            length_taper: Fp64(0.92),
             shoot_length: Fp64(0.98),
             shoot_width: Fp64(0.01),
-            normal_strength: Fp(0.6),
+            normal_strength: Fp(0.8),
             ..Default::default()
         }),
         12 => T::Reed(SovereignReedConfig {
@@ -442,11 +463,11 @@ fn skin(slot: u16) -> SovereignMaterialSettings {
             blade_width: Fp64(0.03),
             ..Default::default()
         }),
-        // Lemon.
+        // Lemon and apple.
         13 => twig(
-            green([0.045, 0.16, 0.02], [0.085, 0.24, 0.03], 0.0),
-            4,
-            0.40,
+            green([0.045, 0.16, 0.02], [0.095, 0.26, 0.035], 0.0),
+            7,
+            0.24,
             0.95,
         ),
         // The coral flowers.
@@ -460,7 +481,7 @@ fn skin(slot: u16) -> SovereignMaterialSettings {
             [[0.95, 0.38, 0.03], [0.10, 0.035, 0.02], [0.98, 0.62, 0.10]],
             0.8,
         ),
-        // Ears of wheat.
+        // The leaves of a clump of wheat, and a maize's tassel.
         17 => T::GrassTuft(SovereignGrassTuftConfig {
             variant_rows: 1,
             variant_cols: 1,
@@ -468,16 +489,55 @@ fn skin(slot: u16) -> SovereignMaterialSettings {
             color_tip: Fp3([0.86, 0.60, 0.20]),
             ..Default::default()
         }),
-        // A leaf of maize gone dry.
-        18 => T::Frond(SovereignFrondConfig {
-            color_base: Fp3([0.44, 0.31, 0.11]),
-            color_edge: Fp3([0.66, 0.50, 0.22]),
-            width: Fp64(0.30),
-            tip_taper: Fp64(0.8),
-            vein_count: Fp64(5.0),
-            midrib_width: Fp64(0.05),
+        // A leaf of maize gone dry, as a blade.
+        18 => return finish([0.66, 0.49, 0.21], 0.85, 0.0),
+        // A hollyhock's flower.
+        19 => T::Flower(flower(
+            5,
+            0.95,
+            [[0.90, 0.16, 0.12], [0.96, 0.42, 0.32], [0.40, 0.02, 0.03]],
+            (0.10, [0.97, 0.80, 0.25]),
+        )),
+        // Hollyhock and pumpkin.
+        20 => broad(
+            [[0.055, 0.17, 0.03], [0.13, 0.29, 0.055]],
+            (7.0, 0.20),
+            (110.0, 0.12),
+            0.05,
+        ),
+        // Ivy.
+        21 => broad(
+            [[0.012, 0.055, 0.014], [0.05, 0.11, 0.035]],
+            (3.0, 0.30),
+            (74.0, 0.18),
+            0.045,
+        ),
+        // A sunflower's leaf, as a blade.
+        22 => return finish([0.105, 0.27, 0.035], 0.65, 0.0),
+        // A lily's pad.
+        23 => broad(
+            [[0.045, 0.17, 0.035], [0.12, 0.30, 0.05]],
+            (1.0, 0.0),
+            (110.0, 0.42),
+            0.03,
+        ),
+        // An ear of wheat.
+        24 => T::Needle(SovereignNeedleConfig {
+            pair_count: 9,
+            color_base: Fp3([0.72, 0.47, 0.13]),
+            color_tip: Fp3([0.93, 0.72, 0.33]),
+            color_shoot: Fp3([0.62, 0.42, 0.13]),
+            needle_angle: Fp64(24.0),
+            needle_length: Fp64(0.42),
+            needle_width: Fp64(0.03),
+            length_taper: Fp64(0.25),
+            shoot_length: Fp64(0.80),
+            shoot_width: Fp64(0.04),
+            normal_strength: Fp(0.8),
             ..Default::default()
         }),
+        // The head of a lettuce, as blades.
+        25 => return finish([0.40, 0.62, 0.13], 0.6, 0.0),
         _ => wing(
             [[0.86, 0.88, 0.84], [0.70, 0.74, 0.72], [0.8, 0.8, 0.7]],
             0.7,

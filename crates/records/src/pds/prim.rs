@@ -27,6 +27,11 @@ pub enum PropMeshType {
     Cone,
     Cylinder,
     Cube,
+    /// A long leaf that arches over and is folded along its midrib (#2157):
+    /// maize, banana, agave. A metre wide and a metre along the arch at a
+    /// scale of 1, its foot at the turtle; the third scale is how far it
+    /// arches, from 0 for a flat one to 1 for a tip that hangs.
+    Blade,
     /// A prop shape from a newer engine. Renders as [`Leaf`](Self::Leaf) -
     /// the default, and the shape a prop slot with no mapping at all
     /// already falls back to - and refuses to serialize, so this build
@@ -49,6 +54,7 @@ impl PropMeshType {
             Self::Cone => "Cone",
             Self::Cylinder => "Cylinder",
             Self::Cube => "Cube",
+            Self::Blade => "Blade",
             Self::Unknown => "From a newer version (draws as a leaf)",
         }
     }

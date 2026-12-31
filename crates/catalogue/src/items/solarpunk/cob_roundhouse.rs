@@ -459,7 +459,7 @@ fn garden() -> Generator {
     bed = bed.with(Plant::Sunflower(1.0), HALL.round(0.3, 0.12, 4.95), 20.0);
     let [x, z] = PANTRY.at;
     let r = PANTRY.roof[2].0;
-    bed = bed.meadow(60, [[x - r, x + r], [z - r, z + r]], [1.2, 2.0], |x, z| {
+    bed = bed.meadow(46, [[x - r, x + r], [z - r, z + r]], [1.3, 2.1], |x, z| {
         let turf = PANTRY.turf(x, z).filter(|_| HALL.turf(x, z).is_none());
         turf.map(|y| y + YARD - 0.03)
     });
@@ -511,9 +511,9 @@ fn garden() -> Generator {
         (Plant::Lettuce(0.9), [-1.72, y, -3.70], 20.0),
         (Plant::Tomato(1.2), [2.85, y, -2.45], 0.0),
         (Plant::Tomato(1.1), [3.25, y, -2.05], 90.0),
-        (Plant::Fern(0.9), [3.85, y, 0.6], 90.0),
-        (Plant::Fern(1.0), [-1.75, y, 2.75], 200.0),
-        (Plant::Fern(0.8), [3.0, y, 3.1], 140.0),
+        (Plant::Tuft(1.6), [3.85, y, 0.6], 90.0),
+        (Plant::Tuft(1.7), [-1.75, y, 2.75], 200.0),
+        (Plant::Tuft(1.5), [3.0, y, 3.1], 140.0),
         (Plant::Tuft(1.4), [2.3, y, -3.6], 0.0),
         (Plant::Tuft(1.3), [-3.6, y, 1.9], 0.0),
         (Plant::Tuft(1.5), [-0.4, y, -4.35], 0.0),

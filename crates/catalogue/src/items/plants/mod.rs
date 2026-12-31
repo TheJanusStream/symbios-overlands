@@ -15,6 +15,9 @@ pub mod variant;
 /// trees, consuming the WS1 vegetation textures.
 pub mod groundcover;
 
+/// The plants of beds, planters and fields by themselves (#2157).
+pub mod garden;
+
 pub mod lsys_linden;
 pub mod lsys_monopodial_tree;
 pub mod lsys_sympodial_tree;
@@ -54,6 +57,18 @@ pub mod lsys_poplar;
 pub mod lsys_robinia;
 // A large fern grown frond by frond (#2155), beside the card for strewing.
 pub mod lsys_wood_fern;
+// The jungle's, the desert's and the savanna's own (#2158).
+pub mod lsys_agave;
+pub mod lsys_banana;
+pub mod lsys_baobab;
+pub mod lsys_kapok;
+pub mod lsys_prickly_pear;
+// Invented growths for the enchanted and the alien themes (#2158).
+pub mod lsys_fiddlehead;
+pub mod lsys_glass_reed;
+pub mod lsys_lantern_tree;
+pub mod lsys_nerve_fan;
+pub mod lsys_siphon_lily;
 
 #[cfg(test)]
 mod tests {

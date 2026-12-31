@@ -223,6 +223,7 @@ pub(super) fn draw_lsystem_forge(
                                     PropMeshType::Cone,
                                     PropMeshType::Cylinder,
                                     PropMeshType::Cube,
+                                    PropMeshType::Blade,
                                 ];
                                 for t in types {
                                     if ui.selectable_value(current, t, t.label()).changed() {
