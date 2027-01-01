@@ -994,7 +994,9 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   up steps of up to 0.4 m and slopes of up to 42 degrees and stands still on
   them ([`footing.rs`](../src/player/footing.rs), #2036): it only turns the
   walk's own velocity along the ground, so flat ground feels as it did, to the
-  last bit. Then avatar hot-swap
+  last bit. Steeper ground gives it no hold, and in a cleft between two steep
+  faces it stands, walks and jumps as on level ground (#2167), so a cliff lets
+  everybody go. Then avatar hot-swap
   on record edits, portal interaction - plus the shared ground-ray filter that
   hides every sensor volume, gateway veils and portal cubes alike, from the
   suspension and jump-grounding casts, so a walk-in zone never reads as ground

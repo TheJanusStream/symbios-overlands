@@ -145,6 +145,18 @@ fn heightmap(height: impl Fn(Vec2) -> f32) -> FinishedHeightMap {
     FinishedHeightMap(heightmap, None)
 }
 
+/// Cut the benches' floor to the heights of `land`, by the builder the game's
+/// terrain uses.
+fn cut_the_floor(app: &mut App, land: &bevy_symbios_ground::HeightMap) {
+    let cut = bevy_symbios_ground::build_heightfield_collider(land);
+    let world = app.world_mut();
+    for mut collider in world.query::<&mut Collider>().iter_mut(world) {
+        if collider.shape().as_heightfield().is_some() {
+            *collider = cut.clone();
+        }
+    }
+}
+
 /// A fixed block, `half` its half-extents, placed by `at`.
 fn spawn_block(app: &mut App, at: Transform, half: Vec3) {
     app.world_mut().spawn((
@@ -242,14 +254,8 @@ impl FlightBench {
     #[cfg(any(test, feature = "test-kit"))]
     pub fn terrain(&mut self, height: impl Fn(Vec2) -> f32) {
         let heights = heightmap(height);
-        let cut = bevy_symbios_ground::build_heightfield_collider(&heights.0);
-        let world = self.app.world_mut();
-        for mut collider in world.query::<&mut Collider>().iter_mut(world) {
-            if collider.shape().as_heightfield().is_some() {
-                *collider = cut.clone();
-            }
-        }
-        world.insert_resource(heights);
+        cut_the_floor(&mut self.app, &heights.0);
+        self.app.world_mut().insert_resource(heights);
     }
 
     /// A fixed block, `half` its half-extents, placed by `at`: a wall, a
@@ -697,6 +703,22 @@ impl WalkBench {
     /// step.
     pub fn block(&mut self, at: Transform, half: Vec3) {
         spawn_block(&mut self.app, at, half);
+    }
+
+    /// Cut the floor to the heights of `land`, its middle the bench's.
+    pub fn land(&mut self, land: &bevy_symbios_ground::HeightMap) {
+        cut_the_floor(&mut self.app, land);
+    }
+
+    /// Put the body at `at`, moving at `velocity`.
+    pub fn put(&mut self, at: Vec3, velocity: Vec3) {
+        let body = self.body;
+        let rotation = self.rotation();
+        self.world_mut().entity_mut(body).insert((
+            Position(at),
+            Transform::from_translation(at).with_rotation(rotation),
+            LinearVelocity(velocity),
+        ));
     }
 
     /// Hold `keys` down, and let go of every other key a walk reads.

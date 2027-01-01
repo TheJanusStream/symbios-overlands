@@ -178,12 +178,18 @@ pub(crate) fn spawn_pose(
 /// and body here was tuned against them: without them a car landing hard
 /// sinks into the floor and is thrown back up at 1.4 m/s, and the contacts
 /// a flier's height and a car's air model read open late or not at all.
+///
+/// `ActiveCollisionHooks` has the physics ask about every contact of the chassis
+/// ([`super::footing::NoHoldOnSteep`], #2167), which lets all but a body on foot
+/// be. It is here, and not with that preset, because avian takes it up only
+/// with a new collider: given to a body that has one already it does nothing.
 pub(super) fn chassis_root_bundle(transform: Transform) -> impl Bundle {
     (
         transform,
         Visibility::default(),
         RigidBody::Dynamic,
         SpeculativeCcd::MAX,
+        ActiveCollisionHooks::MODIFY_CONTACTS,
         TransformInterpolation,
         CollidingEntities::default(),
         LocalPlayer,

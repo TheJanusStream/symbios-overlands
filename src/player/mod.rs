@@ -86,6 +86,8 @@ pub mod attachments;
 mod beast_seat;
 mod car;
 #[cfg(test)]
+mod cliff_tests;
+#[cfg(test)]
 mod craft_probes;
 pub mod emote;
 pub(crate) mod flight;
@@ -551,11 +553,12 @@ pub struct GamePhysics;
 
 impl Plugin for GamePhysics {
     fn build(&self, app: &mut App) {
-        app.add_plugins(PhysicsPlugins::default())
-            .insert_resource(NarrowPhaseConfig {
-                recycle_distance: 0.0,
-                ..default()
-            });
+        // And what is too steep for a body on foot gives it no hold (#2167).
+        let hooked = PhysicsPlugins::default().with_collision_hooks::<footing::NoHoldOnSteep>();
+        app.add_plugins(hooked).insert_resource(NarrowPhaseConfig {
+            recycle_distance: 0.0,
+            ..default()
+        });
     }
 }
 

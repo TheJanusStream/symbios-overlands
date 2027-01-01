@@ -24,6 +24,10 @@
 //! * **Beside a wall** the part of the velocity that points into it is left out
 //!   ([`beside_the_walls`], #2098), so a body that walks into one at a slant
 //!   goes along it.
+//! * **On steeper ground** it has no hold ([`NoHoldOnSteep`], #2167): it slides
+//!   down. Where such ground rises on both sides of it, in a cleft of a cliff or
+//!   behind a tree that stands on one, it stands on the line in which the two
+//!   meet ([`between`]), and walks and jumps there as anywhere.
 //!
 //! What the body stands on is read off the physics' own contacts. Only a body
 //! whose contacts say nothing, one with something close ahead, and one that
@@ -151,7 +155,17 @@ pub struct Footing {
     /// The wall that last turned its way (its normal: level, a unit), and how
     /// long ago (s).
     beside: Option<(Vec3, f32)>,
+    /// It touches what is too steep to stand on and no ground besides (#2167).
+    hangs: bool,
+    /// The cleft it stood in, and for how many more steps it counts as standing
+    /// there.
+    cleft: Option<(Cleft, u8)>,
 }
+
+/// For how many fixed steps a body stays in a cleft that touches one side of it
+/// only, or neither (a tenth of a second): it rocks between the two by a hair's
+/// breadth, and a jump asked for in just that step was lost.
+const IN_A_CLEFT: u8 = 6;
 
 /// Slower than this along the way it is asked to go, a body does not get on
 /// (m/s).
@@ -288,10 +302,13 @@ impl Ground<'_, '_> {
     }
 
     /// Those of them that stay where they are: what a body can push aside is
-    /// pushed, and what moves by itself pushes it.
-    fn fixed_walls(&self, body: Entity) -> Vec<Vec3> {
+    /// pushed, and what moves by itself pushes it. To one that `hangs` on steep
+    /// ground that is a wall as well.
+    fn fixed_walls(&self, body: Entity, hangs: bool) -> Vec<Vec3> {
+        let is_in_the_way =
+            |normal: Vec3| is_wall(normal) || (hangs && (0.0..WALKABLE_Y).contains(&normal.y));
         let walls = self.touched(body, |normal, other| {
-            is_wall(normal) && self.is_fixed(other)
+            is_in_the_way(normal) && self.is_fixed(other)
         });
         walls.into_iter().map(level_unit).collect()
     }
@@ -331,6 +348,91 @@ impl Ground<'_, '_> {
         }
         found
     }
+}
+
+/// What steep ground is to feet: nothing to hold on by (#2167).
+///
+/// Where it rises on both sides of a body, the body hangs between the two, and
+/// each carries the more of its weight the steeper they are: at avian's default
+/// friction the two held it harder than the walk can push from about 57 degrees
+/// on, whichever way it was to go. To a body that touches nothing else such
+/// ground therefore has no friction. It slides it down instead, as it is meant
+/// to, and along. One that has ground under it as well keeps what it has.
+///
+/// The physics' one set of hooks ([`super::GamePhysics`]), asked about a body on
+/// foot alone ([`super::HumanoidPreset`]).
+#[derive(SystemParam)]
+pub(super) struct NoHoldOnSteep<'w, 's> {
+    on_foot: Query<'w, 's, &'static Footing, With<super::HumanoidPreset>>,
+}
+
+impl CollisionHooks for NoHoldOnSteep<'_, '_> {
+    fn modify_contacts(&self, pair: &mut ContactPair, _commands: &mut Commands) -> bool {
+        let hangs = |body: Entity| self.on_foot.get(body).is_ok_and(|footing| footing.hangs);
+        let out = if hangs(pair.collider1) {
+            -1.0
+        } else if hangs(pair.collider2) {
+            1.0
+        } else {
+            return true;
+        };
+        for manifold in &mut pair.manifolds {
+            if manifold.normal.y * out < WALKABLE_Y {
+                manifold.friction = 0.0;
+            }
+        }
+        true
+    }
+}
+
+/// The bottom of a cleft, were it filled up to the body that hangs in it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Cleft {
+    /// Its normal, which points up.
+    ground: Vec3,
+    /// The way along it (level, a unit); nothing where it is shut in all round.
+    along: Option<Vec3>,
+}
+
+/// The cleft a body stands in that touches nothing but `faces` too steep for it
+/// (by their normals, #2167). `None` where they let it slide on down, as one
+/// alone does, and two that meet in a line steeper than a slope one walks.
+///
+/// The body hangs over the bottom of such a cleft - a person by 12 cm between two
+/// slopes of 45 degrees, by 30 between two of 60 - so that no probe under its feet
+/// finds any ground there.
+fn between(faces: &[Vec3]) -> Option<Cleft> {
+    // Two contacts with one flat face differ in their last digits.
+    let is_free = |way: &Vec3| faces.iter().all(|face| face.dot(*way) >= -0.02);
+    if is_free(&Vec3::NEG_Y) {
+        return None;
+    }
+    // The steepest way down they leave is straight down one of them, or along the
+    // line in which two of them meet.
+    let down = faces.iter().map(|face| *face * face.y - Vec3::Y);
+    let along = faces.iter().enumerate().flat_map(|(at, one)| {
+        faces[at + 1..].iter().map(|other| {
+            let line = one.cross(*other);
+            if line.y > 0.0 { -line } else { line }
+        })
+    });
+    let steepest = down
+        .chain(along)
+        .filter(|way| way.length_squared() > 1e-3)
+        .map(Vec3::normalize)
+        .filter(is_free)
+        .min_by(|a, b| a.y.total_cmp(&b.y));
+    let Some(way) = steepest else {
+        return Some(Cleft {
+            ground: Vec3::Y,
+            along: None,
+        });
+    };
+    let ground = (Vec3::Y - way * way.y).normalize_or_zero();
+    (ground.y >= WALKABLE_Y).then(|| Cleft {
+        ground,
+        along: way.with_y(0.0).try_normalize(),
+    })
 }
 
 /// Whether what has this `normal` is a wall to lean on.
@@ -457,6 +559,9 @@ pub(super) struct Under {
     on: bool,
     /// The walkable ground it touches, by its normals.
     contacts: Vec<Vec3>,
+    /// The cleft it stands in, whose bottom is the ground under `contacts`
+    /// then: nothing there holds it by friction.
+    cleft: Option<Cleft>,
     /// For a body on its feet that touches nothing: how far under them the
     /// ground is (m), and its normal.
     below: Option<(f32, Vec3)>,
@@ -483,18 +588,41 @@ impl Under {
         footing: &mut Footing,
         velocity: Vec3,
     ) -> Self {
+        let contacts = ground.walkable_contacts(walker.entity);
+        let steep = if contacts.is_empty() {
+            ground.touched(walker.entity, |_, _| true)
+        } else {
+            Vec::new()
+        };
+        // Over a step it leans on the edge alone for a while, and is lifted there.
+        footing.hangs = !steep.is_empty() && footing.step.is_none();
         if velocity.y > LEAVES_M_S || (footing.jumped && velocity.y > 0.5) {
             footing.on = false;
             footing.step = None;
+            footing.cleft = None;
             return Self::default();
         }
-        let contacts = ground.walkable_contacts(walker.entity);
         if !contacts.is_empty() {
+            footing.jumped = false;
+            footing.on = true;
+            footing.cleft = None;
+            return Self {
+                on: true,
+                contacts,
+                ..Self::default()
+            };
+        }
+        let stood = footing.cleft.take();
+        footing.cleft = between(&steep)
+            .map(|cleft| (cleft, IN_A_CLEFT))
+            .or_else(|| stood.and_then(|(cleft, left)| Some((cleft, left.checked_sub(1)?))));
+        if let Some((cleft, _)) = footing.cleft {
             footing.jumped = false;
             footing.on = true;
             return Self {
                 on: true,
-                contacts,
+                contacts: vec![cleft.ground],
+                cleft: Some(cleft),
                 below: None,
             };
         }
@@ -541,6 +669,7 @@ impl Under {
         Self {
             on: footing.on,
             contacts,
+            cleft: None,
             below,
         }
     }
@@ -676,7 +805,16 @@ pub(super) fn over_the_ground(
     if let Some(over) = over_a_step(ground, walker, filter, footing, under, asked) {
         return Some(over);
     }
-    let velocity = beside_the_walls(ground, walker, footing, asked);
+    let beside = beside_the_walls(ground, walker, footing, asked);
+    // In a cleft the one way is along it. Its sides may be walls, which both lean
+    // in over a way up it: turned along each, none would be left.
+    let velocity = match under.cleft {
+        Some(Cleft {
+            along: Some(way), ..
+        }) => (way * way.dot(asked.velocity)).with_y(asked.velocity.y),
+        Some(_) => asked.velocity,
+        None => beside,
+    };
     on_the_ground(ground, walker, footing, under, Asked { velocity, ..asked })
         .or_else(|| (velocity != asked.velocity).then_some(velocity))
 }
@@ -694,7 +832,7 @@ fn beside_the_walls(ground: &Ground, walker: &Walker, footing: &mut Footing, ask
     let Some(way) = asked.desired.try_normalize() else {
         return asked.velocity;
     };
-    let walls = ground.fixed_walls(walker.entity);
+    let walls = ground.fixed_walls(walker.entity, footing.hangs);
     let along = along_the_walls(asked.desired, &walls);
     if along == asked.desired {
         return asked.velocity;
@@ -793,7 +931,7 @@ fn on_the_ground(
             .iter()
             .copied()
             .max_by(|a, b| a.y.total_cmp(&b.y))?;
-        if levellest.y >= HELD_Y {
+        if levellest.y >= HELD_Y && under.cleft.is_none() {
             return None;
         }
         // The weight is given back once a step and pulls all through it, so a
@@ -1151,7 +1289,7 @@ pub(super) fn stand_on_slopes(
         .iter()
         .copied()
         .max_by(|a, b| a.y.total_cmp(&b.y))
-        .is_some_and(|normal| normal.y < HELD_Y);
+        .is_some_and(|normal| normal.y < HELD_Y || under.cleft.is_some());
     if !steep {
         footing.step = None;
         return;
