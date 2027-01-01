@@ -93,6 +93,10 @@ fn execute(command: Command) -> Result<ExitCode, String> {
             args.account.name.as_deref(),
             Request::Say { text: args.text },
         ),
+        Command::Do(args) => ask(
+            args.account.name.as_deref(),
+            Request::Do { deed: args.deed },
+        ),
         Command::WalkTo(args) => walk_to(args),
         Command::Through(args) => through(args),
         Command::Halt(account) => ask(account.name.as_deref(), Request::Halt),

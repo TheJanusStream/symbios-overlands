@@ -98,6 +98,7 @@ pub(super) fn snapshot(world: &mut World) -> Value {
         "peers": peers(world, pose.as_ref(), admin.as_ref()),
         "nearby": nearby(world, pose.as_ref()),
         "living": living(world, pose.as_ref()),
+        "can_do": super::company::can_do(world),
         "seats": seats(world, pose.as_ref()),
         "seated": is_seated(world),
         "zone": zone(world),

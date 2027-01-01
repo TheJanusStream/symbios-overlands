@@ -221,6 +221,34 @@ pub(super) fn tell_flight_on_hello(
     }
 }
 
+/// Tell peers what we do to those who live in the world (#2173), each that
+/// reads it, once: see [`OverlandsMessage::Deed`]. What a peer did came in as
+/// the same [`Did`](crate::life::deeds::Did), and is not told on.
+pub(super) fn tell_deeds(
+    mut did: MessageReader<crate::life::deeds::Did>,
+    player: Query<Entity, With<LocalPlayer>>,
+    peers: Query<&crate::state::RemotePeer>,
+    mut sender: SendMessage<OverlandsMessage>,
+) {
+    let player = player.single().ok();
+    for did in did.read().filter(|did| Some(did.by) == player) {
+        for peer in peers.iter().filter(|peer| {
+            peer.build
+                .as_ref()
+                .is_some_and(|build| build.protocol >= crate::protocol::DEEDS_SINCE)
+        }) {
+            sender.to(
+                peer.peer_id,
+                OverlandsMessage::Deed {
+                    deed: did.deed.wire(),
+                    at: did.at.to_array(),
+                },
+                ChannelKind::Reliable,
+            );
+        }
+    }
+}
+
 /// Tell a guest whose build reads no packed world (#2144) to fetch the saved
 /// one, as soon as its `Hello` says so, while ours goes packed: what it was
 /// pushed as it came it could not read, and one whose link dropped has missed

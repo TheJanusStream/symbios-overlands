@@ -101,6 +101,37 @@ pub(super) fn handle_flight(
     }
 }
 
+/// What a peer does to those who live here (#2173), as its `Deed` message says:
+/// told to them as the sender's own body's doing, and nobody else's. A wave is
+/// the body's own greeting, as a "hello" in the chat is. A muted peer does
+/// nothing here, as it says nothing.
+pub(super) fn handle_deed(
+    sender: PeerId,
+    (deed, at): (u8, [f32; 3]),
+    peers: &Query<PeerParts>,
+    (did, emotes): (
+        &mut MessageWriter<crate::life::deeds::Did>,
+        &mut MessageWriter<crate::player::emote::EmoteRequest>,
+    ),
+) {
+    use crate::life::deeds::{Deed, Did};
+    let Some(deed) = Deed::of_wire(deed) else {
+        return;
+    };
+    let Some((body, ..)) = peers
+        .iter()
+        .find(|(_, peer, ..)| peer.peer_id == sender && !peer.muted)
+    else {
+        return;
+    };
+    if deed == Deed::Wave {
+        emotes.write_batch(crate::player::emote::request_for(body, "hello"));
+    } else {
+        let at = Vec3::from_array(at);
+        did.write(Did { deed, by: body, at });
+    }
+}
+
 /// Mark whether a peer looks out of its own eyes (#1746), as its
 /// `FirstPerson` message says: its rig then reads its stride off its travel
 /// against its facing (`player::rigged::motion::fill_rigged_drive`). Only the

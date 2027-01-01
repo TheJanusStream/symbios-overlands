@@ -859,6 +859,17 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   the ready pieces are [`crates/catalogue/src/items/dwellers.rs`](../crates/catalogue/src/items/dwellers.rs),
   the editor's panels
   [`src/ui/room/generators/life.rs`](../src/ui/room/generators/life.rs).
+  **Their voices** (#2173) are baked in the worker from a throat described in
+  numbers ([`crates/gen-jobs/src/voice/`](../crates/gen-jobs/src/voice/)), no
+  recordings and nothing in a record; who says what, and when, is
+  [`voices.rs`](../src/life/voices.rs): the quiet calls follow from the seed and
+  the clock like the day does, cries and greetings from what happens to them.
+  **What a visitor does to them** is the one thing that is sent: a deed, who did
+  it and where (`OverlandsMessage::Deed`); what comes of it each computer works out
+  for itself ([`deeds.rs`](../src/life/deeds.rs), the visitor's own arms in
+  [`hands.rs`](../src/life/hands.rs)). A wave is the greeting gesture itself. The
+  player's key is [`src/ui/deed_prompt.rs`](../src/ui/deed_prompt.rs), the agent's
+  command `agent do`.
 - [`src/ground_cover/`](../src/ground_cover/) - what the ground offers
   whatever grows on it (#1674): the terrain's height as a GPU texture, the
   splat weight map shared with the ground's material, and a cover mask of

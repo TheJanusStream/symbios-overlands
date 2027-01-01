@@ -109,6 +109,10 @@ pub enum Command {
     Stop(AccountArg),
     /// Say something in the room the agent is in.
     Say(SayArgs),
+    /// Do something to those who live where the agent stands: wave at people,
+    /// stroke an animal, throw grain to the geese. `status.can_do` says what
+    /// there is to do there.
+    Do(DoArgs),
     /// Walk - or drive - in a straight line to a point on the ground; a body
     /// that flies flies there and lands on it, `--low` over the floor and in
     /// at a gate rather than over what is in its way.
@@ -1050,6 +1054,15 @@ pub struct ThroughArgs {
     /// with `why` - and print that, instead of returning as soon as it starts.
     #[arg(long)]
     pub wait: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct DoArgs {
+    #[command(flatten)]
+    pub account: AccountArg,
+    /// What to do.
+    #[arg(value_parser = ["wave", "stroke", "feed"])]
+    pub deed: String,
 }
 
 #[derive(Args, Debug)]

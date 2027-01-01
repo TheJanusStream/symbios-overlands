@@ -1607,6 +1607,11 @@ some; you place more like any other piece, from the catalogue (`life_cows`,
 - They sit on the benches within their roam, sleep or go home at night, and follow
   the clock: everybody in the world sees the same ones in the same places.
 - It draws nothing itself, so `nearby` does not name it: `status.living` does.
+- **They are heard** (#2173): each kind has its own calls, by day or by night as it
+  has in life, and people who talk murmur. Nothing in the record says so, and there is
+  nothing to add: a sound of your own for a herd would be heard twice. Visitors may
+  wave at people, stroke a gentle animal (a `tame` one of any kind lets itself be
+  stroked) and throw grain to birds, pigs and deer.
 
 A **seat** makes a place to sit of whatever it is put on:
 

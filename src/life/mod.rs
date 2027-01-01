@@ -12,12 +12,15 @@
 //! and far away each is one light mesh ([`symbios_avatar::far`]).
 
 mod bodies;
+pub mod deeds;
 mod doing;
 mod footing;
+mod hands;
 mod kinds;
 mod mover;
 mod round;
 pub mod seats;
+mod voices;
 mod ways;
 mod wings;
 
@@ -40,11 +43,14 @@ use crate::world_builder::instances::InstanceBuilds;
 use crate::world_builder::spin::SpinClock;
 use crate::world_builder::{PlacementUnit, WorldCompiled, WorldRebuilds};
 
+use deeds::Asks;
+
 use doing::Doing;
 use footing::{Footing, Girth};
+use gen_jobs::voice::Say;
 use kinds::Habit;
 use mover::{Mover, Visitor};
-use round::{Act, Round, Turn, draw};
+use round::{Act, Goal, Round, Turn, draw};
 use ways::{Survey, Ways};
 use wings::Wings;
 
@@ -74,6 +80,11 @@ const SEEN_EACH: f32 = 60.0;
 /// How long somebody whose piece is gone waits for it to come back changed (s): an
 /// owner moves a herd, and it walks.
 const ORPHANED: f32 = 1.5;
+
+/// How long an animal is not shy that was stroked or fed (s), and how near one may come
+/// then (m).
+const TRUSTS: f32 = 25.0;
+const TRUSTED: f32 = 0.5;
 
 /// How dark it is when they go to sleep.
 const DARK: f32 = 0.6;
@@ -137,6 +148,21 @@ struct Dweller {
     asked: Option<&'static str>,
     height: f32,
     orphaned: f32,
+    /// Which of the voices people have is theirs, what has just happened to them that
+    /// they say something to, and what they are saying.
+    speaker: u8,
+    news: Option<Say>,
+    says: Option<voices::Says>,
+    /// Whether they stand and talk with one another.
+    talks: bool,
+    /// The last thing done to them that they have answered, and for how long they are
+    /// not shy after it (s).
+    heeds: u32,
+    trusts: f32,
+    /// Whom they are with because of it, for as long as they are.
+    called: Option<Entity>,
+    /// How long until they say again that it tastes (s).
+    tastes: f32,
 }
 
 impl Dweller {
@@ -148,6 +174,13 @@ impl Dweller {
             .map_or(self.home.at, |mover| {
                 Vec3::new(mover.at.x, self.height, mover.at.y)
             })
+    }
+
+    /// Whether there is anybody to do something to: not one who sleeps, has gone home or
+    /// flies.
+    fn is_about(&self) -> bool {
+        let act = self.turn.as_ref().map(|turn| turn.act);
+        !matches!(act, Some(Act::Away | Act::Sleep)) && !self.wings.is_up()
     }
 }
 
@@ -189,6 +222,9 @@ impl Living {
 pub fn register(app: &mut App) {
     app.init_resource::<Living>()
         .init_resource::<seats::Seats>()
+        .init_resource::<deeds::Deeds>()
+        .init_resource::<voices::Voices>()
+        .add_message::<deeds::Did>()
         .add_systems(
             Update,
             (
@@ -208,8 +244,10 @@ pub fn register(app: &mut App) {
     app.add_systems(
         Update,
         (
-            live,
-            seats::sit_visitors.after(bevy_symbios_avatar::drive_avatar_bodies),
+            (deeds::gather, live, (voices::speak, deeds::throw)).chain(),
+            (seats::sit_visitors, hands::lay_hands)
+                .chain()
+                .after(bevy_symbios_avatar::drive_avatar_bodies),
         )
             .in_set(AvatarSystems::Animate),
     );
@@ -236,6 +274,7 @@ pub(crate) fn spawn_inhabitants(
 
 /// Once the world stands: how many of each piece there is room for, the same for every
 /// visitor, and a survey of the ground about each.
+#[allow(clippy::too_many_arguments)]
 fn enrol(
     mut living: ResMut<Living>,
     compiled: Option<Res<WorldCompiled>>,
@@ -244,12 +283,16 @@ fn enrol(
     sets: Option<Res<InstanceBuilds>>,
     room: Option<Res<CurrentRoomDid>>,
     mut dwellings: Query<(Entity, &mut Dwelling, &PlacementUnit, &GlobalTransform)>,
+    mut deeds: Option<ResMut<deeds::Deeds>>,
 ) {
     let build = rebuilds.map_or(0, |rebuilds| rebuilds.count());
     let room = room.as_deref().map(|room| room.0.as_str());
     if room != living.room.as_deref() {
         living.room = room.map(String::from);
         living.elsewhere = true;
+        if let Some(deeds) = &mut deeds {
+            deeds.end();
+        }
     }
     // The houses of a town and its trees are drawn as sets, after the rest: until they
     // stand one would walk through them.
@@ -470,7 +513,11 @@ fn survey(
 fn temper(habit: &mut Habit, temper: Temper) {
     match temper {
         Temper::Own | Temper::Unknown => {}
-        Temper::Tame => habit.wary = 0.0,
+        Temper::Tame => {
+            habit.wary = 0.0;
+            // Whoever has fur, feathers or a shell and was brought up by hand.
+            habit.gentle |= habit.talks <= 0.0;
+        }
         Temper::Wary => {
             habit.wary = 3.0;
             habit.greets = false;
@@ -521,6 +568,7 @@ fn clear_out(
     mut named: Local<Named>,
     mut dwellings: Query<&mut Dwelling>,
     dwellers: Query<(Entity, &Dweller)>,
+    deeds: Option<ResMut<deeds::Deeds>>,
 ) {
     let Some(record) = record.filter(|record| record.is_changed()) else {
         return;
@@ -551,6 +599,9 @@ fn clear_out(
         living.stands = 0;
         living.surveyed = false;
         living.settled = false;
+        if let Some(mut deeds) = deeds {
+            deeds.end();
+        }
     }
 }
 
@@ -640,6 +691,29 @@ pub fn size_of(who: &str) -> f32 {
     kinds::habit_of(who).map_or(1.0, |habit| habit.size)
 }
 
+/// Whom somebody at `here` minds out of `visitors`, each with the place and the speed:
+/// the one who `called` them, and otherwise the nearest who is about as high as they.
+fn minded(
+    visitors: &[(Entity, Vec3, f32)],
+    called: Option<Entity>,
+    here: Vec2,
+    height: f32,
+) -> Option<Visitor> {
+    let seen = |(_, place, speed): &(Entity, Vec3, f32)| Visitor {
+        at: place.xz(),
+        far: place.xz().distance(here),
+        speed: *speed,
+    };
+    let caller = called.and_then(|by| visitors.iter().find(|(entity, ..)| *entity == by));
+    caller.map(seen).or_else(|| {
+        visitors
+            .iter()
+            .filter(|(_, place, _)| (place.y - height).abs() < 7.0)
+            .map(seen)
+            .min_by(|a, b| a.far.total_cmp(&b.far))
+    })
+}
+
 /// Has everybody live for one more frame.
 #[allow(clippy::too_many_arguments)]
 fn live(
@@ -650,6 +724,7 @@ fn live(
     drawn: Option<Res<DrawnEnvironment>>,
     land: Option<Res<crate::terrain::FinishedHeightMap>>,
     water: Option<Res<crate::water::WaterSurfaces>>,
+    deeds: Res<deeds::Deeds>,
     cameras: Query<(&Camera, &GlobalTransform), Onlookers>,
     visits: Query<(Entity, &GlobalTransform), Visiting>,
     mut were: Local<bevy::platform::collections::HashMap<Entity, Vec3>>,
@@ -672,7 +747,7 @@ fn live(
         .filter(|(camera, _)| camera.is_active)
         .map(|(_, at)| at.translation())
         .collect();
-    let visitors: Vec<(Vec3, f32)> = visits
+    let visitors: Vec<(Entity, Vec3, f32)> = visits
         .iter()
         .map(|(entity, at)| {
             let at = at.translation();
@@ -680,7 +755,7 @@ fn live(
                 .insert(entity, at)
                 .filter(|_| dt > 0.0)
                 .map_or(0.0, |was| was.distance(at) / dt);
-            (at, speed)
+            (entity, at, speed)
         })
         .collect();
     let (land, frame) = (&*land, *frame);
@@ -694,7 +769,8 @@ fn live(
         |(entity, mut dweller, mut driver, body, mut pose, mut at, mut seen)| {
             let dweller = &mut *dweller;
             let home = dweller.home.clone();
-            let habit = home.round.habit();
+            let kind = home.round.habit();
+            let mut habit = *kind;
             let last = dweller.turn.take();
             let key = home.round.key(dweller.member, now, dark);
             let turn = match last {
@@ -713,26 +789,81 @@ fn live(
                 goal = turn.end().unwrap_or(goal);
             }
             let away = turn.act == Act::Away;
+            let rests = away || turn.act == Act::Sleep;
             dweller.turn = Some(turn);
+            let asks = (!rests && !deeds.is_quiet())
+                .then(|| {
+                    let who = (dweller.seed, dweller.member);
+                    deeds.of(entity, who, dweller.stands(), deeds::likes_of(kind))
+                })
+                .flatten();
             let mover = dweller
                 .mover
                 .get_or_insert_with(|| Mover::at(&goal, share_of(dweller.seed, dweller.member)));
+            let was = (mover.meets(), mover.flees(), dweller.wings.is_up());
+            let mut gesture = None;
+            dweller.trusts -= dt;
+            match asks {
+                Some(Asks::Eats { at, middle }) => {
+                    let place = if home.ways.holds(at) {
+                        at
+                    } else {
+                        home.ways.near(at).unwrap_or(at)
+                    };
+                    goal = Goal {
+                        at: place,
+                        looks: Some(middle - place),
+                        act: Some(Act::Graze),
+                    };
+                    habit.pace = (2.4 * habit.pace).min(habit.run);
+                    dweller.trusts = TRUSTS;
+                    if mover.at.distance(place) < 0.5 {
+                        dweller.doing.relishes();
+                        dweller.tastes -= dt;
+                        if dweller.tastes < 0.0 {
+                            let own =
+                                round::share(dweller.seed, [44, dweller.member as u64, now as u64]);
+                            dweller.tastes = 3.0 + 9.0 * own;
+                            dweller.news = Some(Say::Pleased);
+                        }
+                    }
+                }
+                Some(Asks::Greets { number, by }) if number > dweller.heeds => {
+                    dweller.heeds = number;
+                    dweller.called = Some(by);
+                    dweller.news = Some(Say::Hello);
+                    if kind.talks > 0.0 {
+                        gesture = Some("Greeting");
+                    }
+                    if !dweller.seated.is_down() {
+                        mover.turns_to(if kind.greets { 16.0 } else { 3.6 }, 32.0, None);
+                    }
+                }
+                Some(Asks::Stroked { number, by }) => {
+                    dweller.called = Some(by);
+                    if number > dweller.heeds {
+                        dweller.heeds = number;
+                        dweller.news = Some(Say::Pleased);
+                        gesture = doing::pleased(dweller.kind, &dweller.who);
+                    }
+                    dweller.trusts = TRUSTS;
+                    mover.turns_to(0.8, 6.0, Some(deeds::comes_to(dweller.tall)));
+                }
+                _ => {}
+            }
+            if dweller.trusts > 0.0 {
+                habit.wary = habit.wary.min(TRUSTED);
+            }
+            let habit = &habit;
 
-            let visitor = visitors
-                .iter()
-                .filter(|(place, _)| (place.y - dweller.height).abs() < 7.0)
-                .map(|(place, speed)| Visitor {
-                    at: place.xz(),
-                    far: place.xz().distance(mover.at),
-                    speed: *speed,
-                })
-                .min_by(|a, b| a.far.total_cmp(&b.far));
+            dweller.called = dweller.called.filter(|_| mover.meets());
+            let visitor = minded(&visitors, dweller.called, mover.at, dweller.height);
             // Where somebody sits already they do not sit down too.
             if let Some(Act::Seat(_)) = goal.act
                 && !dweller.seated.is_down()
                 && visitors
                     .iter()
-                    .any(|(place, _)| place.xz().distance(goal.at) < 0.45)
+                    .any(|(_, place, _)| place.xz().distance(goal.at) < 0.45)
             {
                 goal.at += goal.looks.unwrap_or(Vec2::X) * 1.4;
                 goal.act = Some(Act::Stand);
@@ -760,8 +891,8 @@ fn live(
                 let (seed, member) = (dweller.seed, dweller.member as u64);
                 let near: Vec<Visitor> = visitors
                     .iter()
-                    .filter(|(place, _)| (place.y - home.at.y).abs() < 9.0)
-                    .map(|(place, speed)| Visitor {
+                    .filter(|(_, place, _)| (place.y - home.at.y).abs() < 9.0)
+                    .map(|(_, place, speed)| Visitor {
                         at: place.xz(),
                         far: place.xz().distance(mover.at),
                         speed: *speed,
@@ -784,6 +915,12 @@ fn live(
                 dweller.wings.go_on(&now, mover)
             });
             let air = air.flatten();
+            let frightened = !was.2 && dweller.wings.is_up() && {
+                let near = 2.0 * habit.wary;
+                visitors
+                    .iter()
+                    .any(|(_, place, _)| place.xz().distance(mover.at) < near)
+            };
             let act = if air.is_some() {
                 None
             } else {
@@ -795,6 +932,21 @@ fn live(
                 _ => None,
             });
             dweller.seated.go_on(dt, seat, mover.velocity.length());
+            if frightened || (habit.wary > 0.0 && !was.1 && mover.flees()) {
+                dweller.news = Some(Say::Alarm);
+            } else if !was.0 && mover.meets() && dweller.news.is_none() {
+                dweller.news = Some(Say::Hello);
+            }
+            dweller.talks = act == Some(Act::Talk) && !mover.meets();
+            let open = dweller.says.as_mut().and_then(|says| says.go_on(dt));
+            if open.is_none() {
+                dweller.says = None;
+            }
+            // Nobody calls with their mouth in the grass.
+            let act = act.map(|act| match act {
+                Act::Graze if open.is_some() => Act::Stand,
+                act => act,
+            });
 
             let up = air.and_then(|air| air.height);
             let floats = up.is_none() && afloat(mover.at).is_some();
@@ -835,7 +987,10 @@ fn live(
                 Visibility::Inherited
             });
             let asked = dweller.doing.go_on(dt, act, (dweller.kind, &dweller.who));
-            dweller.asked = asked.or(dweller.asked.take()).filter(|_| air.is_none());
+            dweller.asked = gesture
+                .or(asked)
+                .or(dweller.asked.take())
+                .filter(|_| air.is_none());
             dweller.owed += dt;
             // The farther, the fewer frames it is posed in.
             let every = match far / (0.6 + 0.4 * dweller.tall) {
@@ -860,6 +1015,7 @@ fn live(
             let lay = |rig: &symbios_avatar::Rig, pose: &mut symbios_avatar::anim::Pose| {
                 doing.lay(rig, pose);
                 seated.lay(rig, pose, scale);
+                voices::open_mouth(rig, pose, open.unwrap_or(0.0));
             };
             let inputs = symbios_avatar::anim::Inputs {
                 delta: std::mem::take(&mut dweller.owed),
@@ -874,7 +1030,7 @@ fn live(
                 swimming: floats,
                 flight: air.map(|air| air.flight),
                 gesture: dweller.asked.take(),
-                lids: (doing.lids > 0.05).then_some(doing.lids),
+                lids: (doing.lids > 0.05 && open.is_none()).then_some(doing.lids),
                 over_settled: Some(&lay),
                 ..Default::default()
             };
@@ -1026,6 +1182,14 @@ mod tests {
             asked: None,
             height: 0.0,
             orphaned: 0.0,
+            speaker: 0,
+            news: None,
+            says: None,
+            talks: false,
+            heeds: 0,
+            trusts: 0.0,
+            called: None,
+            tastes: 0.0,
         };
         (own, BodyReach(1.0))
     }
@@ -1037,6 +1201,63 @@ mod tests {
                 .advance_by(std::time::Duration::from_millis(100));
             app.update();
         }
+    }
+
+    /// A dog minds whoever calls it, though somebody else stands nearer, and the nearest
+    /// again when the one who called has gone.
+    #[test]
+    fn a_dog_minds_whoever_calls_it() {
+        let [one, other, gone] = [1, 2, 3].map(|k| Entity::from_raw_u32(k).unwrap());
+        let visitors = [
+            (one, Vec3::new(2.0, 0.0, 0.0), 0.0),
+            (other, Vec3::new(9.0, 0.0, 0.0), 1.0),
+        ];
+        let far = |called| minded(&visitors, called, Vec2::ZERO, 0.0).map(|who| who.far);
+        assert_eq!(far(None), Some(2.0));
+        assert_eq!(far(Some(other)), Some(9.0));
+        assert_eq!(far(Some(gone)), Some(2.0));
+    }
+
+    /// A hand goes out to an animal once it is near enough, and comes back when one
+    /// walks away from it.
+    #[test]
+    fn a_hand_waits_for_the_cow() {
+        use deeds::{Deed, Deeds, Did, STROKES};
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .init_resource::<Deeds>()
+            .add_message::<Did>()
+            .add_systems(Update, deeds::gather);
+        let world = app.world_mut();
+        let home = home(7, 1, 1.0);
+        let cow = world.spawn(cow(Entity::PLACEHOLDER, home, 7, 0)).id();
+        let by = world.spawn(GlobalTransform::from_xyz(2.6, 0.0, 0.0)).id();
+        world.write_message(Did {
+            deed: Deed::Stroke,
+            by,
+            at: Vec3::ZERO,
+        });
+        let stands = |app: &mut App, x: f32| {
+            app.world_mut()
+                .entity_mut(by)
+                .insert(GlobalTransform::from_xyz(x, 0.0, 0.0));
+        };
+        let at = |app: &App| {
+            let made = app.world().resource::<Deeds>().of_hands(by);
+            made.map(|made| (made.to, made.age))
+        };
+        pass(&mut app, 1.0);
+        assert_eq!(at(&app), Some((Some(cow), 0.0)));
+        stands(&mut app, 1.5);
+        pass(&mut app, 1.0);
+        let (_, age) = at(&app).expect("still at it");
+        assert!((0.5..1.5).contains(&age), "{age}");
+        stands(&mut app, 4.0);
+        pass(&mut app, 0.1);
+        let (_, age) = at(&app).expect("the hand on its way back");
+        assert!((0.78 * STROKES..STROKES).contains(&age), "{age}");
+        pass(&mut app, 1.0);
+        assert_eq!(at(&app), None);
     }
 
     /// A herd whose piece its owner changes waits while the ground about its new home

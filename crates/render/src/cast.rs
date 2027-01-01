@@ -9,6 +9,9 @@
 //! bearing, walking or not, with gestures at given seconds. It stands beside a
 //! `--walker`, a `--driver` or nobody; without a walker the first of the cast
 //! is the body `--focus walker` follows.
+//!
+//! A member can also do something to those who live in the world (#2173), as a
+//! visitor does with a key: `deed=stroke@2`.
 
 use std::sync::Mutex;
 
@@ -18,6 +21,9 @@ use bevy_symbios_avatar::{AvatarDriver, Drive};
 use super::headless::{ClipTiming, Clock};
 use super::rigged::{self, RiggedBuilt};
 use super::world::{Dressed, Walker, Way, spawn_one_walker};
+use crate::life::deeds::{self, Company, Deed, Did, Offer};
+use crate::player::RiggedRoot;
+use crate::player::emote::EmoteRequest;
 use crate::terrain::FinishedHeightMap;
 
 /// Seconds a member has been walking when the first frame is shot, so that it
@@ -41,13 +47,22 @@ pub(super) struct Member {
     /// Seconds into the clip at which it stops walking.
     stops: Option<f32>,
     /// What it does, and at which second of the clip.
-    cues: Vec<(f32, String)>,
+    cues: Vec<(f32, Cue)>,
+}
+
+/// One thing a member does.
+#[derive(Clone, Debug, PartialEq)]
+enum Cue {
+    /// A gesture of its body, by the name the engine has for it.
+    Gesture(String),
+    /// A deed to whoever lives there and is before it.
+    Deed(Deed),
 }
 
 impl Member {
-    /// `WHO x,z>BEARING [walk=PACE] [for=SECONDS] [do=GESTURE@SECOND]...`,
-    /// a gesture's spaces as `_`, and the place `x,y,z` for a body on
-    /// something high over the land.
+    /// `WHO x,z>BEARING [walk=PACE] [for=SECONDS] [do=GESTURE@SECOND]...
+    /// [deed=wave|stroke|feed@SECOND]...`, a gesture's spaces as `_`, and the
+    /// place `x,y,z` for a body on something high over the land.
     pub(super) fn read(said: &str) -> Result<Self, String> {
         let mut words = said.split_whitespace();
         let who = words.next().ok_or("nobody named")?.to_owned();
@@ -73,7 +88,12 @@ impl Member {
             cues: Vec::new(),
         };
         for word in words {
-            let bad = || format!("{word:?}: not walk=PACE, for=SECONDS or do=GESTURE@SECOND");
+            let bad = || {
+                format!(
+                    "{word:?}: not walk=PACE, for=SECONDS, do=GESTURE@SECOND or \
+                     deed=wave|stroke|feed@SECOND"
+                )
+            };
             match word.split_once('=').ok_or_else(bad)? {
                 ("walk", pace) => {
                     member.pace = number(pace).filter(|p| *p >= 0.0).ok_or_else(bad)?
@@ -87,7 +107,17 @@ impl Member {
                     if gesture.is_empty() {
                         return Err(bad());
                     }
-                    member.cues.push((second, gesture.replace('_', " ")));
+                    let gesture = gesture.replace('_', " ");
+                    member.cues.push((second, Cue::Gesture(gesture)));
+                }
+                ("deed", cue) => {
+                    let (deed, second) = cue.split_once('@').unwrap_or((cue, "0"));
+                    let second = number(second).ok_or_else(bad)?;
+                    let deed = [Deed::Wave, Deed::Stroke, Deed::Feed]
+                        .into_iter()
+                        .find(|known| known.word() == deed)
+                        .ok_or_else(bad)?;
+                    member.cues.push((second, Cue::Deed(deed)));
                 }
                 _ => return Err(bad()),
             }
@@ -139,7 +169,7 @@ fn refuse(said: &str, why: &str) -> ! {
 
 /// What a member still has to do, soonest first.
 #[derive(Component)]
-pub(super) struct Cues(Vec<(f32, String)>);
+pub(super) struct Cues(Vec<(f32, Cue)>);
 
 /// Put the cast in its places, once the world has settled as for the walkers
 /// (`super::world::spawn_walker`).
@@ -187,28 +217,64 @@ pub(super) fn spawn(
         let mut cues = member.cues;
         cues.sort_by(|a, b| b.0.total_cmp(&a.0));
         commands.entity(chassis).insert(Cues(cues));
+        // The game's mark of a visitor's body: what its hands do is laid on
+        // bodies that bear it.
+        commands.queue(move |world: &mut World| {
+            if let Some((root, ..)) = world.get::<Walker>(chassis).map(Walker::errand) {
+                world.entity_mut(root).insert(RiggedRoot);
+            }
+        });
     }
 }
 
 /// Ask each member's driver for the gesture whose second has come, until it
 /// plays: a body makes one at a time, and none within two seconds of the last
-/// one's start.
+/// one's start. A deed waits for somebody to do it to, as the game's key does,
+/// but for a wave, which is seen from afar.
 pub(super) fn act(
     clock: Res<Clock>,
     timing: Option<Res<ClipTiming>>,
-    mut cast: Query<(&Walker, &mut Cues)>,
+    company: Company,
+    mut cast: Query<(Entity, &GlobalTransform, &Walker, &mut Cues)>,
     mut drives: Query<(&mut Drive, &AvatarDriver)>,
+    mut did: MessageWriter<Did>,
+    mut emotes: MessageWriter<EmoteRequest>,
 ) {
     let Some(timing) = timing else {
         return;
     };
     let now = clock.elapsed - timing.capture_start;
-    for (walker, mut cues) in &mut cast {
-        let Some((_, gesture)) = cues.0.last().filter(|(second, _)| *second <= now) else {
+    for (chassis, at, walker, mut cues) in &mut cast {
+        let Some((second, cue)) = cues.0.last().filter(|(second, _)| *second <= now) else {
             continue;
         };
         let Ok((mut drive, driver)) = drives.get_mut(walker.errand().0) else {
             continue;
+        };
+        let gesture = match cue {
+            Cue::Gesture(gesture) => gesture,
+            Cue::Deed(deed) => {
+                let (deed, second) = (*deed, *second);
+                let feet = at.translation();
+                let ahead = Vec2::new(drive.facing.sin(), drive.facing.cos());
+                let offers = company.offers(chassis, feet, ahead, true);
+                let waves = (deed == Deed::Wave).then(|| Offer {
+                    deed,
+                    who: String::new(),
+                    at: feet,
+                });
+                let offer = offers.into_iter().find(|offer| offer.deed == deed);
+                if let Some(offer) = offer.or(waves) {
+                    info!("--cast: {} {} at {now:.2}", deed.word(), offer.who);
+                    deeds::does(&offer, chassis, &mut did, &mut emotes);
+                    cues.0.pop();
+                    if deed == Deed::Wave {
+                        // In the game the request itself moves the arm.
+                        cues.0.push((second, Cue::Gesture("Greeting".into())));
+                    }
+                }
+                continue;
+            }
         };
         if driver
             .0
@@ -231,7 +297,8 @@ mod tests {
     #[test]
     fn a_member_reads_as_it_is_written() {
         let member = Member::read(
-            "7:kind=person,strange=0.8 28,-1.6>90 walk=1.2 for=3 do=Greeting@3.5 do=Lie_Down@6",
+            "7:kind=person,strange=0.8 28,-1.6>90 walk=1.2 for=3 do=Greeting@3.5 \
+             do=Lie_Down@6 deed=stroke@7",
         )
         .expect("it reads");
         assert_eq!(member.who, "7:kind=person,strange=0.8");
@@ -239,7 +306,11 @@ mod tests {
         assert_eq!((member.pace, member.stops), (1.2, Some(3.0)));
         assert_eq!(
             member.cues,
-            [(3.5, "Greeting".to_owned()), (6.0, "Lie Down".to_owned())]
+            [
+                (3.5, Cue::Gesture("Greeting".into())),
+                (6.0, Cue::Gesture("Lie Down".into())),
+                (7.0, Cue::Deed(Deed::Stroke)),
+            ]
         );
         // East is +X, north is -Z.
         assert!((member.dir() - Vec2::X).length() < 1e-6);
@@ -256,6 +327,7 @@ mod tests {
             "a.json 1,2,3,4",
             "a.json 1,2 walk=-1",
             "a.json 1,2 do=@2",
+            "a.json 1,2 deed=bite@2",
             "a.json 1,2 sings",
         ] {
             assert!(Member::read(bad).is_err(), "{bad:?} should be refused");

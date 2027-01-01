@@ -924,8 +924,10 @@ pub fn build_client_app(app: &mut App, boot: boot_params::BootParams, shell: Cli
                 (
                     ui::travel::portal_prompt_ui,
                     ui::openings::opening_sign_ui,
-                    // By a bench (#2160).
+                    // By a bench (#2160), and by somebody who lives there
+                    // (#2173).
                     ui::seat_prompt::seat_prompt_ui,
+                    ui::deed_prompt::deed_prompt_ui,
                 ),
                 (
                     // The world's name and banner as a visitor arrives

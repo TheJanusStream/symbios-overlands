@@ -230,8 +230,8 @@ impl Pcm16 {
     }
 
     /// Its samples, its channels brought to one, in -1 to 1: for the tools
-    /// that listen to a bake. `bytes` is the file this was read from.
-    #[cfg(not(target_arch = "wasm32"))]
+    /// that listen to a bake, and for the mouth of whoever says it (#2173).
+    /// `bytes` is the file this was read from.
     pub fn mono(&self, bytes: &[u8]) -> Vec<f32> {
         let channels = usize::from(self.channels);
         bytes[self.data.clone()]

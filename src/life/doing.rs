@@ -43,6 +43,15 @@ struct Ways {
 
 const UP: &str = symbios_avatar::anim::emote::GET_UP;
 
+/// What one does who is stroked.
+pub(super) fn pleased(kind: RiggedKind, who: &str) -> Option<&'static str> {
+    match kind {
+        RiggedKind::Beast if matches!(who, "retriever" | "corgi" | "wolf" | "fox") => Some("Wag"),
+        RiggedKind::Beast | RiggedKind::Winged(_) => Some("Head Tilt"),
+        _ => None,
+    }
+}
+
 fn ways_of(kind: RiggedKind, who: &str) -> Ways {
     match kind {
         RiggedKind::Person => Ways {
@@ -158,6 +167,11 @@ impl Doing {
         let often = if grazes { 2.5 } else { 1.0 };
         self.next = ways.rest * often * (0.7 + 1.6 * draw(1));
         of.get((draw(2) * of.len() as f32) as usize).copied()
+    }
+
+    /// It has found something: a bird pecks as soon as it has its head up again.
+    pub(super) fn relishes(&mut self) {
+        self.next = self.next.min(0.3);
     }
 
     /// Lays the head in the grass, over whatever `pose` the body is in.

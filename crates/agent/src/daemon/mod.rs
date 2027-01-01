@@ -21,6 +21,7 @@
 //!   takes the client back to its login screen ends the process with an
 //!   error saying so.
 
+mod company;
 mod edit;
 mod gifts;
 mod look;

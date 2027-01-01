@@ -211,6 +211,7 @@ pub(super) fn land(
         let tall = super::kinds::height_of(&who) * scale;
         let graze = symbios_avatar::anim::Graze::of(&avatar.rig).map(Arc::new);
         let furred = avatar.pelt.is_some();
+        let build = avatar.rig.build.map_or(0.0, |build| build.femininity);
         let reach = reach_of(tall, furred);
         let mut avatar = Some(*avatar);
         let mut first = None;
@@ -249,6 +250,17 @@ pub(super) fn land(
                         asked: None,
                         height: f32::NAN,
                         orphaned: 0.0,
+                        speaker: super::voices::speaker_of(
+                            build,
+                            super::round::share(own, [13, 0, 0]),
+                        ),
+                        news: None,
+                        says: None,
+                        talks: false,
+                        heeds: 0,
+                        trusts: 0.0,
+                        called: None,
+                        tastes: 0.0,
                     },
                 ))
                 .id();

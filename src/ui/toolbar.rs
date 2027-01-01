@@ -1929,6 +1929,11 @@ const ON_FOOT_ROWS: &[ControlRow] = &[
         action: "by a bench, a chair or a bed: sit or lie down (walk off to get up)",
     },
     ControlRow {
+        // Mirrors `ui::deed_prompt` (#2173).
+        keys: "E",
+        action: "by people or animals: wave, stroke, throw grain (the chip says which)",
+    },
+    ControlRow {
         // Ctrl is not bound on wasm (#839): W+Ctrl is the browser's
         // close-tab chord. Mirrors `player::humanoid`'s swim keys.
         keys: if cfg!(target_arch = "wasm32") {

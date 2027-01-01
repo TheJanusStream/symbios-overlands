@@ -110,6 +110,7 @@ pub(crate) mod catalogue_grid;
 pub mod chat;
 pub mod confirm;
 pub mod crosshair;
+pub mod deed_prompt;
 pub mod diagnostics;
 pub mod drafts;
 pub mod editable;

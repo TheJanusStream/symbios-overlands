@@ -192,8 +192,16 @@ too.
   by home: `who` (an animal's name, or `people`), `count`, what most of them are
   `doing` (`feeding`, `standing`, `lying`, `talking`, `on_a_seat`, `flying`,
   `asleep` ...) and where the nearest is. They are the world's own, not players:
-  they hear nothing and have no name. Shy ones run or fly off when a body comes
-  near, a dog comes to meet it, and people turn to somebody who stops before them.
+  they have no name. Shy ones run or fly off when a body comes near, a dog comes to
+  meet it, and people turn to somebody who stops before them.
+- `status.can_do[]` says what there is to do with them where the agent stands
+  (#2173), and `agent do <wave|stroke|feed>` does it: **wave** at people within 6 m
+  who are before it, and they wave back (so they do at a `hello` in the chat);
+  **stroke** an animal that lets itself be stroked (a dog, a house cat, a horse, a
+  cow, a pig, one whose record calls it `tame`) within an arm's length or two;
+  **feed** ducks, geese, hens, songbirds, crows, pigs, deer within 8 m, which come
+  to the grain and are not shy for half a minute after. Everybody in the world sees
+  it. Creep up on the shy ones: walking they let one come nearer than running.
 - `status.seats[]` gives the nearest places to sit or lie: `stand_at` `[x, z]`,
   `face_deg`, and `to` (`sit` or `lie`). **To sit down**: `walk-to` that spot,
   `face` that heading, and stand still; a person's body goes down by itself within

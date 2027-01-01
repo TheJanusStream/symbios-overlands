@@ -91,6 +91,9 @@ enum CoalesceKey {
     /// `Flight` (#1861): a mode repeated on the identity cadence while the
     /// body is off its feet; the last in a drain is the one it is in.
     Flight,
+    /// `Deed` (#2173), each kind by itself: nobody waves twice in a frame, and
+    /// each wave has every body looked through.
+    Deed(u8),
 }
 
 fn coalesce_key(msg: &OverlandsMessage) -> Option<CoalesceKey> {
@@ -103,6 +106,7 @@ fn coalesce_key(msg: &OverlandsMessage) -> Option<CoalesceKey> {
         OverlandsMessage::RoomRecordsPublished => Some(CoalesceKey::RoomPublished),
         OverlandsMessage::FirstPerson { .. } => Some(CoalesceKey::FirstPerson),
         OverlandsMessage::Flight { .. } => Some(CoalesceKey::Flight),
+        OverlandsMessage::Deed { deed, .. } => Some(CoalesceKey::Deed(*deed)),
         _ => None,
     }
 }
@@ -169,6 +173,8 @@ pub(super) struct InboundBuffers<'w, 's> {
     /// Chat-keyword emotes (#1068): an arriving message plays a gesture on
     /// its sender's own body.
     emotes: MessageWriter<'w, crate::player::emote::EmoteRequest>,
+    /// What a peer does to those who live here (#2173).
+    did: MessageWriter<'w, crate::life::deeds::Did>,
     /// The local peer's world digest (#1146), for comparing against the
     /// `WorldDigest` announcements peers broadcast. Bundled here rather than
     /// taken as its own parameter because `handle_incoming_messages` is at
@@ -413,6 +419,10 @@ pub(super) fn handle_incoming_messages(
             }
             OverlandsMessage::Flight { mode } => {
                 transform::handle_flight(msg.sender, mode, now, &mut commands, &peers)
+            }
+            OverlandsMessage::Deed { deed, at } => {
+                let did = (&mut bufs.did, &mut bufs.emotes);
+                transform::handle_deed(msg.sender, (deed, at), &peers, did)
             }
             OverlandsMessage::RoomStateUpdate { record_json } => record_updates::handle_room_state(
                 msg.sender,

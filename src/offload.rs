@@ -108,6 +108,7 @@ pub(crate) fn time_limit(job: &GenJob) -> std::time::Duration {
     std::time::Duration::from_secs(match job {
         GenJob::Heightmap(_) | GenJob::ShapeLand { .. } | GenJob::ShapeCoast { .. } => 120,
         GenJob::AudioBake(_)
+        | GenJob::Voice(_)
         | GenJob::TextureBake { .. }
         | GenJob::AvatarBuild { .. }
         | GenJob::FireBook(_) => 60,
@@ -182,6 +183,7 @@ pub mod census {
             GenJob::Heightmap(_) => "heightmap",
             GenJob::ShapeLand { .. } | GenJob::ShapeCoast { .. } => "shape_land",
             GenJob::AudioBake(_) => "audio_bake",
+            GenJob::Voice(_) => "voice",
             GenJob::TextureBake { .. } => "texture_bake",
             GenJob::AvatarBuild { .. } => "avatar_build",
             GenJob::FireBook(_) => "fire_book",

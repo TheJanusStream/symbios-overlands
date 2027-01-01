@@ -20,7 +20,7 @@ pub const SIT_KEY: KeyCode = KeyCode::KeyE;
 
 /// How far over the bottom of the screen the chip is: over whatever else is told there
 /// (points).
-const LIFT: f32 = 74.0;
+pub(super) const LIFT: f32 = 74.0;
 
 /// What the chip and the key do in one frame.
 #[allow(clippy::type_complexity)]

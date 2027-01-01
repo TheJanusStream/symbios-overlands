@@ -307,6 +307,7 @@ impl Plugin for NetworkPlugin {
                     broadcast::broadcast_first_person,
                     broadcast::broadcast_flight,
                     broadcast::tell_flight_on_hello,
+                    broadcast::tell_deeds,
                     broadcast::tell_older_guests_of_a_packed_world,
                 )
                     .run_if(in_state(AppState::InGame)),

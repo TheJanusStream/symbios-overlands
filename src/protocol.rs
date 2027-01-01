@@ -296,6 +296,22 @@ pub enum OverlandsMessage {
     /// drops the unknown discriminant and draws the body as its transform
     /// has it.
     Flight { mode: u8 },
+    /// The sender does something to those who live in the world (#2173):
+    /// waves at people, strokes an animal, throws grain, as the code of a
+    /// [`crate::life::deeds::Deed`], and where. What comes of it - who waves
+    /// back, which geese come - every machine works out for itself, from
+    /// this and from where they stand.
+    ///
+    /// A byte for the deed, for the mode's reason in [`Self::Flight`]: a
+    /// deed a newer build appends reaches this one as a code it does not
+    /// know, and nothing happens. Sent once on the Reliable channel, to each
+    /// peer whose `Hello` said [`DEEDS_SINCE`] or later. A peer says it only
+    /// of its own body, and the receiver holds it to an arm's throw from
+    /// there.
+    ///
+    /// Appended last, and [`PROTOCOL_VERSION`] bumped with it: an older peer
+    /// is not told, and its geese go on grazing.
+    Deed { deed: u8, at: [f32; 3] },
 }
 
 /// What an [`OverlandsMessage::ItemOffer`] is offering (#1184).
@@ -581,8 +597,9 @@ where
 /// capability [`WHOLE_GIFTS_SINCE`] gates on; 7 appended
 /// [`OverlandsMessage::Flight`] (#1861); 8 lets the record in an
 /// [`OverlandsMessage::RoomStateUpdate`] be packed (#2144) - no layout moved,
-/// and the bump is the capability [`PACKED_WORLDS_SINCE`] names.
-pub const PROTOCOL_VERSION: u16 = 8;
+/// and the bump is the capability [`PACKED_WORLDS_SINCE`] names; 9 appended
+/// [`OverlandsMessage::Deed`] (#2173).
+pub const PROTOCOL_VERSION: u16 = 9;
 
 /// The first [`PROTOCOL_VERSION`] whose builds read
 /// [`OverlandsMessage::FirstPerson`] (#1746). An older one drops it with a
@@ -607,6 +624,11 @@ pub const FLIGHT_SINCE: u16 = 7;
 /// in its log, so it is told of each save of such a world instead
 /// ([`OverlandsMessage::RoomRecordsPublished`]).
 pub const PACKED_WORLDS_SINCE: u16 = 8;
+
+/// The first [`PROTOCOL_VERSION`] whose builds read
+/// [`OverlandsMessage::Deed`] (#2173): it goes only to peers whose `Hello`
+/// said this or later.
+pub const DEEDS_SINCE: u16 = 9;
 
 /// This build's human-readable identity for [`OverlandsMessage::Hello`]:
 /// crate version plus the short git sha ([`crate::build_info`]). Only ever
@@ -1409,6 +1431,10 @@ mod tests {
             OverlandsMessage::RoomRecordsPublished,
             OverlandsMessage::FirstPerson { on: true },
             OverlandsMessage::Flight { mode: 2 },
+            OverlandsMessage::Deed {
+                deed: 3,
+                at: [1.0, 2.0, 3.0],
+            },
         ]
     }
 
@@ -1499,6 +1525,9 @@ mod tests {
         ("FirstPerson", "0c00000001"),
         // #1861, appended with PROTOCOL_VERSION 7: the mode's code, a byte.
         ("Flight", "0d00000002"),
+        // #2173, appended with PROTOCOL_VERSION 9: the deed's code, a byte,
+        // and the place.
+        ("Deed", "0e000000030000803f0000004000004040"),
     ];
 
     fn hex(bytes: &[u8]) -> String {
@@ -1545,11 +1574,12 @@ mod tests {
     /// what has to move with it. 6 moved no layout (#1844): it names a
     /// capability inside a JSON payload, which [`WHOLE_GIFTS_SINCE`] gates on.
     /// 7 appended [`OverlandsMessage::Flight`] (#1861). 8 moved none either
-    /// (#2144): it says that a build reads packed worlds.
+    /// (#2144): it says that a build reads packed worlds. 9 appended
+    /// [`OverlandsMessage::Deed`] (#2173).
     #[test]
     fn the_protocol_version_matches_the_pinned_layout() {
         assert_eq!(
-            PROTOCOL_VERSION, 8,
+            PROTOCOL_VERSION, 9,
             "PROTOCOL_VERSION changed: WIRE_LAYOUT must have changed in the \
              same commit, or a capability a sender gates on, or the bump \
              describes nothing"
@@ -1557,5 +1587,6 @@ mod tests {
         assert_eq!(WHOLE_GIFTS_SINCE, 6, "the capability 6 introduced");
         assert_eq!(FLIGHT_SINCE, 7, "the message 7 appended");
         assert_eq!(PACKED_WORLDS_SINCE, 8, "the capability 8 introduced");
+        assert_eq!(DEEDS_SINCE, 9, "the message 9 appended");
     }
 }

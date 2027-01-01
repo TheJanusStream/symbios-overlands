@@ -26,7 +26,10 @@ use symbios_texture::generator::{TextureGenerator, TextureMap};
 
 mod head;
 pub mod shore;
+mod spoken;
+pub mod voice;
 pub use head::{HatLine, hat_line, reads_a_persons_head};
+pub use spoken::Line;
 
 /// The land and the shapes laid on it, for the app: one crate names the
 /// version both are built with.
@@ -514,6 +517,9 @@ pub enum GenJob {
     },
     /// Procedural audio bake (patch or sequence) → WAV bytes.
     AudioBake(AudioBakeJob),
+    /// What an animal or somebody of a world says ([`voice`], #2173) → WAV bytes,
+    /// none where there is nothing to hear.
+    Voice(Line),
     /// Procedural texture bake at `width`×`height` → RGBA pixel buffers.
     ///
     /// The job is boxed because `TextureBakeJob` carries the largest generator
@@ -671,6 +677,7 @@ impl GenJob {
                 self.run_land()
             }
             GenJob::AudioBake(j) => GenResult::Audio(j.run()),
+            GenJob::Voice(line) => GenResult::Audio(line.bake()),
             GenJob::TextureBake { job, width, height } => {
                 GenResult::Texture(job.generate(width, height))
             }

@@ -8,7 +8,7 @@ use bevy::prelude::*;
 
 use super::super::control::protocol::{Response, WorldRequest};
 use super::super::control::server::Envelope;
-use super::{edit, gifts, look, movement, openings, play, speech, status, travel, ui};
+use super::{company, edit, gifts, look, movement, openings, play, speech, status, travel, ui};
 
 /// Requests waiting for the world, handed over by the control socket.
 #[derive(Resource)]
@@ -104,6 +104,9 @@ fn answer(world: &mut World, request: WorldRequest, reply: mpsc::Sender<Response
         }
         WorldRequest::Say(text) => {
             speech::say(world, &text).map_or_else(Response::failure, Response::success)
+        }
+        WorldRequest::Do(deed) => {
+            company::does(world, &deed).map_or_else(Response::failure, Response::success)
         }
         WorldRequest::WalkTo { x, z, run, low } => {
             movement::walk_to(world, Vec2::new(x, z), run, low)

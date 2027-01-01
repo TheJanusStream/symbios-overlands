@@ -21,6 +21,10 @@ pub(super) struct Habit {
     pub(super) wary: f32,
     /// They come to meet a visitor.
     pub(super) greets: bool,
+    /// They let themselves be stroked, and come for grain that is thrown
+    /// ([`super::deeds`]).
+    pub(super) gentle: bool,
+    pub(super) grain: bool,
     /// Whether they go about as one, and how far apart they then are, the middle of
     /// them to the last (m).
     pub(super) together: bool,
@@ -111,6 +115,8 @@ const PEOPLE: Habit = Habit {
     run: 3.6,
     wary: 0.0,
     greets: false,
+    gentle: false,
+    grain: false,
     together: false,
     spread: 0.0,
     step: 0.0,
@@ -133,6 +139,8 @@ const ANIMAL: Habit = Habit {
     run: 4.0,
     wary: 5.0,
     greets: false,
+    gentle: false,
+    grain: false,
     together: true,
     spread: 3.0,
     step: 1.0,
@@ -179,6 +187,11 @@ fn of_species(species: &Species) -> Habit {
         spread: 1.6 + 2.4 * tall,
         step: 0.5 + 0.6 * tall,
         size,
+        gentle: matches!(
+            species.family,
+            Horses | Cattle | Pigs | Camels | Elephants | Tortoises
+        ) || matches!(species.name, "retriever" | "corgi" | "house cat"),
+        grain: super::deeds::eats_grain(species.family),
         ..ANIMAL
     };
     // One by one, each on ground of its own.

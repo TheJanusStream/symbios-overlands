@@ -894,7 +894,9 @@ struct WalkerArgs {
     /// place where it is on the first frame and the compass bearing it looks
     /// along. Then `walk=1.2` for a pace along that bearing (it stands
     /// without), `for=3` to stop after three seconds, and `do=Greeting@3.5`
-    /// for a gesture at that second, as many as wanted. A place of three
+    /// for a gesture at that second, as many as wanted; `deed=stroke@2`,
+    /// `feed` or `wave`, does that to whoever lives there and is before them,
+    /// as the game's key does. A place of three
     /// numbers, `x,y,z`, is about how high the floor is too: a bridge or a
     /// path over water, more than a step over the land. `--focus walker`
     /// follows the first of them where nobody walks.
@@ -2161,6 +2163,7 @@ pub fn run() {
         app.insert_resource(rigged::FileBody::new(body));
     }
     if let Some(cast) = cast::build_or_exit(&args.walk.cast) {
+        app.add_message::<crate::player::emote::EmoteRequest>();
         app.insert_resource(cast).add_systems(
             Update,
             (

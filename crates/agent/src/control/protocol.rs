@@ -16,6 +16,9 @@ pub enum Request {
     Stop,
     /// Say `text` in the room, as the chat window would.
     Say { text: String },
+    /// Do something to those who live where the agent stands (#2173): `wave`,
+    /// `stroke` or `feed`, as `status.can_do` offers it.
+    Do { deed: String },
     /// Walk (or drive) to the point `x`, `z` on the ground, running if `run`;
     /// a body that flies goes over the floor there if `low` (#2113).
     WalkTo {
@@ -489,6 +492,7 @@ pub enum WorldRequest {
     Status,
     Stop,
     Say(String),
+    Do(String),
     WalkTo {
         x: f32,
         z: f32,
@@ -743,6 +747,7 @@ impl Request {
             Self::Status => Route::World(WorldRequest::Status),
             Self::Stop => Route::World(WorldRequest::Stop),
             Self::Say { text } => Route::World(WorldRequest::Say(text)),
+            Self::Do { deed } => Route::World(WorldRequest::Do(deed)),
             Self::WalkTo { x, z, run, low } => {
                 Route::World(WorldRequest::WalkTo { x, z, run, low })
             }

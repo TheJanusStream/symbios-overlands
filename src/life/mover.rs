@@ -28,6 +28,9 @@ const BLIND: f32 = 1.6;
 /// place, and they stay beside it (m).
 const TAKEN: f32 = 1.0;
 
+/// How near one has to stay whom somebody came to meet (m).
+const NEAR_ENOUGH: f32 = 14.0;
+
 /// Whoever is near: where, how far, and how fast they go.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Visitor {
@@ -52,9 +55,12 @@ enum Mood {
     Flees {
         calm: f32,
     },
-    /// Is with a visitor, for as many seconds more.
+    /// Is with a visitor, for as many seconds more, if they stay so near.
     Meets {
         left: f32,
+        within: f32,
+        /// How near they come, where they do: to a hand that strokes them (m).
+        by: Option<f32>,
     },
 }
 
@@ -144,13 +150,15 @@ impl Mover {
                 }
                 there.then_some(Act::Stand)
             }
-            (Mood::Meets { .. }, Some(visitor)) => {
+            (Mood::Meets { by, .. }, Some(visitor)) => {
                 let off = self.at - visitor.at;
-                let near = 1.3 + 0.4 * tall;
-                if habit.greets && off.length() > near + 0.5 {
+                let (near, slack) = by.map_or((1.3 + 0.4 * tall, 0.5), |by| (by, 0.12));
+                if (habit.greets || by.is_some()) && off.length() > near + slack {
                     let place = visitor.at + off.normalize_or(Vec2::X) * near;
                     self.go(ways, place, 0.6);
-                    self.follow(dt, habit.pace * 2.2, tall);
+                    // From far off they run.
+                    let haste = (0.55 * off.length()).min(habit.run);
+                    self.follow(dt, haste.max(habit.pace * 2.2), tall);
                     return None;
                 }
                 self.halt(dt);
@@ -177,9 +185,13 @@ impl Mover {
                     Mood::Day
                 }
             }
-            Mood::Meets { left } => {
-                if left - dt > 0.0 && far < 14.0 && visitor.is_some_and(|who| who.speed < 4.0) {
-                    Mood::Meets { left: left - dt }
+            Mood::Meets { left, within, by } => {
+                if left - dt > 0.0 && far < within && visitor.is_some_and(|who| who.speed < 4.0) {
+                    Mood::Meets {
+                        left: left - dt,
+                        within,
+                        by,
+                    }
                 } else {
                     self.shy_of = 45.0;
                     self.way.clear();
@@ -204,7 +216,11 @@ impl Mover {
                 };
                 if meets {
                     self.way.clear();
-                    Mood::Meets { left: 16.0 }
+                    Mood::Meets {
+                        left: 16.0,
+                        within: NEAR_ENOUGH,
+                        by: None,
+                    }
                 } else {
                     Mood::Day
                 }
@@ -376,14 +392,31 @@ impl Mover {
         self.turn = if dt > 0.0 { step / dt } else { 0.0 };
     }
 
+    /// Has them turn to whoever is near for `left` seconds, if those stay `within` so
+    /// many metres; those who come to meet one, come, and to `by` so many metres
+    /// whoever is given them.
+    pub(super) fn turns_to(&mut self, left: f32, within: f32, by: Option<f32>) {
+        let more = match self.mood {
+            Mood::Meets { left, .. } => left,
+            _ => {
+                self.way.clear();
+                self.patience = 0.0;
+                0.0
+            }
+        };
+        self.mood = Mood::Meets {
+            left: left.max(more),
+            within,
+            by,
+        };
+    }
+
     /// Whether they are with a visitor.
-    #[cfg(test)]
     pub(super) fn meets(&self) -> bool {
         matches!(self.mood, Mood::Meets { .. })
     }
 
     /// Whether they run from one.
-    #[cfg(test)]
     pub(super) fn flees(&self) -> bool {
         matches!(self.mood, Mood::Flees { .. })
     }

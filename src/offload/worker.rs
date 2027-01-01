@@ -96,6 +96,7 @@ fn is_urgent(job: &GenJob) -> bool {
     matches!(
         job,
         GenJob::AudioBake(_)
+            | GenJob::Voice(_)
             | GenJob::Heightmap(_)
             | GenJob::ShapeLand { .. }
             | GenJob::ShapeCoast { .. }

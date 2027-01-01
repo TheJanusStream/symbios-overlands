@@ -560,6 +560,7 @@ fn variant_label(msg: &OverlandsMessage) -> &'static str {
         OverlandsMessage::RoomRecordsPublished => "RoomRecordsPublished",
         OverlandsMessage::FirstPerson { .. } => "FirstPerson",
         OverlandsMessage::Flight { .. } => "Flight",
+        OverlandsMessage::Deed { .. } => "Deed",
     }
 }
 

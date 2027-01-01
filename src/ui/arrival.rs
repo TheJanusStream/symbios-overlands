@@ -343,6 +343,7 @@ pub fn arrival_line_ui(
     time: Res<Time>,
     mut muted: ResMut<AudioMuted>,
     mut lines: ResMut<ArrivalLines>,
+    company: crate::life::deeds::Company,
 ) {
     let (Some(room), Ok((body, walks, boat, car, hovers, flies))) = (room, bodies.single()) else {
         return;
@@ -371,7 +372,7 @@ pub fn arrival_line_ui(
             record.0.environment.ambient_audio,
             SovereignAudioConfig::None
         )
-    });
+    }) || company.is_heard();
     let standing = lines.bypass_change_detection().step(
         &room.0,
         time.delta_secs(),
