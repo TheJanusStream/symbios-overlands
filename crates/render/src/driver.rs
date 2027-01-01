@@ -31,6 +31,9 @@
 //! player ([`crate::interaction::plugin::register_headless_contacts`]) - the
 //! dust its wheels throw on dry ground, a splash in water.
 //!
+//! **A boat is driven as a car is** (#2161), on its own systems: set down where
+//! there is water it comes up to the surface and rides the waves there.
+//!
 //! **A body on foot is driven the same way** (#2059): a person, an animal, a
 //! bird or an insect, out of a file or rolled from a recipe, on the game's own
 //! walk and flight ([`crate::player::register_headless_walker`]). It is sent
@@ -172,7 +175,9 @@ pub(super) fn can_be_driven(
             return Err(format!("{name} does nothing on this body"));
         }
         if !on_foot && (segment.bearing.is_some() || segment.gesture.is_some()) {
-            return Err("a car has no bearing to turn to (>) and no gesture (!)".to_owned());
+            return Err(
+                "a car or a boat has no bearing to turn to (>) and no gesture (!)".to_owned(),
+            );
         }
     }
     Ok(())
@@ -235,7 +240,7 @@ impl DriverSpec {
     }
 }
 
-/// The avatar `said` names, which must be a car or go on foot: a file,
+/// The avatar `said` names, which must be a car, a boat or go on foot: a file,
 /// `{record, ...}` as `rec.py pull avatar` writes it or an `agent avatar get ""`
 /// answer, or a recipe (`7:kind=bug/dragonfly`).
 pub(super) fn read_driver(said: &str) -> Result<RiggedAvatar, String> {
@@ -250,21 +255,21 @@ pub(super) fn read_driver(said: &str) -> Result<RiggedAvatar, String> {
     parse_driver(&text)
 }
 
-/// `record` to be driven, if it is a car or goes on foot - on the collider and
+/// `record` to be driven, if it is a car or a boat or goes on foot - on the collider and
 /// with the flight its body takes, as the game reads every record: a person
 /// saved in wings by a client that knew no flight flies here too.
 fn drivable(mut record: AvatarRecord) -> Result<RiggedAvatar, String> {
     crate::pds::avatar::locomotion::restore_body_shape(&mut record);
     match (&record.body, &record.locomotion) {
-        (AvatarBody::Generator(_), LocomotionConfig::Car(_))
+        (AvatarBody::Generator(_), LocomotionConfig::Car(_) | LocomotionConfig::HoverBoat(_))
         | (AvatarBody::Rigged(_), LocomotionConfig::Humanoid(_)) => Ok(RiggedAvatar {
             record,
             unworn: Vec::new(),
             unread: Vec::new(),
         }),
         _ => Err(
-            "/record/locomotion: neither a car nor a body on foot - `--driver` drives a body on \
-             wheels with the car's systems, and a rigged one with the walk's and the flight's"
+            "/record/locomotion: neither a car nor a boat nor a body on foot - `--driver` drives \
+             those on the game's own systems"
                 .to_owned(),
         ),
     }
@@ -808,8 +813,8 @@ mod tests {
         assert_eq!(turned(1.0, None, 9.0), 1.0);
     }
 
-    /// A recipe is driven as a file is: an animal on foot, a car on wheels, and no
-    /// boat.
+    /// A recipe is driven as a file is: an animal on foot, a boat on the water,
+    /// and no airship.
     #[test]
     fn a_recipe_is_driven_on_foot_or_on_wheels() {
         let wolf = read_driver("7:kind=beast/wolf")
@@ -832,15 +837,22 @@ mod tests {
         let again = drivable(grounded).expect("it still goes on foot");
         assert!(matches!(&again.record.locomotion,
             LocomotionConfig::Humanoid(p) if p.flight.is_some()));
-        assert!(read_driver("7:kind=boat").is_err());
+        assert!(matches!(
+            read_driver("7:kind=boat")
+                .expect("a boat floats")
+                .record
+                .locomotion,
+            LocomotionConfig::HoverBoat(_)
+        ));
+        assert!(read_driver("7:kind=airship").is_err());
         assert!(read_driver("no such file").is_err());
     }
 
-    /// A rigged person nobody resolved cannot be built, and a car body on a
-    /// hover-boat's locomotion is no car; a car avatar in the
+    /// A rigged person nobody resolved cannot be built, and a car body on an
+    /// aircraft's locomotion is no car; a car avatar in the
     /// `agent avatar get ""` form reads, and is sanitised on the way in.
     #[test]
-    fn only_a_car_avatar_drives() {
+    fn only_a_car_or_a_boat_avatar_drives() {
         let car = a_car();
         let file = serde_json::json!({ "record": car, "body": null, "worn": [] });
         let read = parse_driver(&file.to_string()).expect("a car reads");
@@ -857,7 +869,12 @@ mod tests {
         let mut boat = car.clone();
         boat.locomotion = LocomotionConfig::HoverBoat(Box::default());
         let file = serde_json::json!({ "record": boat, "body": null, "worn": [] });
-        let refused = parse_driver(&file.to_string()).expect_err("a hover-boat is refused");
+        assert!(parse_driver(&file.to_string()).is_ok(), "a boat reads");
+
+        let mut plane = car.clone();
+        plane.locomotion = LocomotionConfig::Airplane(Box::default());
+        let file = serde_json::json!({ "record": plane, "body": null, "worn": [] });
+        let refused = parse_driver(&file.to_string()).expect_err("an aircraft is refused");
         assert!(refused.contains("/record/locomotion"), "{refused}");
 
         let person = AvatarRecord::wearing("self");

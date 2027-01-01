@@ -935,11 +935,12 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   under them: an edit of a shape rains on nothing again, lands in the standing
   ground and builds only what stands on the piece that moved, and streets and
   lots go on reading the unshaped land), four-layer splat material extension,
-  Gerstner-wave water shader and the room's water at more than one level
+  the room's water at more than one level
   ([`src/water/bodies.rs`](../src/water/bodies.rs), #1594: its sea, and
   bodies - lakes round a terrain water layer's point, Berlin's own - each a
   level over its own cells, with the one lookup every reader asks, the level
-  at a point), the land and the sea behind a world's edge
+  at a point; how it is drawn has an entry of its own below), the land and the
+  sea behind a world's edge
   ([`src/terrain/far.rs`](../src/terrain/far.rs), #2091: drawn only, from the
   record alone, with the ground's and the sea's own materials; past
   `config::terrain::far::AIR_FROM` both lie in `sky_common.wesl`'s `far_air`
@@ -1017,10 +1018,36 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   kind that a region is drawn with has to be named in `Mirror::new`, and any
   system that lays this region's light, wind or weather on everything has to
   leave `Elsewhere` out.
+- [`src/water/`](../src/water/), `assets/shaders/water.wesl` - water as it
+  looks and as it carries (#2161). Six Gerstner waves, one set for everybody:
+  a function of the place and the shared clock, worked out in Rust
+  ([`waves.rs`](../src/water/waves.rs)) and handed to the shader, so that a
+  boat rides the very water that is drawn. Storm gusts raise them. A chart
+  ([`chart.rs`](../src/water/chart.rs)), worked out once for each ground from
+  its heights and the levels, says for every cell how deep the water is, how
+  far the shore lies, how much open water the wind has and how gently the
+  beach goes in: the shader reads it as a texture for its colour, its surf and
+  how much of each wave is left, and Rust reads the same one. The sea is a
+  sheet of cells that go with the eye, fine near it and coarse far off
+  ([`sea.rs`](../src/water/sea.rs)). `WaterSurfaces::surface_at` answers with
+  the waves on it and `still_at` without. What is built rides them by a
+  `SlideTerm::Waves` in its `Slide`: drawn only, its collider stays where it
+  rests, and only where it rests near the still water, not on a jetty. Who
+  stands is wet by the still water and who swims goes with the waves. Under a surface ([`below.rs`](../src/water/below.rs)) the camera's fog
+  is the water's own, the surface seen from below is a window to the sky and a
+  mirror round it, and sunlight comes in shafts and lies on the ground in a
+  web. From above, the water most is seen of mirrors the world by a second
+  camera ([`mirror.rs`](../src/water/mirror.rs), the setting "Water mirrors the
+  world": on in the desktop game, off in the browser until it is asked for);
+  the others mirror the sky.
 - [`src/interaction/`](../src/interaction/) - the contact-effects framework: one
   per-frame classifier feeds independent water-wake / particle-burst /
   splat-stain / decal / audio channels, plus the always-on material-keyed
-  impact audio.
+  impact audio. A wake ([`wake.rs`](../src/interaction/wake.rs), #2161) is the
+  line a body's bow has gone, whose points age where they lie, and a ring one
+  push at one spot; each client lays its own, and the water's shader draws the
+  bow wave, the arms, the waves between them and the foam from how far a pixel
+  is from the line and how old the line is there.
 - [`crates/records/src/pds/audio.rs`](../crates/records/src/pds/audio.rs),
   [`src/audio_materials.rs`](../src/audio_materials.rs),
   [`src/audio_mute.rs`](../src/audio_mute.rs),

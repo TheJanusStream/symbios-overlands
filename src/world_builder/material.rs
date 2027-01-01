@@ -24,8 +24,10 @@ use crate::weathered::{WeatheredMaterial, weathered_glow};
 
 use crate::pds::{Environment, SovereignMaterialSettings, SovereignTextureConfig, WaterSurface};
 use crate::terrain::WaterVolume;
+use crate::water::sea::{is_a_sheet, sheet, sheet_uniform};
+use crate::water::waves::Waves;
 use crate::water::{
-    WAKE_SAMPLES_MAX, WaterExtension, WaterMaterial, WaterPlane, WaterPlaneIndex, WaterSurfaces,
+    WakeBlock, WaterExtension, WaterMaterial, WaterPlane, WaterPlaneIndex, WaterSurfaces,
     WaterUniforms,
 };
 
@@ -36,9 +38,14 @@ use super::compile::SpawnCtx;
 /// the water shader reads. Every value that the shader depends on flows
 /// through this function so the egui widgets, raw JSON edits, and peer
 /// broadcasts all converge on the same GPU state.
-fn build_water_uniforms(surface: &WaterSurface, env: &Environment) -> WaterUniforms {
+fn build_water_uniforms(
+    surface: &WaterSurface,
+    env: &Environment,
+    waves: &Waves,
+    sheet: Option<Vec2>,
+) -> WaterUniforms {
     let sky = crate::sky::drawn_sky(env);
-    WaterUniforms {
+    let uniforms = WaterUniforms {
         shallow_color: Vec4::from_array(surface.shallow_color.0),
         deep_color: Vec4::from_array(surface.deep_color.0),
         scatter_color: Vec4::new(
@@ -71,22 +78,31 @@ fn build_water_uniforms(surface: &WaterSurface, env: &Environment) -> WaterUnifo
         sun_glitter: env.water_sun_glitter.0,
         shore_foam_width: env.water_shore_foam_width.0,
         flow_amount: surface.flow_amount.0,
-        // Wake perturbation channel. Both arrays zeroed at spawn;
-        // `feed_water_wakes` (interaction consumer) overwrites entries
-        // 0..wake_active_count each frame the volume has live
-        // perturbations. Default `wake_strength = 0` in PDS means a
-        // freshly spawned volume contributes nothing visible until
-        // authored on.
-        wake_samples_a: [Vec4::ZERO; WAKE_SAMPLES_MAX],
-        wake_samples_b: [Vec4::ZERO; WAKE_SAMPLES_MAX],
-        wake_active_count: 0,
-        wake_strength: surface.wake_strength.0,
-        wake_ripple_wavelength: surface.wake_ripple_wavelength.0,
-        wake_decay_radius: surface.wake_decay_radius.0,
+        // Nothing swims in it yet (`interaction::water_channel`).
+        wakes: WakeBlock {
+            strength: surface.wake_strength.0,
+            wavelength: surface.wake_ripple_wavelength.0,
+            decay_radius: surface.wake_decay_radius.0,
+            ..default()
+        },
         // The drawn weather's, written by `apply_environment_state`.
         rain: 0.0,
-    }
+        // The sea's own (`water::sea`), once it is charted.
+        tide: 0.0,
+        chart: Vec4::ZERO,
+        // A quiet sea has a little surf, one with waves all that its foam's
+        // width asks for.
+        surf: (env.water_shore_foam_width.0 / SURF_FULL_FROM).clamp(0.0, 1.0)
+            * (0.35 + 2.0 * surface.wave_scale.0).clamp(0.0, 1.0),
+        sheet: sheet.map_or(Vec4::ZERO, sheet_uniform),
+        ..default()
+    };
+    uniforms.with_waves(waves)
 }
+
+/// The width of the shore's foam (m, `Environment::water_shore_foam_width`)
+/// from which on its surf is as strong as it gets.
+const SURF_FULL_FROM: f32 = 4.0;
 
 /// Water drawn as a flat plane `world_extent` across at `placement_tf` in
 /// its parent's frame, and registered for the physics as `registered` says
@@ -121,9 +137,17 @@ pub(super) fn spawn_water_volume(
     // of six faces in the fragment shader - a lot of rasterisation
     // work for zero visible fragments, and `fwidth`-after-`discard`
     // is only well-defined under uniform quad control flow. The plane
-    // eliminates both.
+    // eliminates both. A sea is the sheet that lies round the eye instead,
+    // whose waves have a shape (#2161).
     let half_extent = world_extent / 2.0;
-    let mesh = meshes.add(Plane3d::new(Vec3::Y, Vec2::splat(half_extent)));
+    let half = Vec2::splat(half_extent);
+    let sheet_of = registered
+        .filter(|(at, depth)| is_a_sheet(at, half, *depth))
+        .map(|_| half);
+    let mesh = meshes.add(match sheet_of {
+        Some(half) => sheet(half),
+        None => Plane3d::new(Vec3::Y, half).into(),
+    });
     // The mesh half-extent is recorded BEFORE the transform's scale is
     // applied - `WaterSurfaces::surface_at` re-applies the scale via the
     // inverse transform when testing containment.
@@ -146,6 +170,7 @@ pub(super) fn spawn_water_volume(
         mesh,
         placement_tf,
         plane,
+        sheet_of,
         owner,
         water_materials,
         water_surfaces,
@@ -191,6 +216,7 @@ pub(super) fn spawn_water_body(
         mesh,
         world_tf,
         Some(plane),
+        None,
         owner,
         water_materials,
         water_surfaces,
@@ -201,7 +227,8 @@ pub(super) fn spawn_water_body(
 /// `tf`, in the frame of whatever it is hung under (the world's, for a
 /// body), retired with placement `owner`, and registered as `plane` says,
 /// in the world's frame, for the physics to find - or, with no `plane`,
-/// drawn alone (#1949).
+/// drawn alone (#1949). `sheet` is half the water's sides where the mesh is
+/// the sheet that lies round the eye.
 #[allow(clippy::too_many_arguments)]
 fn spawn_water_surface(
     commands: &mut Commands,
@@ -210,6 +237,7 @@ fn spawn_water_surface(
     mesh: Handle<Mesh>,
     tf: Transform,
     plane: Option<WaterPlane>,
+    sheet: Option<Vec2>,
     owner: usize,
     water_materials: &mut Assets<WaterMaterial>,
     water_surfaces: &mut WaterSurfaces,
@@ -218,20 +246,24 @@ fn spawn_water_surface(
     // any non-shader-overridden path (shadow-caster fallback, editor outline,
     // etc.). The shader re-derives the view-dependent blend itself.
     let base = surface.shallow_color.0;
+    let waves = Waves::of(surface);
     let water_mat = water_materials.add(WaterMaterial {
         base: StandardMaterial {
             base_color: Color::srgba(base[0], base[1], base[2], base[3]),
             perceptual_roughness: surface.roughness.0,
             metallic: surface.metallic.0,
             alpha_mode: AlphaMode::Blend,
-            // Back-face cull the plane: viewed from underwater the surface
-            // contributes nothing, matching the previous Cuboid+discard
-            // behaviour without the wasted side-face rasterisation.
-            cull_mode: Some(bevy::render::render_resource::Face::Back),
+            // Seen from both sides: from under it, it is the window and the
+            // mirror over whoever dives (`water.wesl`, `from_below`).
+            cull_mode: None,
             ..default()
         },
         extension: WaterExtension {
-            uniforms: build_water_uniforms(surface, env),
+            uniforms: build_water_uniforms(surface, env, &waves, sheet),
+            chart: None,
+            mirror: None,
+            waves,
+            gusts: 0.0,
             elsewhere: false,
         },
     });

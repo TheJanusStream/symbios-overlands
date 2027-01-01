@@ -289,7 +289,11 @@ The record's wire form, as the World Editor's Raw JSON tab shows it:
   a stronger wind), `.bounce` (`height` m, one hop every `period` s, back on
   its place between hops; `phase` 180 is a whole hop) and `.belt` (`speed`
   m/s, a minus runs the other way; `length` m before it jumps back to its
-  place; `start` m along the run). A buoy bobbing 0.3 m every 4 s is
+  place; `start` m along the run) and `.waves` (`span` m, how long the part
+  is: it lies on the water it is in, up and down with the drawn waves and
+  leaning as they do, whatever the axis; still on dry ground; what the waves
+  alone move stays solid, where it rests - any other motion takes a part out
+  of the physics). A buoy bobbing 0.3 m every 4 s is
   `"slide": {"terms": [{"$type": "network.symbios.slide.swing", "amplitude":
   3000, "period": 40000}]}`. A conveyor of four crates is four crates at ONE
   place, each with `{"$type": "network.symbios.slide.belt", "speed": 5000,

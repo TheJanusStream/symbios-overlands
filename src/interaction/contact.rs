@@ -145,6 +145,8 @@ pub struct ContactSample {
     /// [`super::locomotion::LocomotionFootprint`]. Single source of
     /// truth for "scale my effect to the avatar's size".
     pub footprint_radius: f32,
+    /// The body as the water meets it.
+    pub hull: super::locomotion::Hull,
     /// Which surface, with surface-kind-specific payload.
     pub surface: SurfaceContact,
     /// 0..1 normalised engagement. For water: `depth / total_height`

@@ -16,8 +16,8 @@ use std::f32::consts::FRAC_PI_2;
 use super::{PAINT_WHITE, RUBBER, concrete, lamp, paint, steel, timber, timber_plain};
 use crate::items::pirate::hull::{Hull, moved};
 use crate::items::util::{
-    bind, bind_walls, boss, cuboid_tapered, cushion, cylinder_tapered, firm, id_quat, nest, prim,
-    quat_mul, quat_y, quat_z, slab, solid, textured,
+    bind, bind_walls, boss, cuboid_tapered, cushion, cylinder_tapered, firm, id_quat, nest,
+    on_the_waves, prim, quat_mul, quat_y, quat_z, slab, solid, textured,
 };
 use crate::making::light::{Lamp, lit};
 use crate::making::wrought::Wrought;
@@ -53,7 +53,10 @@ pub(crate) fn piece(theme: ThemeArchetype, piece: Piece) -> Generator {
             size,
             colour,
             under_sail,
-        } => boat(look, size, colour, under_sail),
+        } => {
+            let [half, _] = size.half();
+            on_the_waves(boat(look, size, colour, under_sail), 2.0 * half)
+        }
     }
 }
 

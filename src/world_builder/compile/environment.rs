@@ -154,26 +154,14 @@ pub(crate) fn apply_environment_state(
     // (#2089), which every shader that takes them, Bevy's own fog on the
     // land among them, follows.
     let sky = drawn.sky();
-    let fog_now = crate::sky::drawn_fog(env);
     for material_handle in skybox.iter() {
         if let Some(mut mat) = sky_materials.get_mut(&material_handle.0) {
             mat.uniforms = sky;
         }
     }
 
-    let Fp4(fog_sun_c) = env.fog_sun_color;
-    let Fp3(ext_c) = env.fog_extinction;
-    let Fp3(in_c) = env.fog_inscattering;
     for mut dfog in fog.iter_mut() {
-        dfog.color = Color::linear_rgba(fog_now.x, fog_now.y, fog_now.z, fog_now.w);
-        dfog.directional_light_color =
-            Color::srgba(fog_sun_c[0], fog_sun_c[1], fog_sun_c[2], fog_sun_c[3]);
-        dfog.directional_light_exponent = env.fog_sun_exponent.0;
-        dfog.falloff = FogFalloff::from_visibility_colors(
-            drawn.air_visibility(),
-            Color::srgb(ext_c[0], ext_c[1], ext_c[2]),
-            Color::srgb(in_c[0], in_c[1], in_c[2]),
-        );
+        paint_fog(&drawn, &mut dfog);
     }
 
     // Cloud-deck. Both the plane's altitude and the shader uniforms are
@@ -236,7 +224,31 @@ pub(crate) fn apply_environment_state(
         // rings the water (#1683).
         mat.extension.uniforms.sun_glitter = env.water_sun_glitter.0;
         mat.extension.uniforms.rain = drawn.weather.rain;
+        // Its wind raises the waves (#2161).
+        mat.extension.blow(drawn.weather.gusts());
     }
+}
+
+/// The room's air on a camera, as it is drawn: what hides the far land, and
+/// what one that comes up out of the water sees through again
+/// (`water::below`).
+pub(crate) fn paint_fog(
+    drawn: &crate::drawn_environment::DrawnEnvironment,
+    dfog: &mut DistanceFog,
+) {
+    let env = &drawn.env;
+    let now = crate::sky::drawn_fog(env);
+    let Fp4(sun) = env.fog_sun_color;
+    let Fp3(ext_c) = env.fog_extinction;
+    let Fp3(in_c) = env.fog_inscattering;
+    dfog.color = Color::linear_rgba(now.x, now.y, now.z, now.w);
+    dfog.directional_light_color = Color::srgba(sun[0], sun[1], sun[2], sun[3]);
+    dfog.directional_light_exponent = env.fog_sun_exponent.0;
+    dfog.falloff = FogFalloff::from_visibility_colors(
+        drawn.air_visibility(),
+        Color::srgb(ext_c[0], ext_c[1], ext_c[2]),
+        Color::srgb(in_c[0], in_c[1], in_c[2]),
+    );
 }
 
 /// The colour of the room's ambient light (#1669): the sky's own hue, so

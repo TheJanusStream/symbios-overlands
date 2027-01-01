@@ -737,10 +737,10 @@ fn uses() -> Vec<Use> {
                 pipeline("shadow-directional-emulated", Pre(emulated), PLAIN, Blend),
             ],
         },
-        // src/water.rs: fragment only, main pass only.
+        // src/water.rs: both stages, main pass only.
         Use {
             shader: "water",
-            stages: FRAGMENT,
+            stages: BOTH,
             pipelines: vec![
                 pipeline("forward", Forward(GAME_CAMERA), PLAIN, Blend),
                 pipeline("forward-tangents", Forward(GAME_CAMERA), TANGENT, Blend),

@@ -1,84 +1,61 @@
-/// Lifetime of a `SplashRing` spawned on water Enter/Exit. Short:
-/// an entry splash is a brief event, not a lingering swell.
-pub const SPLASH_LIFETIME: f32 = 0.9;
-/// Lifetime of a `RadialRipple` shed during slow Dwell.
-///
-/// NOTE: with `DWELL_MIN_SPEED` (2.0) ≥
-/// `DIRECTIONAL_SPEED_THRESHOLD` (1.2), every Dwell stamp is
-/// now a `DirectionalWake` - the `RadialRipple` Dwell path
-/// (and therefore this constant) is currently unreachable.
-/// Kept because slow-wade ripples were a deliberate design
-/// casualty of the #254 raw-speed gate, not a removed
-/// feature; restoring them would re-enable this path.
-pub const RIPPLE_LIFETIME: f32 = 2.2;
-/// Lifetime of a `DirectionalWake` shed during Dwell. Long
-/// enough that the trail persists clearly behind a moving
-/// boat then fades. Bounded deliberately: at the widened
-/// `DWELL_SPACING` this keeps the live-stamp count well
-/// under the 32-slot per-plane uniform cap even at high
-/// speed (e.g. 20 m/s ÷ 2.5 m × 2.0 s ≈ 16), so the shader
-/// sums a sparse readable wake instead of a saturated pile.
-pub const WAKE_LIFETIME: f32 = 2.0;
-/// Distance (m) of avatar travel per shed Dwell
-/// perturbation. Distance-gated (not time-gated), so the
-/// spatial wake density is a fixed one-per-`DWELL_SPACING`
-/// regardless of speed or framerate.
-///
-/// Tuned as a *vehicle-wake* knob: since Dwell only fires
-/// at raw speed ≥ `DWELL_MIN_SPEED` (2.0 m/s), this is no
-/// longer a footfall cadence. A single shader teardrop is
-/// `wake_decay_radius·(0.8 + 0.3·speed)` long - ≥ 5.6 m
-/// even at the 2 m/s gate with the default decay radius of
-/// 4.0 - so consecutive stamps at 2.5 m still overlap into
-/// a continuous wake with no dotting, while emitting ~4×
-/// fewer overlapping stamps than the old 0.6 m (which
-/// saturated the uniform cap into an unrealistic
-/// accumulation ridge, chainlink #254).
-pub const DWELL_SPACING: f32 = 2.5;
-/// Minimum speed (m/s) for Dwell to shed anything. Gated on
-/// the **raw** contact-sample velocity
-/// (avian `LinearVelocity` for the local player) - *not* a
-/// smoothed position signal. The earlier dual-EMA gate
-/// (fast vs slow position low-pass) was abandoned: a
-/// position EMA has a relaxation tail proportional to the
-/// prior speed, so after a fast straight run the smoothed
-/// position keeps drifting forward for seconds *after the
-/// boat has physically stopped*, holding the gate open and
-/// stamping a dense stack of concentric ripples right where
-/// it halts (chainlink #254, confirmed by in-engine
-/// instrumentation). Raw physics velocity has no tail and no
-/// seed-decay - it reads ~0 the instant the body stops - so
-/// `speed < DWELL_MIN_SPEED` cleanly suppresses the
-/// decelerate-to-halt burst (a settling/rocking hull also
-/// has near-zero net velocity, so it is covered too). Raise
-/// to require brisker motion before the water wakes; lower
-/// to wake on gentler movement.
-pub const DWELL_MIN_SPEED: f32 = 2.0;
-/// Max Dwell perturbations one avatar may shed in a single
-/// frame. Bounds a large-`dt` hitch; a genuine teleport is
-/// caught earlier by `DWELL_TELEPORT_DIST`.
-pub const DWELL_MAX_BURST: u32 = 4;
-/// Single-frame travel (m) above which the move is treated
-/// as a teleport (portal warp): the track resets with no
-/// emission instead of stamping a line of ripples between
-/// the old and new position.
-///
-/// Must sit comfortably ABOVE `DWELL_MAX_BURST ·
-/// DWELL_SPACING` (4 · 2.5 = 10 m) so that a legitimate
-/// frame hitch - e.g. a 30 m/s boat through a ~0.4 s stall
-/// ≈ 12 m - produces a *capped* burst rather than being
-/// misread as a warp and silently dropping the wake. Only a
-/// genuine portal jump (well beyond a hitch) should reset.
-pub const DWELL_TELEPORT_DIST: f32 = 16.0;
-/// Speed (m/s) at or above which Dwell sheds `DirectionalWake`
-/// instead of `RadialRipple`. Below this the avatar is moving
-/// too slowly for a directional trail to read.
-pub const DIRECTIONAL_SPEED_THRESHOLD: f32 = 1.2;
-/// Global cap on live perturbations across every water plane.
-/// When exceeded the oldest are culled first. 512 covers a
-/// busy multiplayer lake; the per-plane uniform cap
-/// (`WAKE_SAMPLES_MAX`) bounds what actually reaches the GPU.
-pub const POOL_MAX: usize = 512;
+//! How a body stirs the water it is in (`crate::interaction::wake`), and from
+//! when on it is in it.
+
+/// Half as wide as a person in the water (m): what the size of a body's waves
+/// is reckoned from.
+pub const PERSON_HALF_WIDTH: f32 = 0.28;
+/// How high a wave a person swimming well pushes before them (m).
+pub const BOW_HEIGHT: f32 = 0.06;
+/// From what speed on a body leaves a wake, and from what speed on all of it
+/// (m/s).
+pub const GOES_FROM: f32 = 0.4;
+pub const GOES_WELL: f32 = 1.8;
+/// How far under the surface a body's top is where its wake grows less, and
+/// where it leaves none (m).
+pub const UNDER_FROM: f32 = 0.1;
+pub const UNDER_GONE: f32 = 1.2;
+/// How long a swimmer's trail is to be seen, and a hull's (s).
+pub const SWIM_LASTS: f32 = 6.0;
+pub const HULL_LASTS: f32 = 10.0;
+/// How long the jolts of a body's speed take to smooth out (s).
+pub const DRIFT_EASES_S: f32 = 0.12;
+/// A step this long in one frame (m) is no step: the body is somewhere else.
+pub const TELEPORT: f32 = 16.0;
+
+/// The points of a trail: never closer to one another than this (m) nor than
+/// the way of so many seconds, never further apart than the way of so many,
+/// and a new one wherever the way has turned by more than some seven degrees.
+pub const POINT_APART: f32 = 0.35;
+pub const POINT_LEAST_S: f32 = 0.12;
+pub const POINT_MOST_S: f32 = 0.7;
+pub const POINT_TURN_COS: f32 = 0.9925;
+
+/// How fast a wake's arms go out to the sides: this share of the body's
+/// speed, which puts them 19.5 degrees off its way as every wake's on deep
+/// water are, and never faster than so much (m/s); how long they take to tire
+/// (s), and how far past them their waves still reach (m). `water.wesl` holds
+/// the same.
+pub const ARMS_SPREAD: f32 = 0.35;
+pub const ARMS_SPREAD_MOST: f32 = 2.0;
+pub const ARMS_TIRE_S: f32 = 4.0;
+pub const ARMS_BEYOND: f32 = 3.0;
+
+/// How fast a ring runs (m/s). `water.wesl` holds the same.
+pub const RING_RUNS: f32 = 0.8;
+/// How far a wader goes from one step's ring to the next (m), and how long
+/// one who treads water, and one who swims, takes from stroke to stroke (s).
+pub const STRIDE: f32 = 0.7;
+pub const TREADS_S: f32 = 1.1;
+pub const STROKE_S: f32 = 0.6;
+/// How long the ring of a step, of one who treads water and of a fall is to
+/// be seen (s).
+pub const STEP_LASTS: f32 = 1.6;
+pub const TREAD_LASTS: f32 = 2.4;
+pub const SPLASH_LASTS: f32 = 3.0;
+/// How many rings are kept, and how many of them one water draws: the nearest.
+pub const RINGS_KEPT: usize = 256;
+pub const RINGS_MOST: usize = 20;
+
 /// Waterline tolerance (m) for a person *entering* water
 /// contact. The classifier probes the avatar's *body bottom*
 /// (`origin.y − total_height/2`); contact begins when that

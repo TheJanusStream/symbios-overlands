@@ -1188,7 +1188,7 @@ pub(super) fn spawn_shape_entity(
         && !ctx.spinning
         && let Some(collider) = collider
     {
-        ctx.commands.entity(parent).insert(collider);
+        crate::world_builder::compile::make_solid(ctx, parent, collider);
     }
 
     Some(parent)

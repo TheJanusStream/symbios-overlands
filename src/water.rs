@@ -1,37 +1,105 @@
 //! Water surface `MaterialExtension` for the animated water shader.
 //!
 //! Extends Bevy's `StandardMaterial` with a custom WESL fragment shader
-//! (`assets/shaders/water.wesl`) that computes Gerstner-wave displacement,
-//! Fresnel-driven alpha and the sky's reflection (#1672), scrolling detail
-//! normals, foam, sun-glitter and rain rings (#1683). Every knob that drives
-//! the shader flows through the `WaterUniforms` block on this extension - a
-//! mix of per-volume parameters (authored on [`crate::pds::WaterSurface`])
-//! and room-wide ones: the sun, the sky, the glitter and the rain, from the
+//! (`assets/shaders/water.wesl`) that draws the waves, Fresnel-driven alpha
+//! and the sky's reflection (#1672), scrolling detail normals, foam and surf,
+//! sun-glitter and rain rings (#1683). Every knob that drives the shader
+//! flows through the `WaterUniforms` block on this extension - a mix of
+//! per-volume parameters (authored on [`crate::pds::WaterSurface`]) and
+//! room-wide ones: the sun, the sky, the glitter and the rain, from the
 //! room's [`crate::pds::Environment`] as drawn at its hour and under its
 //! weather (`crate::drawn_environment`).
+//!
+//! The waves themselves are [`waves`], what lies under them [`chart`], and the
+//! sheet the sea is drawn as [`sea`] (#2161).
 
 use bevy::{
     math::{Vec2, Vec4},
-    pbr::{ExtendedMaterial, MaterialExtension},
+    mesh::MeshVertexBufferLayoutRef,
+    pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline},
     prelude::*,
-    render::render_resource::{AsBindGroup, ShaderType},
+    render::render_resource::{
+        AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+    },
     shader::ShaderRef,
 };
 
+pub mod below;
 pub mod bodies;
+pub mod chart;
+pub mod mirror;
+pub mod sea;
+pub mod waves;
+
+pub use sea::Sea;
+use waves::{WAVES, Waves};
 
 const WATER_SHADER_PATH: &str = "shaders/water.wesl";
 
-/// Maximum number of live perturbations a single water plane renders
-/// per frame. Each occupies one slot across the two `wake_samples_*`
-/// arrays. The fragment shader iterates `0..wake_active_count` and
-/// sums a per-kind displacement.
-///
-/// Sized at 32 so a busy multiplayer lake still shows a rich trail;
-/// beyond that the consumer keeps the newest 32 per plane (see
-/// `crate::interaction::perturbation::pack_plane`). Total cost: 2 × 512
-/// bytes per water material - negligible against a 64 KB uniform block.
-pub const WAKE_SAMPLES_MAX: usize = 32;
+/// How many lines of trails and how many rings (`crate::interaction::wake`) one
+/// water draws at once. `water.wesl` holds the same number.
+pub const WAKE_PARTS_MAX: usize = 64;
+
+/// The `wake_ripple_wavelength` and the `wake_decay_radius` of a water (m) on
+/// which a wake's waves lie as far apart, and it lasts as long, as they do by
+/// themselves. More of either makes more of it, gently.
+pub const WAKE_WAVES_AS_THEY_ARE: f32 = 3.0;
+pub const WAKE_LASTS_AS_IT_DOES: f32 = 4.0;
+
+/// One line of a body's trail on the water, from a point its bow was at to the
+/// one before it, or one ring. As `water.wesl` reads it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, ShaderType)]
+pub struct WakePart {
+    /// The newer point and the older, in the world's plane; of a ring its
+    /// middle, and how wide it started (m).
+    pub line: Vec4,
+    /// How old the two are, and how old a trail gets (s); and what this is:
+    /// [`Self::LINE`], [`Self::LAST_LINE`] or [`Self::RING`].
+    pub when: Vec4,
+    /// How high the wave at the bow stood at the two (m), and how fast the
+    /// bow went (m/s).
+    pub push: Vec4,
+    /// How white the water was at the two, 0 to 1; half as wide as the body
+    /// (m); and how sharply the line bends (1/m), from x toward z.
+    pub foam: Vec4,
+}
+
+impl WakePart {
+    /// A line its trail goes on from, the last line of one, and a ring.
+    pub const LINE: f32 = 0.0;
+    pub const LAST_LINE: f32 = 1.0;
+    pub const RING: f32 = 2.0;
+}
+
+/// The wakes on one water, as `water.wesl` reads them.
+#[derive(Clone, Debug, PartialEq, ShaderType)]
+pub struct WakeBlock {
+    /// Written each frame there are any (`crate::interaction::water_channel`):
+    /// their parts, the box round them all in the world's plane (least x and
+    /// z, most x and z), and how many parts there are.
+    pub parts: [WakePart; WAKE_PARTS_MAX],
+    pub around: Vec4,
+    pub count: u32,
+    /// The record's: how strong they are, none at 0...
+    pub strength: f32,
+    /// ...how far their waves lie apart, beside [`WAKE_WAVES_AS_THEY_ARE`] (m)...
+    pub wavelength: f32,
+    /// ...and how far they last, beside [`WAKE_LASTS_AS_IT_DOES`] (m).
+    pub decay_radius: f32,
+}
+
+impl Default for WakeBlock {
+    fn default() -> Self {
+        Self {
+            parts: [WakePart::default(); WAKE_PARTS_MAX],
+            around: Vec4::ZERO,
+            count: 0,
+            strength: 0.0,
+            wavelength: WAKE_WAVES_AS_THEY_ARE,
+            decay_radius: WAKE_LASTS_AS_IT_DOES,
+        }
+    }
+}
 
 /// GPU uniform block shared with `water.wesl`. Field ordering is chosen so
 /// `Vec4`s lead (16-byte aligned), `Vec2` sits where 8-byte alignment is
@@ -98,67 +166,125 @@ pub struct WaterUniforms {
     /// along the surface's downhill tangent, suppressed standing waves).
     pub flow_amount: f32,
 
-    // ---------------------------------------------------------------------
-    // Avatar-wake perturbation channel (Phase 1, revised - see
-    // `crate::interaction::perturbation`).
-    //
-    // Per-frame data fed by `crate::interaction::water_channel` from the
-    // CPU perturbation pool. Each live perturbation occupies one slot
-    // across two parallel arrays (std140 needs each `array<vec4>`
-    // 16-aligned, so two arrays of `vec4` is cheaper than one array of
-    // a struct):
-    //
-    // - `wake_samples_a[i]` = `(pos.x, pos.z, dir.x, dir.z)` - world-XZ
-    //   spawn position and the frozen heading (used by
-    //   DirectionalWake).
-    // - `wake_samples_b[i]` = `(age_norm, amplitude, kind, speed)` -
-    //   `age_norm` in `[0,1]` drives the lifetime envelope; `kind` is
-    //   `0` RadialRipple / `1` DirectionalWake / `2` SplashRing.
-    //
-    // `wake_active_count` is the number of valid slots. Tunables mirror
-    // the per-volume fields on `pds::WaterSurface`; `wake_strength = 0`
-    // (default) makes the shader skip the loop entirely so existing
-    // scenes render pixel-identical.
-    // ---------------------------------------------------------------------
-    /// Per-frame: `(pos.x, pos.z, dir.x, dir.z)` per live perturbation.
-    pub wake_samples_a: [Vec4; WAKE_SAMPLES_MAX],
-    /// Per-frame: `(age_norm, amplitude, kind, speed)` per perturbation.
-    pub wake_samples_b: [Vec4; WAKE_SAMPLES_MAX],
-    /// Per-frame: number of valid entries in the `wake_samples_*` arrays.
-    pub wake_active_count: u32,
-    /// Per-volume: overall amplitude multiplier on the wake effect.
-    /// `0.0` disables the effect (default).
-    pub wake_strength: f32,
-    /// Per-volume: distance between ripple peaks, world metres.
-    pub wake_ripple_wavelength: f32,
-    /// Per-volume: radial distance at which a single perturbation's
-    /// contribution falls to ~37% (1/e). Larger = broader wakes.
-    pub wake_decay_radius: f32,
+    /// The wakes that lie on it.
+    pub wakes: WakeBlock,
     /// Global: how hard it rains on the water (#1683), 0 to 1: as many
     /// drops ring it. `0` (no weather) leaves it exactly as it was.
     pub rain: f32,
+    /// Global: how far the waves' clock runs ahead of the shader's own (s):
+    /// [`sea`] keeps it.
+    pub tide: f32,
+    /// How strong the surf is on a beach with open water before it, 0 to 1.
+    pub surf: f32,
+    /// Per-volume: the [`waves`], as [`waves::Wave::on_gpu`] gives them.
+    pub waves_run: [Vec4; WAVES],
+    pub waves_shape: [Vec4; WAVES],
+    /// Where the [`chart`] lies: one over its span along x and z (1/m), and in
+    /// z whether this water is on it. Zero until it is, and for the water of
+    /// a built piece.
+    pub chart: Vec4,
+    /// The [`sea::sheet`] it is drawn as: half the water's sides (m), how far
+    /// the sheet reaches (m), and how many cells it has from its middle to
+    /// its rim. Zero for water that lies as its mesh does.
+    pub sheet: Vec4,
+    /// In x 1 where the world is seen in it: the [`mirror`]'s picture is its
+    /// own.
+    pub mirror: Vec4,
+}
+
+impl WaterUniforms {
+    /// These with `waves`.
+    pub(crate) fn with_waves(mut self, waves: &Waves) -> Self {
+        for (i, wave) in waves.0.iter().enumerate() {
+            [self.waves_run[i], self.waves_shape[i]] = wave.on_gpu();
+        }
+        self
+    }
 }
 
 /// [`MaterialExtension`] that drives `water.wesl`.
 ///
 /// Bind-group slots (group `MATERIAL_BIND_GROUP`, 100 +):
 /// - 100 [`WaterUniforms`] uniform
+/// - 101, 102 the [`chart`] and its sampler
+/// - 103 the [`mirror`]'s picture
 ///
 /// Prepass is disabled - water is transparent so it must not write depth in
 /// the prepass pass, otherwise a shoreline would occlude every fragment the
 /// main pass would try to blend underneath it.
 #[derive(Asset, TypePath, AsBindGroup, Clone, Default, Debug)]
+#[bind_group_data(WaterKey)]
 pub struct WaterExtension {
-    #[uniform(100)]
+    #[uniform(100, visibility(vertex, fragment))]
     pub uniforms: WaterUniforms,
+    /// The chart, once it is drawn: [`sea`] hands it over.
+    #[texture(101, visibility(vertex, fragment))]
+    #[sampler(102, visibility(vertex, fragment))]
+    pub chart: Option<Handle<Image>>,
+    /// The world as it is seen in this water, where it is the [`mirror`].
+    #[texture(103)]
+    pub mirror: Option<Handle<Image>>,
+    /// The record's waves, in fair weather. No binding.
+    pub waves: Waves,
+    /// How hard the weather blows on them, 0 to 1. No binding.
+    pub gusts: f32,
     /// Water of the region seen through an opening (#2102): this world's sun
     /// and sky are not laid on it. No binding.
     pub elsewhere: bool,
 }
 
+impl WaterExtension {
+    /// The waves in the uniforms, for what floats.
+    pub(crate) fn waves_now(&self) -> Waves {
+        self.waves.stirred(self.gusts)
+    }
+
+    /// Let the weather blow `gusts` hard on it.
+    pub(crate) fn blow(&mut self, gusts: f32) {
+        self.gusts = gusts;
+        self.uniforms = std::mem::take(&mut self.uniforms).with_waves(&self.waves_now());
+    }
+}
+
+/// What of a water its pipeline differs by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct WaterKey {
+    /// Drawn as the sheet, whose waves hide one another.
+    sheet: bool,
+}
+
+impl From<&WaterExtension> for WaterKey {
+    fn from(water: &WaterExtension) -> Self {
+        Self {
+            sheet: water.uniforms.sheet.w > 0.0,
+        }
+    }
+}
+
 impl MaterialExtension for WaterExtension {
+    fn vertex_shader() -> ShaderRef {
+        WATER_SHADER_PATH.into()
+    }
+
     fn fragment_shader() -> ShaderRef {
         WATER_SHADER_PATH.into()
+    }
+
+    /// Bevy lets nothing that is seen through write its depth, so that all of
+    /// it may be seen through one another. The sheet does: a wave that stands
+    /// before another hides it, and is drawn first ([`sea::sheet`]).
+    fn specialize(
+        _pipeline: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _layout: &MeshVertexBufferLayoutRef,
+        key: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        if key.bind_group_data.sheet
+            && let Some(depth) = descriptor.depth_stencil.as_mut()
+        {
+            depth.depth_write_enabled = Some(true);
+        }
+        Ok(())
     }
 
     fn enable_prepass() -> bool {
@@ -179,7 +305,7 @@ pub type WaterMaterial = ExtendedMaterial<StandardMaterial, WaterExtension>;
 /// `crate::interaction::water_channel` consumer to route avatar contact
 /// samples (which reference planes by index) to the right material
 /// asset for per-frame uniform updates.
-#[derive(Component, Debug, Clone, Copy)]
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WaterPlaneIndex(pub usize);
 
 /// Runtime registry of every water plane currently in the scene. Populated
@@ -195,6 +321,9 @@ pub struct WaterPlaneIndex(pub usize);
 #[derive(Resource, Default, Debug, Clone)]
 pub struct WaterSurfaces {
     pub planes: Vec<WaterPlane>,
+    /// The waves on them, now (#2161): written every frame by [`sea`], which
+    /// does not stamp the registry with it.
+    pub sea: Sea,
 }
 
 /// One water plane spawned by the world builder. The `world_from_local`
@@ -255,6 +384,11 @@ impl WaterPlane {
     /// a placement index, so such planes survive incremental rebuilds
     /// and are only dropped by a full-pass registry clear.
     pub const NO_OWNER: usize = usize::MAX;
+
+    /// Whether it is on the [`chart`]: water whose bottom is the ground.
+    pub(crate) fn is_charted(&self) -> bool {
+        self.depth.is_none()
+    }
 
     /// Whether world `(x, z)` lies where the plane is water: inside a
     /// body's cells, where it has them (#1726), and nowhere while a game
@@ -379,6 +513,40 @@ impl WaterSurfaces {
         }
     }
 
+    /// Drop the planes of placement `owner`. Those behind them move up, and
+    /// with them goes the number each drawn water carries
+    /// ([`WaterPlaneIndex`]), or it would be shown, and ridden, as another
+    /// one's. In `commands`' order: after the waters spawned before, before
+    /// those spawned after.
+    pub(crate) fn retire(&mut self, owner: usize, commands: &mut Commands) {
+        if !self.planes.iter().any(|plane| plane.owner == owner) {
+            return;
+        }
+        let mut kept = 0;
+        let mut now = Vec::with_capacity(self.planes.len());
+        self.planes.retain(|plane| {
+            let stays = plane.owner != owner;
+            now.push(stays.then_some(kept));
+            kept += usize::from(stays);
+            stays
+        });
+        commands.queue(move |world: &mut World| {
+            let mut waters = world.query::<(Entity, &mut WaterPlaneIndex)>();
+            let mut gone = Vec::new();
+            for (water, mut index) in waters.iter_mut(world) {
+                match now.get(index.0).copied().flatten() {
+                    Some(n) => {
+                        index.set_if_neq(WaterPlaneIndex(n));
+                    }
+                    None => gone.push(water),
+                }
+            }
+            for water in gone {
+                world.entity_mut(water).remove::<WaterPlaneIndex>();
+            }
+        });
+    }
+
     /// Returns the highest water surface whose XZ rectangle (in its own
     /// local frame) contains the projection of the given world XZ point,
     /// along with that surface's world-space Y at the projection. Stacked
@@ -398,6 +566,9 @@ impl WaterSurfaces {
     /// with no depth - the sea, a lake - answers at every height, as every
     /// plane did before (the highest such plane, whatever `world_p.y` is).
     ///
+    /// **With the waves on it** (#2161): the height of the water drawn there
+    /// at this moment, so that what floats goes up and down with it.
+    ///
     /// Used by the humanoid water-state classifier (column-vs-surface
     /// comparison), and by whatever swims or floats: it answers where the
     /// water is drawn. The scatter's filters read [`Self::for_scatter`].
@@ -405,6 +576,32 @@ impl WaterSurfaces {
         self.highest_where(world_p.xz(), |plane, x, z| {
             plane.holds(x, z) && plane.above_bottom(world_p)
         })
+        .map(|(i, level)| (i, level + self.sea.lift(i, world_p.xz())))
+    }
+
+    /// [`Self::surface_at`] as if there were no waves: for what is worked out
+    /// once and lasts.
+    pub fn still_at(&self, world_p: Vec3) -> Option<(usize, f32)> {
+        self.highest_where(world_p.xz(), |plane, x, z| {
+            plane.holds(x, z) && plane.above_bottom(world_p)
+        })
+    }
+
+    /// How what floats at `at`, `span` metres over, lies on the waves there
+    /// (#2161): how far they lift it (m), and how they tip it. None where
+    /// there is no water.
+    pub fn ride(&self, at: Vec3, span: f32) -> Option<(f32, Quat)> {
+        let (plane, _) = self.still_at(at)?;
+        let half = span.max(0.5) * 0.5;
+        let lift = |x: f32, z: f32| self.sea.lift(plane, at.xz() + Vec2::new(x, z));
+        let [east, west] = [lift(half, 0.0), lift(-half, 0.0)];
+        let [south, north] = [lift(0.0, half), lift(0.0, -half)];
+        let slope = Vec2::new(east - west, south - north) / (2.0 * half);
+        let up = Vec3::new(-slope.x, 1.0, -slope.y).normalize();
+        Some((
+            (east + west + south + north) * 0.25,
+            Quat::from_rotation_arc(Vec3::Y, up),
+        ))
     }
 
     /// [`Self::surface_at`] up a body's bank too (#1727): the level a place
@@ -444,6 +641,7 @@ impl WaterSurfaces {
                     .filter(|plane| plane.cells.is_some())
                     .cloned()
                     .collect(),
+                ..Default::default()
             },
         }
     }
@@ -570,7 +768,7 @@ impl WaterSurfaces {
         Some(WaterQuery {
             surface_idx: idx,
             normal,
-            depth: -signed,
+            depth: self.sea.lift(idx, world_p.xz()) - signed,
             flow_dir,
             flow_strength: plane.flow_strength,
         })
@@ -642,13 +840,15 @@ mod tests {
             ("sun_glitter", "f32"),
             ("shore_foam_width", "f32"),
             ("flow_amount", "f32"),
-            ("wake_samples_a", "array<vec4<f32>, WAKE_SAMPLES_MAX>"),
-            ("wake_samples_b", "array<vec4<f32>, WAKE_SAMPLES_MAX>"),
-            ("wake_active_count", "u32"),
-            ("wake_strength", "f32"),
-            ("wake_ripple_wavelength", "f32"),
-            ("wake_decay_radius", "f32"),
+            ("wakes", "WakeBlock"),
             ("rain", "f32"),
+            ("tide", "f32"),
+            ("surf", "f32"),
+            ("waves_run", "array<vec4<f32>, WAVES>"),
+            ("waves_shape", "array<vec4<f32>, WAVES>"),
+            ("chart", "vec4<f32>"),
+            ("sheet", "vec4<f32>"),
+            ("mirror", "vec4<f32>"),
         ];
         let got: Vec<(&str, &str)> = fields
             .iter()
@@ -701,6 +901,7 @@ mod tests {
         };
         let surfaces = WaterSurfaces {
             planes: vec![flat_plane(2.0, Vec2::splat(30.0)), lake_plane],
+            ..Default::default()
         };
         let water = surfaces.for_scatter(Vec2::ZERO, None);
         assert_eq!(water.water_at(0.0, 0.0), Some(2.0));
@@ -735,6 +936,7 @@ mod tests {
         pool.depth = Some(1.5);
         let surfaces = WaterSurfaces {
             planes: vec![flat_plane(0.3, Vec2::splat(500.0)), pool],
+            ..Default::default()
         };
         let at = |y: f32| surfaces.surface_at(Vec3::new(0.0, y, 75.6));
         assert_eq!(at(0.4), Some((0, 0.3)), "the avenue under it: the sea's");
@@ -769,6 +971,7 @@ mod tests {
                 flat_plane(0.0, Vec2::splat(100.0)),
                 flat_plane(7.5, Vec2::splat(5.0)),
             ],
+            ..Default::default()
         };
         for y in [-1.0e4, -20.0, 0.0, 3.0, 7.5, 40.0, 1.0e4] {
             assert_eq!(surfaces.surface_at(Vec3::new(2.0, y, 2.0)), Some((1, 7.5)));
@@ -789,6 +992,7 @@ mod tests {
         pool.depth = Some(2.0);
         let surfaces = WaterSurfaces {
             planes: vec![flat_plane(1.0, Vec2::splat(100.0)), pool],
+            ..Default::default()
         };
         let at = |ground| surfaces.for_scatter(Vec2::ZERO, ground).water_at(0.0, 0.0);
         assert_eq!(at(Some(4.0)), Some(1.0), "the floor under it");
@@ -808,6 +1012,7 @@ mod tests {
         channel.depth = Some(0.5);
         let surfaces = WaterSurfaces {
             planes: vec![channel],
+            ..Default::default()
         };
         let (x, z) = (0.0, 24.0);
         let level = surfaces.planes[0].level_at(x, z);
@@ -831,6 +1036,7 @@ mod tests {
     fn surface_at_inside_returns_y() {
         let surfaces = WaterSurfaces {
             planes: vec![flat_plane(5.0, Vec2::splat(10.0))],
+            ..Default::default()
         };
         let q = surfaces.surface_at(Vec3::new(3.0, 0.0, -4.0)).unwrap();
         assert_eq!(q.0, 0);
@@ -841,6 +1047,7 @@ mod tests {
     fn surface_at_outside_returns_none() {
         let surfaces = WaterSurfaces {
             planes: vec![flat_plane(0.0, Vec2::splat(10.0))],
+            ..Default::default()
         };
         assert!(surfaces.surface_at(Vec3::new(11.0, 0.0, 0.0)).is_none());
         assert!(surfaces.surface_at(Vec3::new(0.0, 0.0, -11.0)).is_none());
@@ -853,6 +1060,7 @@ mod tests {
                 flat_plane(0.0, Vec2::splat(100.0)),
                 flat_plane(7.5, Vec2::splat(5.0)),
             ],
+            ..Default::default()
         };
         // Inside both - should pick the elevated pond.
         let q = surfaces.surface_at(Vec3::new(2.0, 0.0, 2.0)).unwrap();
@@ -869,7 +1077,10 @@ mod tests {
         let mut p = flat_plane(2.0, Vec2::splat(3.0));
         p.world_from_local.translation.x = 100.0;
         p.world_from_local.translation.z = 100.0;
-        let surfaces = WaterSurfaces { planes: vec![p] };
+        let surfaces = WaterSurfaces {
+            planes: vec![p],
+            ..Default::default()
+        };
         // Centred at (100, 100) with extent 3 → only points near 100 hit.
         assert!(surfaces.surface_at(Vec3::new(100.0, 0.0, 100.0)).is_some());
         assert!(surfaces.surface_at(Vec3::new(0.0, 0.0, 0.0)).is_none());
@@ -891,6 +1102,7 @@ mod tests {
         };
         let surfaces = WaterSurfaces {
             planes: vec![plane],
+            ..Default::default()
         };
         assert!(surfaces.surface_at(Vec3::new(0.5, 0.0, 0.5)).is_some());
         assert!(surfaces.surface_at(Vec3::new(1.5, 0.0, 0.0)).is_none());
@@ -912,6 +1124,7 @@ mod tests {
         };
         let surfaces = WaterSurfaces {
             planes: vec![plane],
+            ..Default::default()
         };
         // World point (0, 0, 7) - rotates back into local as roughly
         // (-7/√2, 0, 7/√2) ≈ (-4.95, 0, 4.95): x in [-5, 5] ✓, z in [-10, 10] ✓.
@@ -943,6 +1156,7 @@ mod tests {
         let plane = tilted_plane(0.0, 30f32.to_radians(), Vec2::splat(20.0), 0.0);
         let surfaces = WaterSurfaces {
             planes: vec![plane],
+            ..Default::default()
         };
         let (_, y_at_pos_z) = surfaces.surface_at(Vec3::new(0.0, 0.0, 1.0)).unwrap();
         let (_, y_at_neg_z) = surfaces.surface_at(Vec3::new(0.0, 0.0, -1.0)).unwrap();
@@ -956,6 +1170,7 @@ mod tests {
     fn query_flat_water_yields_world_y_normal_zero_flow() {
         let surfaces = WaterSurfaces {
             planes: vec![flat_plane(0.0, Vec2::splat(50.0))],
+            ..Default::default()
         };
         // Submerged at depth 1.5 - feet of an avatar swimming below origin.
         let q = surfaces.query(Vec3::new(0.0, -1.5, 0.0)).unwrap();
@@ -969,6 +1184,7 @@ mod tests {
     fn query_above_surface_returns_none() {
         let surfaces = WaterSurfaces {
             planes: vec![flat_plane(0.0, Vec2::splat(50.0))],
+            ..Default::default()
         };
         assert!(surfaces.query(Vec3::new(0.0, 0.5, 0.0)).is_none());
     }
@@ -977,6 +1193,7 @@ mod tests {
     fn query_outside_extents_returns_none() {
         let surfaces = WaterSurfaces {
             planes: vec![flat_plane(0.0, Vec2::splat(2.0))],
+            ..Default::default()
         };
         // Submerged but XZ outside the rectangle.
         assert!(surfaces.query(Vec3::new(10.0, -1.0, 0.0)).is_none());
@@ -993,6 +1210,7 @@ mod tests {
                 Vec2::splat(20.0),
                 5.0,
             )],
+            ..Default::default()
         };
         // Sample a point that's submerged below the tilted plane. At
         // (0, -1, 0) the plane passes through origin so the point is below
@@ -1032,6 +1250,7 @@ mod tests {
         };
         let surfaces = WaterSurfaces {
             planes: vec![plane],
+            ..Default::default()
         };
         let q = surfaces.query(Vec3::new(0.0, 0.0, 0.0)).unwrap();
         assert_eq!(q.normal, Vec3::Y);
@@ -1047,6 +1266,7 @@ mod tests {
         // visible water but still needs continuous lift feedback.
         let surfaces = WaterSurfaces {
             planes: vec![flat_plane(0.0, Vec2::splat(50.0))],
+            ..Default::default()
         };
         let q = surfaces.query_signed(Vec3::new(0.0, 0.5, 0.0)).unwrap();
         assert_eq!(q.surface_idx, 0);
@@ -1057,6 +1277,7 @@ mod tests {
     fn query_signed_returns_none_outside_extents() {
         let surfaces = WaterSurfaces {
             planes: vec![flat_plane(0.0, Vec2::splat(2.0))],
+            ..Default::default()
         };
         // Outside XZ rectangle returns None even with the more
         // permissive signed query.
@@ -1081,6 +1302,7 @@ mod tests {
                     withheld: false,
                 },
             ],
+            ..Default::default()
         };
         let q = surfaces.query_signed(Vec3::new(0.0, 0.5, 0.0)).unwrap();
         assert_eq!(q.surface_idx, 0);
@@ -1105,6 +1327,7 @@ mod tests {
                     withheld: false,
                 },
             ],
+            ..Default::default()
         };
         let q = surfaces.query(Vec3::new(0.0, 4.0, 0.0)).unwrap();
         assert_eq!(q.surface_idx, 1);

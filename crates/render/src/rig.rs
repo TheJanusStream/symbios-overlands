@@ -29,6 +29,9 @@ pub(super) enum Focus {
     /// ([`super::first_view::ArrivalView`]). The rest of the rig - distance,
     /// elevation, yaw, lift, sweep - means nothing to it.
     Arrival,
+    /// The beach nearest the landing, at the waterline ([`super::shore`]). Yaw
+    /// is measured from behind somebody who looks out to sea there.
+    Shore,
     /// The centre of the placed structures - the centroid of the record's
     /// `Absolute` placements - which is where the settlement actually
     /// stands, as opposed to the spawn square it grew around.
@@ -50,6 +53,7 @@ impl Focus {
             "origin" | "spawn" => return Ok(Self::Origin),
             "landing" | "gateway" => return Ok(Self::Landing),
             "arrival" | "first-view" => return Ok(Self::Arrival),
+            "shore" | "beach" => return Ok(Self::Shore),
             "settlement" | "town" => return Ok(Self::Settlement),
             "walker" => return Ok(Self::Walker),
             "driver" | "car" => return Ok(Self::Driver),
@@ -69,7 +73,7 @@ impl Focus {
                 z: *z,
             }),
             _ => Err(format!(
-                "--focus {s:?}: expected origin | landing | arrival | settlement | walker | driver | subject | x,z | x,y,z"
+                "--focus {s:?}: expected origin | landing | arrival | shore | settlement | walker | driver | subject | x,z | x,y,z"
             )),
         }
     }

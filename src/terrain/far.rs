@@ -50,6 +50,7 @@ use crate::config::terrain::far as cfg;
 use crate::pds::{RoomRecord, SovereignGeneratorKind, SovereignTextureConfig};
 use crate::splat::SplatTerrainMaterial;
 use crate::state::LiveRoomRecord;
+use crate::water::sea::{LIES_AS_IT_IS, PAST_THE_EDGE, is_a_sheet, sheet_uniform};
 use crate::water::{WaterMaterial, WaterPlane, WaterPlaneIndex, WaterSurfaces};
 
 use super::{FinishedHeightMap, OutgoingTerrain, SplatMaterialHandle, TerrainMesh};
@@ -858,19 +859,33 @@ fn lay_far_sea(
                     let tf = plane.world_from_local;
                     let reach = plane.local_half_extents * tf.scale.xz().abs();
                     let [x, y, z] = tf.translation.to_array();
+                    // A sea that is a sheet runs on itself for a way (#2161).
+                    let on = if is_a_sheet(&tf, plane.local_half_extents, plane.depth) {
+                        PAST_THE_EDGE
+                    } else {
+                        0.0
+                    };
+                    let reach = reach + on;
                     (material.0.clone(), [x, y, z, reach.x, reach.y])
                 })
             })
         });
     // The room's own sea lies in the far air with what runs on from it.
-    if let Some((material, _)) = &sea
+    if let Some((material, [.., reach_x, reach_z])) = &sea
         && let Some(mut materials) = materials
-        && materials
-            .get(material)
-            .is_some_and(|m| m.extension.uniforms.scatter_color.w != cfg::AIR_FROM)
-        && let Some(mut m) = materials.get_mut(material)
+        && let Some(as_it_is) = materials.get(material).map(|m| &m.extension.uniforms)
     {
-        m.extension.uniforms.scatter_color.w = cfg::AIR_FROM;
+        let sheet = if as_it_is.sheet.w > 0.0 {
+            sheet_uniform(Vec2::new(*reach_x, *reach_z))
+        } else {
+            as_it_is.sheet
+        };
+        if (as_it_is.scatter_color.w != cfg::AIR_FROM || as_it_is.sheet != sheet)
+            && let Some(mut m) = materials.get_mut(material)
+        {
+            m.extension.uniforms.scatter_color.w = cfg::AIR_FROM;
+            m.extension.uniforms.sheet = sheet;
+        }
     }
     let wanted = sea.as_ref().map(|(material, at)| (material.id(), *at));
     if wanted == *laid && (wanted.is_some() != standing.is_empty()) {
@@ -917,7 +932,7 @@ fn sea_ring(inner: Vec2) -> Mesh {
     )
     .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
     .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![Vec3::Y; vertices])
-    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, vec![Vec2::ZERO; vertices])
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, vec![LIES_AS_IT_IS; vertices])
     .with_inserted_indices(Indices::U32(indices))
 }
 

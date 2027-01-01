@@ -398,9 +398,9 @@ pub(super) fn random_spawn_xz() -> (f32, f32) {
     ((u - 0.5) * side, (v - 0.5) * side)
 }
 
-/// A car driven in an app that is not the game - the render tool's
-/// `--driver` (#1546): the game's own fixed-step car systems, chained as
-/// [`PlayerPlugin`] chains them, without the gates an owner typing into a
+/// A car or a boat driven in an app that is not the game - the render tool's
+/// `--driver` (#1546): the game's own fixed-step systems of the two, chained
+/// as [`PlayerPlugin`] chains them, without the gates an owner typing into a
 /// chat field needs. Nobody types into a headless render.
 ///
 /// With them, the cosmetic layer the game lays over a car's body: its lean
@@ -416,6 +416,10 @@ pub fn register_headless_car(app: &mut App) {
                 car::apply_car_suspension,
                 car::apply_car_drive,
                 car::apply_car_uprighting,
+                hover_boat::apply_hover_boat_suspension,
+                hover_boat::apply_hover_boat_buoyancy,
+                hover_boat::apply_hover_boat_drive,
+                hover_boat::apply_hover_boat_uprighting,
             )
                 .chain()
                 .in_set(HeadlessCarSystems),
@@ -471,8 +475,8 @@ pub struct HeadlessCarSystems;
 
 /// The chassis of a body driven in an app that is not the game (#1546): the
 /// local player's root bundle and the physics of `locomotion`'s preset, as
-/// `spawn::spawn_local_player` assembles them, at `at`, and - for a car - the
-/// gait the game attaches to a signed-in player's own car
+/// `spawn::spawn_local_player` assembles them, at `at`, and - for a car or a
+/// boat - the gait the game attaches to a signed-in player's own
 /// (`gait::attach_gait_animation`), seeded by `did`. The caller hangs the
 /// body's visuals under it.
 #[cfg(not(target_arch = "wasm32"))]
@@ -484,10 +488,15 @@ pub fn spawn_headless_chassis(
 ) -> Entity {
     let entity = commands.spawn(spawn::chassis_root_bundle(at)).id();
     preset::build_preset_components(commands, entity, locomotion);
-    if matches!(locomotion, crate::pds::LocomotionConfig::Car(_)) {
+    let mode = match locomotion {
+        crate::pds::LocomotionConfig::Car(_) => Some(gait::GaitMode::Skiff),
+        crate::pds::LocomotionConfig::HoverBoat(_) => Some(gait::GaitMode::Boat),
+        _ => None,
+    };
+    if let Some(mode) = mode {
         commands
             .entity(entity)
-            .insert(gait::GaitAnimation::for_did(did, gait::GaitMode::Skiff));
+            .insert(gait::GaitAnimation::for_did(did, mode));
     }
     entity
 }

@@ -159,6 +159,12 @@ impl Sensing<'_, '_> {
     fn water_at(&self, at: Vec3) -> Option<f32> {
         self.water.as_ref()?.surface_at(at).map(|(_, y)| y)
     }
+
+    /// The same without the waves on it (#2161): for what is planned now and
+    /// flown to later, when another wave is there.
+    fn still_water_at(&self, at: Vec3) -> Option<f32> {
+        self.water.as_ref()?.still_at(at).map(|(_, y)| y)
+    }
 }
 
 impl Terrain for Sensing<'_, '_> {
@@ -169,7 +175,7 @@ impl Terrain for Sensing<'_, '_> {
     /// sea and the lakes, as before, and no pool.
     fn surface_at(&self, xz: Vec2) -> f32 {
         let ground = self.ground_at(xz).unwrap_or(f32::NEG_INFINITY);
-        self.water_at(Vec3::new(xz.x, ground, xz.y))
+        self.still_water_at(Vec3::new(xz.x, ground, xz.y))
             .map_or(ground, |water| water.max(ground))
     }
 
@@ -214,7 +220,7 @@ impl Rooms for Sensing<'_, '_> {
             .map(|hit| from - hit.distance)
             .or_else(|| self.ground_at(at.xz()))
             .unwrap_or(f32::NEG_INFINITY);
-        self.water_at(at.with_y(from))
+        self.still_water_at(at.with_y(from))
             .map_or(solid, |water| water.max(solid))
     }
 

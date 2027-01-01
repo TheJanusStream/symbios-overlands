@@ -50,7 +50,7 @@ const PRECIPITATION_SHADER_PATH: &str = "shaders/precipitation.wesl";
 // Four corners a quad, each indexed in 16 bits.
 const _: () = assert!(cfg::DROPS as usize * 4 <= u16::MAX as usize + 1);
 
-/// What `precipitation.wesl` is given: two `Vec4`s, a 32-byte block - a
+/// What `precipitation.wesl` is given: three `Vec4`s, a 48-byte block - a
 /// multiple of 16, as WebGL2 requires.
 #[derive(Debug, Clone, Copy, Default, PartialEq, ShaderType)]
 pub struct PrecipitationUniforms {
@@ -60,6 +60,12 @@ pub struct PrecipitationUniforms {
     /// The sky's light on what falls, linear RGB as the sky is drawn; `w`
     /// how stormy (#1684), for the gust fronts.
     pub light: Vec4,
+    /// Under water (#2161): `x` the share of the quads that are specks adrift
+    /// in it (0 in the volume of what falls), `y` where its surface is, `z`
+    /// how much of a view a metre of it takes (1/m), `w` 1 while the eye is
+    /// under it, when nothing falls any further than to that surface.
+    /// Written by `crate::water::below`.
+    pub under: Vec4,
 }
 
 /// The volume's material. Its vertex shader places every quad; its
@@ -186,6 +192,7 @@ pub(crate) fn uniforms(env: &Environment, now: &WeatherNow) -> PrecipitationUnif
     PrecipitationUniforms {
         fall: Vec4::new(now.rain, now.snow, wind.x, wind.y),
         light: light.extend(now.storm),
+        under: Vec4::ZERO,
     }
 }
 
@@ -293,6 +300,13 @@ pub(crate) fn weather_the_volume(
         if *visibility != shown {
             *visibility = shown;
         }
+        // Whether the eye is under water is not the weather's to say.
+        let wanted = PrecipitationUniforms {
+            under: materials
+                .get(&material.0)
+                .map_or(Vec4::ZERO, |m| m.uniforms.under),
+            ..wanted
+        };
         // Written only while something falls, and only when it differs: a
         // turning day redraws every minute of its day, and a material write
         // rebuilds its bind group and re-specialises what draws it (#1675).

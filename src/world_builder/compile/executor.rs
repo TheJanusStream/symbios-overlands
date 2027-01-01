@@ -217,6 +217,7 @@ pub(crate) fn compile_room_record(
                 .unwrap_or_default(),
             // Set per node and per copy by the dispatch (#1604).
             spinning: false,
+            at_rest: None,
             spin_epoch: 0.0,
             grid_layer: 0,
             individual: 0,
@@ -465,7 +466,7 @@ fn plan_job(
         && let Some(cursor) = active.cursor.take()
     {
         commands.entity(cursor.anchor).try_despawn();
-        water_surfaces.planes.retain(|p| p.owner != cursor.index);
+        water_surfaces.retire(cursor.index, commands);
         retired.insert(cursor.index);
     }
 
@@ -548,7 +549,7 @@ fn plan_job(
             if let Some(anchor) = world.units[index].anchor.take() {
                 commands.entity(anchor).try_despawn();
             }
-            water_surfaces.planes.retain(|p| p.owner != index);
+            water_surfaces.retire(index, commands);
             world.units[index].fingerprint = None;
             retired.insert(index);
             queue.push_back(QueuedUnit { index, fingerprint });

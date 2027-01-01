@@ -36,7 +36,8 @@ use crate::water::WaterSurfaces;
 
 use super::contact::{AvatarContacts, ContactPhase, ContactSample, SurfaceContact};
 use super::locomotion::{
-    locomotion_footprint, locomotion_ground_reach, locomotion_total_height, locomotion_water_slack,
+    locomotion_footprint, locomotion_ground_reach, locomotion_hull, locomotion_total_height,
+    locomotion_water_slack,
 };
 
 /// Last-frame position/time cache for remote peers (whose entities do
@@ -287,7 +288,18 @@ pub(crate) fn probe_water(
         (true, false) => slack,
         (true, true) => slack + wcfg::EXIT_HYSTERESIS,
     };
-    if q.depth < -above {
+    // Under the waves and the still water both it comes into the water, and
+    // over both it leaves it: no wave puts who stands in a moored boat into it
+    // and out again (#2161).
+    let still = water
+        .still_at(body_bottom)
+        .map_or(q.depth, |(_, level)| level - body_bottom.y);
+    let depth = if was_in_contact {
+        q.depth.max(still)
+    } else {
+        q.depth.min(still)
+    };
+    if depth < -above {
         return None;
     }
     Some(SurfaceContact::Water {
@@ -610,6 +622,7 @@ fn emit_for_avatar(
             world_pos,
             world_vel,
             footprint_radius,
+            hull: locomotion_hull(locomotion),
             surface: t.surface,
             intensity,
             phase: t.phase,
@@ -676,6 +689,7 @@ mod tests {
                 depth: None,
                 withheld: false,
             }],
+            ..Default::default()
         }
     }
 
@@ -999,5 +1013,24 @@ mod tests {
         assert_eq!(trans[0].surface.kind(), SurfaceKind::Water);
         assert_eq!(trans[1].phase, ContactPhase::Enter);
         assert_eq!(trans[1].surface.kind(), SurfaceKind::Terrain);
+    }
+
+    /// Who stands a hand over the still water, in a moored boat, is not in and
+    /// out of it with each wave; who stands a hand under it stays in it.
+    #[test]
+    fn a_wave_is_no_way_into_the_water() {
+        let feet = |y: f32| Vec3::new(6.0, y + 0.9, -9.0);
+        let (mut over, mut under) = (false, false);
+        let mut entered = 0;
+        for k in 0..120 {
+            let water = crate::water::sea::tests::open(k as f32 * 0.25);
+            let probe = |y, was| probe_water(feet(y), 1.8, 0.0, was, &water, None).is_some();
+            over |= probe(3.12, over);
+            let now = probe(2.88, under);
+            entered += usize::from(now && !under);
+            under = now;
+        }
+        assert!(!over, "no wave reaches over the floor");
+        assert!(under && entered == 1, "{entered}");
     }
 }

@@ -9,7 +9,7 @@
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use crate::items::util::{
-    blade, cushion, firm, footing, hoop, id_quat, limb, nest, planted, slab, worn,
+    blade, cushion, firm, footing, hoop, id_quat, limb, nest, on_the_waves, planted, slab, worn,
 };
 use crate::pds::Generator;
 use crate::seeded::{ProsperityBand, ThemeArchetype};
@@ -76,6 +76,8 @@ pub(crate) const DRAUGHT: f32 = 0.3;
 
 /// Her keel's thickness, and how high her floor lies over it.
 const KEEL: f32 = 0.07;
+/// How much of the water she lies on (m).
+const LONG: f32 = 5.0;
 const FLOOR: f32 = 0.42;
 
 /// The boat alone, her keel on y = 0: hull, floor, thwarts and oars. The
@@ -136,7 +138,7 @@ fn boat() -> Vec<Generator> {
 pub(crate) fn afloat() -> Generator {
     let mut parts = moved(boat(), [0.0, KEEL, 0.0]);
     let thwart = parts.remove(0);
-    nest(thwart, bound(parts))
+    on_the_waves(nest(thwart, bound(parts)), LONG)
 }
 
 /// Her sail on its yard, slack: cloths of two colours in soft folds.

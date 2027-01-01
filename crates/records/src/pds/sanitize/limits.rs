@@ -328,15 +328,13 @@ pub const MAX_WAVE_SPEED: f32 = 100.0;
 /// 10× free-fall is the upper bound for any reasonable river / waterfall
 /// effect.
 pub const MAX_WATER_FLOW_STRENGTH: f32 = 100.0;
-/// Maximum amplitude multiplier on the per-volume avatar-wake effect.
-/// The shader scales each impulse by `wake_strength`; values above ~5
-/// produce surface deformations that read as cartoonish "tidal-wave"
-/// trails. Bounded so a hostile record can't push a vertical spike.
+/// Highest `wake_strength`: how high the waves behind a swimmer or a boat
+/// stand, 1 being what its size and speed call for. Above some five times
+/// that a swimmer trails a tidal wave. Bounded so a hostile record can't
+/// push a vertical spike.
 pub const MAX_WATER_WAKE_STRENGTH: f32 = 5.0;
-/// Maximum metres between wake ripple peaks. Below ~0.1 m the ripple
-/// frequency aliases with the per-pixel footprint and reads as noise;
-/// above ~10 m the ripple wavelength dominates the entire plane and
-/// stops looking like a wake.
+/// Longest wave of a wake, in metres from crest to crest. Above some ten
+/// metres it is as long as the sea's own and no longer reads as a wake.
 pub const MAX_WATER_WAKE_RIPPLE_WAVELENGTH: f32 = 10.0;
 /// Maximum 1/e decay radius for one wake-sample's contribution. A
 /// 50-metre wake from a single avatar covers most of a typical pond

@@ -231,7 +231,8 @@ impl GizmoTarget {
 }
 
 /// Marker used to specify which camera to use for gizmos.
-#[derive(Component)]
+#[derive(Component, Clone, Copy, bevy_render::extract_component::ExtractComponent)]
+#[extract_app(bevy_render::RenderApp)]
 pub struct GizmoCamera;
 
 #[derive(Resource, Default)]

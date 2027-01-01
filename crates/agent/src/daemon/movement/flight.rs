@@ -1034,6 +1034,7 @@ mod tests {
                 depth: None,
                 withheld: false,
             }],
+            ..Default::default()
         });
     }
 

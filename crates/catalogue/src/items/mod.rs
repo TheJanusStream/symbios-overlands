@@ -1402,6 +1402,7 @@ mod tests {
             "alien_organic_monument swell [1.0, 1.0, 1.0] swing 0.03/4.5s at 100",
             "alien_organic_monument swell [1.0, 1.0, 1.0] swing 0.03/4.5s at 270",
             "alien_organic_monument swell [1.0, 1.0, 1.0] swing 0.03/4.5s at 50",
+            "buoy slide [0, 1, 0] Waves",
             "carousel slide [0, 1, 0] swing 0.3/3s at 0",
             "carousel slide [0, 1, 0] swing 0.3/3s at 135",
             "carousel slide [0, 1, 0] swing 0.3/3s at 180",

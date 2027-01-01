@@ -104,13 +104,6 @@ pub fn movement_mode(
     }
 }
 
-/// The full-viewport tint painted while the camera is under water
-/// (#1241 f160). Deep enough to read as "you are submerged" at a glance,
-/// light enough to leave the scene legible - the alternative on offer was
-/// a `DistanceFog` colour swap, which is a far bigger change to a system
-/// the whole world's look depends on.
-const UNDERWATER_TINT: egui::Color32 = egui::Color32::from_rgba_premultiplied(6, 26, 48, 70);
-
 /// Paint the banner. Non-interactive, top-centre of the panel-free rect -
 /// under the toolbar rather than over it, and clear of the gateway
 /// re-open chip and the travel overlay at the bottom.
@@ -132,26 +125,10 @@ pub fn movement_mode_ui(
         movement.water,
         movement.takes_off,
     );
-    if mode.is_none() && !movement.camera_submerged {
-        return;
-    }
-    let Ok(ctx) = contexts.ctx_mut() else {
+    let Some(mode) = mode else {
         return;
     };
-    if movement.camera_submerged {
-        // The underwater cue (#1241 f160). Painted on egui's BACKGROUND
-        // layer, so it tints the 3D scene while every window still sits on
-        // top of it - and on a bare painter, which takes no pointer input
-        // (an interactive area over the viewport sets
-        // `wants_pointer_input` and would silently break orbiting the
-        // camera through it, the lesson `ui::nametag` records).
-        ctx.layer_painter(egui::LayerId::background()).rect_filled(
-            ctx.content_rect(),
-            0.0,
-            UNDERWATER_TINT,
-        );
-    }
-    let Some(mode) = mode else {
+    let Ok(ctx) = contexts.ctx_mut() else {
         return;
     };
     let rect = free.0.unwrap_or_else(|| ctx.content_rect());

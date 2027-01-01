@@ -18,9 +18,9 @@ pub(super) use build::blob_cell_size;
 pub(super) use build::{
     assemble, attach, bed, blob_box, blob_capsule, blob_cone, blob_ellipsoid, blob_group, carved,
     cone, cuboid_tapered, cuboid_tapered_xz, cylinder_tapered, footing, footing_disc, footing_rule,
-    foundation_block, helix, lathe, nest, pfp_panel, plane, prim_scaled, quat_x, railing, seat,
-    solid, sphere, spine, steady, strut, superellipsoid, torus, tube, turning, vane, wedge,
-    windblown, with_cut, with_face, wobbling,
+    foundation_block, helix, lathe, nest, on_the_waves, pfp_panel, plane, prim_scaled, quat_x,
+    railing, seat, solid, sphere, spine, steady, strut, superellipsoid, torus, tube, turning, vane,
+    wedge, windblown, with_cut, with_face, wobbling,
 };
 #[cfg(test)]
 pub(super) use checks::{

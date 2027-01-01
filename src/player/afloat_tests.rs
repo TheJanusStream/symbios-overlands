@@ -84,6 +84,7 @@ impl Lake {
                 depth: None,
                 withheld: false,
             }],
+            ..Default::default()
         });
         let chassis = world
             .query_filtered::<Entity, With<super::LocalPlayer>>()

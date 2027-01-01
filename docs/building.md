@@ -713,7 +713,8 @@ cargo run --profile test-release --bin render -- --world 3 --walker 7,12,30 --fo
 
 `--focus` names what the rig orbits - `origin` (the spawn square; the
 default), `landing` (the gateway forecourt), `settlement` (the centroid of the
-placed structures), `walker`, or a point `x,z` / `x,y,z` - and `--dist`,
+placed structures), `shore` (the nearest beach with open water before it,
+#2161), `walker`, or a point `x,z` / `x,y,z` - and `--dist`,
 `--elev`, `--yaw` and `--lift` place the camera around it. `--sweep` turns
 the yaw over a clip; `--dist-end` and `--elev-end` dolly. The defaults follow
 the focus: a vista (`origin`, `landing`, `settlement`) looks 8 m above the
@@ -892,6 +893,14 @@ cargo run --profile test-release --bin render -- --world 7 \
   --drive-keys "none@1 SPACE@1.5 W@3 W+D@2 SHIFT@2 none@2" \
   --focus driver --dist 6 --yaw 60 --yaw-world --follow-lag 0.3 --frames 240 --fps 24
 ```
+
+A boat is driven like a car (#2161): name a file with a boat's body or a recipe
+such as `12:kind=boat`, set it down on water and hold W. An aircraft or an
+airship is refused.
+
+`--water-mirror off` draws a world's water as a browser does that was not asked
+for the mirror: it throws back the sky and not the world. Without it the water
+mirrors the world.
 
 The camera flags it brought apply to any single-camera shot. `--focus
 driver` follows the car as `--focus walker` follows a walker, the yaw

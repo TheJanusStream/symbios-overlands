@@ -951,6 +951,7 @@ fn pond() -> WaterSurfaces {
             depth: None,
             withheld: false,
         }],
+        ..Default::default()
     }
 }
 

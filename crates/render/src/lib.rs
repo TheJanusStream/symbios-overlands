@@ -176,6 +176,7 @@ mod heard_wav;
 mod pictures;
 mod rig;
 mod rigged;
+mod shore;
 mod sizes;
 mod street;
 mod terrain_report;
@@ -748,6 +749,12 @@ struct WorldLook {
     /// held `--flash` the lightning draws.
     #[arg(long, requires = "drawn_world", value_name = "LEVEL", value_parser = parse_effects)]
     effects: Option<crate::state::EffectsIntensity>,
+    /// With `--world`: whether the water mirrors the world (#2161), as the
+    /// settings window's checkbox says it: `on`, which it is without this, or
+    /// `off`, and it mirrors the sky alone.
+    #[arg(long, requires = "drawn_world", value_name = "on|off",
+          value_parser = clap::builder::PossibleValuesParser::new(["on", "off"]))]
+    water_mirror: Option<String>,
     /// With `--world`: measure before the still (#1692) - draw this many
     /// frames once the world has warmed up, the scene held still and the
     /// frames as fast as the GPU draws them, timing on the GPU each pass
@@ -990,7 +997,7 @@ struct WalkerArgs {
 // The body driven through a shot.
 #[derive(clap::Args)]
 struct DriverArgs {
-    /// With `--world`: a car driven, or a body on foot walked and flown (#2059),
+    /// With `--world`: a car or a boat driven, or a body on foot walked and flown,
     /// through the world on the game's own physics (#1546) - the avatar in this
     /// file (what `rec.py pull avatar` writes, or an `agent avatar get ""`
     /// answer) or a recipe's (`7:kind=bug/dragonfly`): its chassis, its
@@ -1118,9 +1125,10 @@ struct CameraArgs {
     #[arg(long)]
     elev_end: Option<f32>,
     /// Single-camera shots: what the rig orbits - `origin` (the spawn square;
-    /// the `--world` default), `landing` (the gateway forecourt), `walker`
-    /// (follow the `--walker` body), `subject` (the framed bounds; the
-    /// turntable default), or a point `x,z` on the ground / `x,y,z`.
+    /// the `--world` default), `landing` (the gateway forecourt), `shore`
+    /// (the nearest beach), `walker` (follow the `--walker` body), `subject`
+    /// (the framed bounds; the turntable default), or a point `x,z` on the
+    /// ground / `x,y,z`.
     #[arg(long)]
     focus: Option<String>,
     /// Single-camera shots: camera distance from the focus in metres
@@ -2014,6 +2022,11 @@ pub fn run() {
             app.world_mut()
                 .resource_mut::<crate::state::LocalSettings>()
                 .grass_quality = Some(quality);
+        }
+        if let Some(mirrors) = &args.look.water_mirror {
+            app.world_mut()
+                .resource_mut::<crate::state::LocalSettings>()
+                .water_mirror = Some(mirrors == "on");
         }
         if let Some(level) = args.look.effects {
             app.world_mut()

@@ -54,6 +54,17 @@ pub trait LocomotionFootprint {
         wcfg::CONTACT_SLACK
     }
 
+    /// The body as the water meets it: a hull, unless a preset knows better.
+    fn hull(&self) -> Hull {
+        Hull {
+            half_width: self.reach(Vec2::X),
+            ahead: self.reach(Vec2::Y),
+            height: self.total_height(),
+            lies_down: false,
+            skims: true,
+        }
+    }
+
     /// How far the body reaches from its middle to its outline toward a
     /// horizontal direction in its own frame - `x` across it, `y` ahead along
     /// it; only their sizes count (#1751). Where an eye stands on it: a
@@ -65,7 +76,54 @@ pub trait LocomotionFootprint {
     }
 }
 
+/// A body as the water meets it: what its wake goes by.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hull {
+    /// Half as wide as it is across its way (m).
+    pub half_width: f32,
+    /// How far ahead of its middle it meets the water first (m).
+    pub ahead: f32,
+    /// How high it is (m).
+    pub height: f32,
+    /// It stands up in the water and lies down in it to swim, and is as far
+    /// `ahead` only then: a person.
+    pub lies_down: bool,
+    /// It goes over the water and not in it: a boat, a car, an aircraft.
+    pub skims: bool,
+}
+
+impl Hull {
+    /// For [`LocomotionConfig::Unknown`].
+    pub const UNKNOWN: Self = Self {
+        half_width: 0.5 * UNKNOWN_FOOTPRINT,
+        ahead: 0.0,
+        height: UNKNOWN_TOTAL_HEIGHT,
+        lies_down: false,
+        skims: false,
+    };
+}
+
+/// How far ahead of their middle a person who swims has their head and
+/// shoulders, by their height.
+const SWIMS_AHEAD: f32 = 0.36;
+
 impl LocomotionFootprint for HumanoidParams {
+    fn hull(&self) -> Hull {
+        let height = HumanoidParams::total_height(self);
+        let lying = self.is_lying();
+        Hull {
+            half_width: self.capsule_radius.0,
+            ahead: if lying {
+                self.reach(Vec2::Y)
+            } else {
+                SWIMS_AHEAD * height
+            },
+            height,
+            lies_down: !lying,
+            skims: false,
+        }
+    }
+
     fn footprint_radius(&self) -> f32 {
         // Slightly larger than the literal capsule so effects ring the
         // body rather than emerge from inside it. Capsule radius is
@@ -276,6 +334,19 @@ pub fn locomotion_reach(cfg: &LocomotionConfig, toward: Vec2) -> f32 {
         LocomotionConfig::Helicopter(p) => p.reach(toward),
         LocomotionConfig::Airplane(p) => p.reach(toward),
         LocomotionConfig::Unknown => UNKNOWN_FOOTPRINT,
+    }
+}
+
+/// Any locomotion config's body as the water meets it
+/// ([`LocomotionFootprint::hull`]).
+pub fn locomotion_hull(cfg: &LocomotionConfig) -> Hull {
+    match cfg {
+        LocomotionConfig::Humanoid(p) => p.hull(),
+        LocomotionConfig::HoverBoat(p) => p.hull(),
+        LocomotionConfig::Car(p) => p.hull(),
+        LocomotionConfig::Helicopter(p) => p.hull(),
+        LocomotionConfig::Airplane(p) => p.hull(),
+        LocomotionConfig::Unknown => Hull::UNKNOWN,
     }
 }
 

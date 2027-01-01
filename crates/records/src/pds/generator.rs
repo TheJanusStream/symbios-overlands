@@ -84,18 +84,15 @@ pub struct WaterSurface {
     /// Independent of `flow_strength` so a glassy "infinity-pool" effect
     /// (visible flow, no avatar push) is authorable.
     pub flow_amount: Fp,
-    /// Strength of the avatar-wake ripple effect (Phase 1 of the
-    /// interaction framework - see `interaction`). `0.0`
-    /// disables the effect entirely so existing scenes render
-    /// unchanged. Higher values amplify the ripple per contact sample.
+    /// How strong the wakes of who swims, wades or sails on it are
+    /// (`interaction::wake`): 1 as they are in nature, 0 none at all. What
+    /// lies between is felt at the low end most.
     pub wake_strength: Fp,
-    /// Distance between ripple peaks in the wake, world metres.
-    /// Smaller = tighter, busier ripples; larger = broader swells.
+    /// How far apart the waves of a wake lie: at 3 as its speed has them,
+    /// closer under it, wider over it.
     pub wake_ripple_wavelength: Fp,
-    /// Radial distance at which a single wake sample's contribution
-    /// falls to `1/e` (~37%). Larger values produce wider wakes that
-    /// reach further from the avatar; smaller values keep effects
-    /// tightly localised.
+    /// How long a wake is to be seen behind its body, and so how far: at 4 as
+    /// its kind has it, shorter under it, longer over it.
     pub wake_decay_radius: Fp,
     /// How deep the water is (#1949): metres below its surface to its
     /// bottom, under which nothing is in it - a pool on a roof is no water
@@ -162,10 +159,8 @@ impl Default for WaterSurface {
             foam_amount: Fp(0.25),
             flow_strength: Fp(0.0),
             flow_amount: Fp(0.0),
-            // Wake effect off by default - existing rooms read as
-            // pre-wake, only opt-in volumes show the ripples.
-            wake_strength: Fp(0.0),
-            wake_ripple_wavelength: Fp(1.5),
+            wake_strength: Fp(1.0),
+            wake_ripple_wavelength: Fp(3.0),
             wake_decay_radius: Fp(4.0),
             // Unset: the holding piece's floor (#1949), so every record
             // written before the field existed keeps its bytes.
@@ -3127,11 +3122,21 @@ impl Generator {
 
     /// Whether every client animates this node - it turns, slides or
     /// swells - which takes it, and everything below it, out of the physics
-    /// (#1604, #1935).
+    /// (#1604, #1935), unless it [only rides the waves](Self::only_rides).
     pub fn animates(&self) -> bool {
         self.moving_spin().is_some()
             || self.moving_slide().is_some()
             || self.moving_swell().is_some()
+    }
+
+    /// Whether the waves alone move this node (#2161): it is solid then, where
+    /// it rests, as if it lay still.
+    pub fn only_rides(&self) -> bool {
+        self.moving_spin().is_none()
+            && self.moving_swell().is_none()
+            && self
+                .moving_slide()
+                .is_some_and(super::slide::Slide::is_the_waves_alone)
     }
 
     /// Convenience constructor for the canonical 1×1×1 cuboid.

@@ -139,7 +139,10 @@ fn still_world(
         return app;
     }
     app.init_resource::<ButtonInput<KeyCode>>()
-        .insert_resource(WaterSurfaces { planes: Vec::new() })
+        .insert_resource(WaterSurfaces {
+            planes: Vec::new(),
+            ..Default::default()
+        })
         .init_resource::<crate::player::humanoid::JumpQueued>()
         .add_systems(
             FixedUpdate,

@@ -1165,6 +1165,7 @@ fn a_hidden_pieces_water_goes_and_comes_back_with_it() {
                 ..plane(3, 0.0, 6.0, None)
             },
         ],
+        ..Default::default()
     });
     for (name, unit) in [("pool", 3), ("other", 4)] {
         let (anchor, _) = placed(&mut app, name);

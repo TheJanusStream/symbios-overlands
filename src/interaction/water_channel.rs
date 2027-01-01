@@ -1,96 +1,46 @@
-//! Phase-1 (revised) consumer: packs the live [`PerturbationPool`]
-//! into each water material's `wake_samples_*` uniform arrays so the
-//! fragment shader can render per-kind, age-enveloped displacement.
+//! Hands every water the wakes that lie on it ([`super::wake`]), for its
+//! shader to draw.
 //!
-//! Mirrors the per-frame material-patching pattern established by
-//! `world_builder::compile::environment::apply_environment_state`
-//! for clouds: query the entity, fetch the asset mutably, write into
-//! the extension's uniform block in place.
-//!
-//! ## Routing
-//!
-//! [`crate::water::WaterPlaneIndex`] (attached to each water-volume
-//! entity by `spawn_water_volume`) maps the spawned entity back to its
-//! index in [`crate::water::WaterSurfaces::planes`]. Each
-//! [`crate::interaction::perturbation::Perturbation`] carries the same
-//! `plane_idx`, so routing is a direct filter - no XZ search.
-//!
-//! ## Sample budget
-//!
-//! [`crate::water::WAKE_SAMPLES_MAX`] caps the per-plane slot count at
-//! 32. When more perturbations share a plane,
-//! [`crate::interaction::perturbation::pack_plane`] keeps the newest 32
-//! (a fresh disturbance reads as more salient than one fading out).
-//!
-//! ## Update elision
-//!
-//! Calling `Assets::<WaterMaterial>::get_mut` marks the asset dirty
-//! and triggers a uniform upload. A [`PrevWakeCount`] [`Local`] map of
-//! `plane_idx → last frame's active_count` lets the system skip the
-//! `get_mut` on planes that were empty last frame and remain empty
-//! this frame, so an idle pond costs nothing past its last
-//! perturbation aging out.
-
-use std::collections::HashMap;
+//! [`crate::water::WaterPlaneIndex`], on every water of the world, says which
+//! of [`crate::water::WaterSurfaces::planes`] it is; a trail and a ring know
+//! the same number of the water they are on. A material that is written is
+//! bound anew, so a water with nothing on it, now or a frame ago, is left
+//! alone: a still pond costs nothing.
 
 use bevy::prelude::*;
 
+use crate::camera::WorldCamera;
 use crate::terrain::WaterVolume;
-use crate::water::{WAKE_SAMPLES_MAX, WaterMaterial, WaterPlaneIndex};
+use crate::water::{WAKE_PARTS_MAX, WakePart, WaterMaterial, WaterPlaneIndex};
 
-use super::perturbation::{PerturbationPool, pack_plane};
+use super::wake::Wakes;
 
-/// Per-system `Local` carrying the previous frame's `wake_active_count`
-/// per water plane. Drives the idle-plane `get_mut` elision.
-#[derive(Default)]
-pub struct PrevWakeCount(HashMap<usize, u32>);
-
-/// Per-frame consumer system. Runs in [`Update`] after
-/// [`super::perturbation::spawn_perturbations`] (so it observes this
-/// frame's freshly spawned perturbations) which itself runs after
-/// [`super::plugin::ContactProducerSet`].
+/// Write each water's wakes into its uniforms, those nearest the eye first.
 pub fn feed_water_wakes(
-    pool: Res<PerturbationPool>,
-    water_volumes: Query<(&WaterPlaneIndex, &MeshMaterial3d<WaterMaterial>), With<WaterVolume>>,
-    mut water_materials: ResMut<Assets<WaterMaterial>>,
-    mut prev_counts: Local<PrevWakeCount>,
+    wakes: Res<Wakes>,
+    eyes: Query<&GlobalTransform, With<WorldCamera>>,
+    waters: Query<(&WaterPlaneIndex, &MeshMaterial3d<WaterMaterial>), With<WaterVolume>>,
+    mut materials: ResMut<Assets<WaterMaterial>>,
 ) {
-    let mut next_counts: HashMap<usize, u32> = HashMap::new();
-
-    for (plane, mat_ref) in water_volumes.iter() {
-        let idx = plane.0;
-        let (a, b) = pack_plane(idx, &pool.live, WAKE_SAMPLES_MAX);
-        let count = a.len() as u32;
-        let prev = prev_counts.0.get(&idx).copied().unwrap_or(0);
-
-        if count == 0 && prev == 0 {
-            // Neither this frame nor the last touched this plane's
-            // wake arrays - skip the get_mut so idle ponds pay nothing.
+    let eye = eyes
+        .iter()
+        .next()
+        .map_or(Vec2::ZERO, |eye| eye.translation().xz());
+    for (plane, material) in &waters {
+        let (parts, around) = wakes.parts(plane.0, eye);
+        let had = (materials.get(&material.0)).map_or(0, |m| m.extension.uniforms.wakes.count);
+        if parts.is_empty() && had == 0 {
             continue;
         }
-
-        let Some(mut mat) = water_materials.get_mut(&mat_ref.0) else {
+        let Some(mut material) = materials.get_mut(&material.0) else {
             continue;
         };
-        let uniforms = &mut mat.extension.uniforms;
-
-        for (slot, (av, bv)) in a.iter().zip(b.iter()).enumerate() {
-            uniforms.wake_samples_a[slot] = *av;
-            uniforms.wake_samples_b[slot] = *bv;
+        let on_it = &mut material.extension.uniforms.wakes;
+        on_it.parts = [WakePart::default(); WAKE_PARTS_MAX];
+        for (slot, part) in on_it.parts.iter_mut().zip(&parts) {
+            *slot = *part;
         }
-        // Zero the tail that was written last frame so a future caller
-        // reading the arrays directly (the shader already stops at
-        // `wake_active_count`) sees clean data.
-        for slot in (count as usize)..(prev as usize).min(WAKE_SAMPLES_MAX) {
-            uniforms.wake_samples_a[slot] = Vec4::ZERO;
-            uniforms.wake_samples_b[slot] = Vec4::ZERO;
-        }
-        uniforms.wake_active_count = count;
-
-        if count > 0 {
-            next_counts.insert(idx, count);
-        }
+        on_it.count = parts.len().min(WAKE_PARTS_MAX) as u32;
+        on_it.around = around;
     }
-
-    prev_counts.0 = next_counts;
 }

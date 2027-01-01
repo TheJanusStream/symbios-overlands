@@ -167,7 +167,7 @@ impl Footing<'_, '_> {
         let level = self
             .water
             .as_ref()
-            .and_then(|water| water.surface_at(over(floor)))
+            .and_then(|water| water.still_at(over(floor)))
             .map(|(_, level)| level)
             .filter(|level| *level > floor);
         let mut afloat = false;

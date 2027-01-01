@@ -96,6 +96,7 @@ fn sanitize_term(term: &mut SlideTerm, max_dim: f32) {
                 clamp(start, 0.0, max_dim, 0.0);
             }
         }
+        SlideTerm::Waves { span } => clamp(span, 0.0, max_dim, 0.0),
         SlideTerm::Unknown => {}
     }
 }

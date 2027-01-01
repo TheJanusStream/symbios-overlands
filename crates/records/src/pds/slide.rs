@@ -22,6 +22,10 @@
 //! spawned without solid colliders, as one that turns is. The runtime is
 //! `world_builder::spin`, which writes a
 //! node's turn, slide and swell together.
+//!
+//! One term is its own thing: [`SlideTerm::Waves`] (#2161) lays the part on
+//! the water it lies in, and as a boat at her mooring is still a boat one
+//! climbs into, what the waves alone move keeps its colliders, where it rests.
 
 use serde::{Deserialize, Serialize};
 
@@ -66,6 +70,32 @@ impl Slide {
         }
     }
 
+    /// A part that lies on the waves, and reaches `span` metres over them.
+    pub fn on_the_waves(span: f32) -> Self {
+        Self {
+            terms: vec![SlideTerm::Waves { span: Fp(span) }],
+            ..Self::default()
+        }
+    }
+
+    /// How far over the still water or under it a part that reaches `span`
+    /// metres over the waves may rest and still lie on them (m). Further off
+    /// it stands on something: a boat hauled out on a jetty, a buoy on a deck.
+    pub fn afloat_within(span: f32) -> f32 {
+        0.6 + 0.1 * span.max(0.0)
+    }
+
+    /// Whether the waves move the node and nothing else about this slide
+    /// does.
+    pub fn is_the_waves_alone(&self) -> bool {
+        self.moves()
+            && self
+                .terms
+                .iter()
+                .filter(|term| term.moves())
+                .all(|term| matches!(term, SlideTerm::Waves { .. }))
+    }
+
     /// Whether anything about this slide moves the node: a non-zero axis
     /// and at least one term that moves. A node whose slide does not is
     /// spawned exactly as one without a slide, colliders and all.
@@ -77,7 +107,8 @@ impl Slide {
     /// node (m): a swing or a wobble either side of its place, a hop from
     /// its place up to its height, a belt over its whole run, a wind term
     /// either way in the strongest wind (it slides downwind, and the wind
-    /// may blow along the axis either way). A term that does not move adds
+    /// may blow along the axis either way), the waves as high as a stormy sea
+    /// stands ([`WAVES_REACH_M`]). A term that does not move adds
     /// nothing, as the runtime skips it; calming a slide only shortens it,
     /// so this holds at every Effects setting. What a box that holds a
     /// sliding part reads (the airships' `swept_bounds`).
@@ -94,6 +125,7 @@ impl Slide {
                     let gale = amplitude.0.abs() * super::sanitize::limits::MAX_WIND_SCALE;
                     (-gale, gale)
                 }
+                SlideTerm::Waves { .. } => (-WAVES_REACH_M, WAVES_REACH_M),
                 SlideTerm::Unknown => (0.0, 0.0),
             };
             if near.is_finite() && far.is_finite() {
@@ -104,6 +136,9 @@ impl Slide {
         (lo, hi)
     }
 }
+
+/// How far the waves of the roughest sea carry a part up or down (m).
+pub const WAVES_REACH_M: f32 = 3.2;
 
 /// One contribution to a node's offset (m), summed with its other terms.
 ///
@@ -179,6 +214,18 @@ pub enum SlideTerm {
         #[serde(default, skip_serializing_if = "Fp::is_wire_zero")]
         start: Fp,
     },
+    /// Lie on the waves (#2161): the part goes up and down with the water
+    /// under it, and leans as that leans, whichever way its axis points. The
+    /// water is the drawn one, wave for wave. `span` is how far it reaches
+    /// over the water (m), a hull's length: what is shorter than that passes
+    /// under it. On dry ground, on something that stands over the water
+    /// ([`Slide::afloat_within`]) and in the water of a built piece it lies
+    /// still. A moored boat, a buoy, a raft.
+    #[serde(rename = "network.symbios.slide.waves")]
+    Waves {
+        #[serde(default = "default_waves_span")]
+        span: Fp,
+    },
 
     #[serde(other, skip_serializing)]
     Unknown,
@@ -187,11 +234,11 @@ pub enum SlideTerm {
 impl SlideTerm {
     /// The kind names the editor offers, in its order, each with a fresh
     /// term of that kind.
-    pub const KINDS: [&'static str; 5] = ["Swing", "Wobble", "Wind", "Bounce", "Belt"];
+    pub const KINDS: [&'static str; 6] = ["Swing", "Wobble", "Wind", "Bounce", "Belt", "Waves"];
 
     /// A fresh term of the kind [`Self::label`] names, at values that show
     /// it working: a buoy's bob, a drone's hover, a hanging sign's drift, a
-    /// ball's hop, a slow conveyor.
+    /// ball's hop, a slow conveyor, a rowing boat on the water.
     pub fn fresh(kind: &str) -> Option<Self> {
         Some(match kind {
             "Swing" => Self::Swing {
@@ -214,6 +261,9 @@ impl SlideTerm {
                 length: default_belt_length(),
                 start: Fp::ZERO,
             },
+            "Waves" => Self::Waves {
+                span: default_waves_span(),
+            },
             _ => return None,
         })
     }
@@ -226,6 +276,7 @@ impl SlideTerm {
             Self::Wind { .. } => "Wind",
             Self::Bounce { .. } => "Bounce",
             Self::Belt { .. } => "Belt",
+            Self::Waves { .. } => "Waves",
             Self::Unknown => "Unknown",
         }
     }
@@ -241,6 +292,7 @@ impl SlideTerm {
             Self::Wind { amplitude } => amplitude.0 != 0.0,
             Self::Bounce { height, period, .. } => height.0 != 0.0 && period.0 > 0.0,
             Self::Belt { speed, length, .. } => speed.0 != 0.0 && length.0 > 0.0,
+            Self::Waves { .. } => true,
             Self::Unknown => false,
         }
     }
@@ -254,6 +306,10 @@ impl SlideTerm {
 
 fn default_belt_length() -> Fp {
     Fp(2.0)
+}
+
+fn default_waves_span() -> Fp {
+    Fp(4.0)
 }
 
 #[cfg(test)]
@@ -280,6 +336,20 @@ mod tests {
         );
         let sideways = Slide::along([1.0, 0.0, 0.0], SlideTerm::fresh("Belt").expect("offered"));
         assert!(wire(&sideways).contains(r#""axis":[10000,0,0]"#));
+    }
+
+    #[test]
+    fn a_part_on_the_waves_says_only_how_far_it_reaches() {
+        let raft = Slide::on_the_waves(2.5);
+        assert_eq!(
+            wire(&raft),
+            r#"{"terms":[{"$type":"network.symbios.slide.waves","span":25000}]}"#
+        );
+        assert!(raft.moves() && raft.is_the_waves_alone());
+        let mut hopping = raft.clone();
+        hopping.terms.extend(SlideTerm::fresh("Bounce"));
+        assert!(!hopping.is_the_waves_alone());
+        assert!(!Slide::default().is_the_waves_alone());
     }
 
     #[test]

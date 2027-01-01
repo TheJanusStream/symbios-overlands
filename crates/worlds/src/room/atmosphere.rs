@@ -39,16 +39,13 @@ pub struct WaterDynamics {
     pub wave_choppiness: f32,
     pub foam_amount: f32,
     pub roughness: f32,
-    /// Avatar-wake amplitude multiplier (`WaterSurface::wake_strength`).
-    /// Sampled positive on every fresh room - earlier defaults left this
-    /// at 0 (channel disabled) so a freshly-seeded pond stayed glassy
-    /// when an avatar walked into it. The seeded range sits below the
-    /// sanitiser's `MAX_WATER_WAKE_STRENGTH = 5.0` cap so values still
-    /// pass through `sanitize_water` unchanged.
+    /// How high the waves behind a swimmer or a boat stand
+    /// (`WaterSurface::wake_strength`), 1 being what its size and speed call
+    /// for.
     pub wake_strength: f32,
-    /// Metres between consecutive ripple peaks on a wake.
+    /// Metres from crest to crest of a wake's waves.
     pub wake_ripple_wavelength: f32,
-    /// 1/e decay radius for one wake-sample's contribution, in metres.
+    /// How long a wake is to be seen behind its body, and so how far.
     pub wake_decay_radius: f32,
 }
 
@@ -103,17 +100,15 @@ impl Atmosphere {
 fn derive_water(scene: &SceneCharacter, rng: &mut ChaCha8Rng) -> WaterDynamics {
     // Landform decides how lively the water reads: archipelago and
     // coastal rooms get more chop / faster speed, alpine and tundra
-    // calm down. Wave-scale (amplitude) is held inside 0.01..0.10
-    // across every landform - anything taller reads as ocean swells
-    // breaking through the surface plane on these compact rooms.
-    // Landform shifts each band within the 0.01..0.10 envelope so
-    // archipelago still reads choppier than mesa.
+    // calm down. The waves have a shape (#2161), and the chart lays them
+    // down in the shallows, in harbours and on ponds: a scale is what they
+    // are on open water, where 0.5 is a fresh breeze's half metre.
     let (chop_lo, chop_hi, speed_lo, speed_hi, scale_lo, scale_hi) = match scene.landform {
-        LandformArchetype::Archipelago => (0.30, 0.55, 0.9, 1.5, 0.05, 0.10),
-        LandformArchetype::Valleys => (0.20, 0.40, 0.8, 1.3, 0.02, 0.07),
-        LandformArchetype::Rolling => (0.15, 0.35, 0.6, 1.1, 0.01, 0.05),
-        LandformArchetype::Craggy => (0.25, 0.50, 0.8, 1.4, 0.03, 0.08),
-        LandformArchetype::Mesa => (0.15, 0.35, 0.7, 1.2, 0.01, 0.05),
+        LandformArchetype::Archipelago => (0.30, 0.55, 0.9, 1.2, 0.35, 0.65),
+        LandformArchetype::Valleys => (0.20, 0.40, 0.8, 1.1, 0.18, 0.40),
+        LandformArchetype::Rolling => (0.15, 0.35, 0.8, 1.1, 0.12, 0.35),
+        LandformArchetype::Craggy => (0.25, 0.50, 0.8, 1.2, 0.22, 0.50),
+        LandformArchetype::Mesa => (0.15, 0.35, 0.8, 1.1, 0.12, 0.32),
     };
     // Cold and wetland biomes settle the water; coasts liven it.
     let (chop_lo, chop_hi, speed_lo, speed_hi) = match scene.biome {
@@ -128,7 +123,7 @@ fn derive_water(scene: &SceneCharacter, rng: &mut ChaCha8Rng) -> WaterDynamics {
             (chop_lo + 0.05_f32).min(0.6),
             (chop_hi + 0.10_f32).min(0.6),
             speed_lo,
-            (speed_hi + 0.2_f32).min(1.8),
+            (speed_hi + 0.1_f32).min(1.8),
         ),
         _ => (chop_lo, chop_hi, speed_lo, speed_hi),
     };

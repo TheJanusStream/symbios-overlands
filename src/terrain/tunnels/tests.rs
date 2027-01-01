@@ -512,6 +512,7 @@ fn a_tunnel_does_not_begin_in_a_lake() {
                 depth: None,
                 withheld: false,
             }],
+            ..Default::default()
         };
         sketch(&hm, &through(), None, Some(&water)).map(|_| ())
     };

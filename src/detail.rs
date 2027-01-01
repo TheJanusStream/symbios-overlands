@@ -146,6 +146,15 @@ impl Drawn<'_> {
         self.step().cap()
     }
 
+    /// Whether the world is drawn once more, to be seen in the water (#2161).
+    pub(crate) fn water_mirrors(&self) -> bool {
+        self.step() == Step::Full
+            && self
+                .settings
+                .as_ref()
+                .map_or(LocalSettings::WATER_MIRRORS, |s| s.water_mirrors())
+    }
+
     pub(crate) fn grass(&self) -> GrassQuality {
         let asked = self
             .settings

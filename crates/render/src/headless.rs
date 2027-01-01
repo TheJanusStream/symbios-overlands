@@ -2187,6 +2187,20 @@ fn aim_rig(
             };
             (eased.0, yaw_base)
         }
+        // Measured from behind somebody who looks out to sea.
+        Focus::Shore => {
+            let shore = record
+                .zip(heightmap)
+                .and_then(|(r, h)| super::shore::nearest(&r.0, h));
+            let yaw = shore.map_or(0.0, |s| CameraRig::yaw_behind(s.seaward));
+            info_once!(
+                "the shore is at --focus={:.1},{:.2},{:.1} --yaw={yaw:.0}",
+                framed_at.x,
+                framed_at.y,
+                framed_at.z
+            );
+            (framed_at, yaw)
+        }
         _ => (framed_at, 0.0),
     };
     let t = progress(frame, job.frames);

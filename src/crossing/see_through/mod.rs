@@ -102,7 +102,7 @@ pub(crate) struct Elsewhere;
 
 /// The camera at the opening shows light as it is. A tone curve here and
 /// another over the whole picture would be two. ([`crate::camera::TONEMAPPING`] is the one.)
-const NO_TONEMAPPING: Tonemapping = Tonemapping::None;
+pub(crate) const NO_TONEMAPPING: Tonemapping = Tonemapping::None;
 
 /// The most pixels the view is drawn with. It is stretched over what of the
 /// opening is on the screen, so close to it it is a little soft.

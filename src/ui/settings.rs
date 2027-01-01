@@ -323,6 +323,21 @@ pub fn settings_ui(
                             .changed();
                     }
                 });
+                let mut mirrors = s.water_mirrors();
+                if ui
+                    .checkbox(&mut mirrors, "Water mirrors the world")
+                    .on_hover_text(if mirrors {
+                        "On: trees, houses and boats are seen in the water. Where this \
+                     machine gets slow the water mirrors the sky alone."
+                    } else {
+                        "Off: water mirrors the sky alone, which spares a slow machine \
+                     some work."
+                    })
+                    .changed()
+                {
+                    s.water_mirror = Some(mirrors);
+                    dirty = true;
+                }
                 dirty |= ui
                     .checkbox(&mut s.see_through, "See through openings")
                     .on_hover_text(if s.see_through {

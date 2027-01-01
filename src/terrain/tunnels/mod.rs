@@ -462,7 +462,7 @@ pub fn sketch(
     let wet = |ring: &way::Ring| {
         let at = place(ring.at, ring.floor);
         water
-            .and_then(|water| water.surface_at(at))
+            .and_then(|water| water.still_at(at))
             .is_some_and(|(_, level)| level > at.y)
     };
     if ends.into_iter().flatten().any(wet) {

@@ -570,6 +570,7 @@ fn live(
     clock: Option<ResMut<SpinClock>>,
     drawn: Option<Res<DrawnEnvironment>>,
     land: Option<Res<crate::terrain::FinishedHeightMap>>,
+    water: Option<Res<crate::water::WaterSurfaces>>,
     cameras: Query<(&Camera, &GlobalTransform), Onlookers>,
     visits: Query<(Entity, &GlobalTransform), Visiting>,
     mut were: Local<bevy::platform::collections::HashMap<Entity, Vec3>>,
@@ -723,7 +724,13 @@ fn live(
                 dweller.height = height;
             }
             dweller.height += (height - dweller.height) * (1.0 - (-12.0 * dt).exp());
-            let place = Vec3::new(mover.at.x, dweller.height, mover.at.y);
+            let mut place = Vec3::new(mover.at.x, dweller.height, mover.at.y);
+            // The waves lift and tip one who floats (#2161).
+            let rides = water
+                .as_ref()
+                .filter(|_| floats)
+                .and_then(|water| water.ride(place, dweller.tall));
+            place.y += rides.map_or(0.0, |(lift, _)| lift);
             let far = eyes
                 .iter()
                 .map(|eye| eye.distance(place))
@@ -733,9 +740,13 @@ fn live(
             if !hidden {
                 at.set_if_neq(Transform {
                     translation: place,
-                    rotation: air.map_or(Quat::from_rotation_y(mover.facing), |air| {
-                        Quat::from_euler(EulerRot::YXZ, mover.facing, -air.nose, -air.bank)
-                    }),
+                    rotation: air.map_or_else(
+                        || {
+                            let tips = rides.map_or(Quat::IDENTITY, |(_, tips)| tips);
+                            tips * Quat::from_rotation_y(mover.facing)
+                        },
+                        |air| Quat::from_euler(EulerRot::YXZ, mover.facing, -air.nose, -air.bank),
+                    ),
                     scale: Vec3::splat(dweller.scale),
                 });
             }

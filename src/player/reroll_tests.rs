@@ -70,7 +70,10 @@ impl RerollBench {
         app.insert_resource(Time::<Fixed>::from_hz(HZ))
             .init_resource::<ButtonInput<KeyCode>>()
             .insert_resource(LiveAvatarRecord(record.clone()))
-            .insert_resource(crate::water::WaterSurfaces { planes: Vec::new() })
+            .insert_resource(crate::water::WaterSurfaces {
+                planes: Vec::new(),
+                ..Default::default()
+            })
             .init_resource::<super::humanoid::JumpQueued>()
             .init_resource::<super::RigHold>()
             .init_resource::<super::AttentionHeld>()

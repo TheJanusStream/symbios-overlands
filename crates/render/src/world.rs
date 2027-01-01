@@ -561,6 +561,10 @@ pub(super) fn resolve_focus(
             }
             None => Vec3::new(0.0, ground(0.0, 0.0), 0.0),
         },
+        Focus::Shore => record
+            .zip(heightmap)
+            .and_then(|(r, h)| super::shore::nearest(r, h))
+            .map_or_else(|| Vec3::new(0.0, ground(0.0, 0.0), 0.0), |shore| shore.at),
         Focus::Settlement => match record.and_then(settlement_centre) {
             Some(c) => Vec3::new(c.x, ground(c.x, c.y), c.y),
             None => Vec3::new(0.0, ground(0.0, 0.0), 0.0),

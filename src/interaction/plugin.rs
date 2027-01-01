@@ -4,18 +4,14 @@
 //! Producer (Phase 0): [`classify_contacts`] builds
 //! [`AvatarContacts`] each frame inside [`ContactProducerSet`].
 //!
-//! Water-wake consumer (Phase 1, revised): a three-stage pipeline
-//! turns contacts into shader displacement -
+//! Water-wake consumer: contacts leave trails and rings on the water, and
+//! the water draws them -
 //!
 //! ```text
 //!   ContactProducerSet
-//!     → tick_perturbations    (age the pool, cull expired, cap)
-//!     → spawn_perturbations   (apply spawn rules from AvatarContacts)
-//!     → feed_water_wakes      (pack live pool into water uniforms)
+//!     → leave_wakes        (the trails and rings, from AvatarContacts)
+//!     → feed_water_wakes   (those of each water, into its uniforms)
 //! ```
-//!
-//! Ticking before spawning means a perturbation spawned this frame
-//! renders at `age = 0` on its first visible frame.
 //!
 //! Everything is gated by [`crate::state::AppState::InGame`] - water
 //! surfaces only exist after the world compiler runs, so the pipeline
@@ -30,11 +26,9 @@ use super::contact::AvatarContacts;
 use super::particle_channel::{
     ParticleDispatchState, particle_dispatcher, retire_transient_emitters,
 };
-use super::perturbation::{
-    PerturbationPool, PerturbationSpawnState, spawn_perturbations, tick_perturbations,
-};
 use super::recipes::ContactRecipeRegistry;
 use super::stains::{WetCarry, setup_stains, update_stains};
+use super::wake::{Wakes, forget_wakes, leave_wakes};
 use super::water_channel::feed_water_wakes;
 
 /// System set the classifier runs in. Consumers configure their
@@ -43,19 +37,13 @@ use super::water_channel::feed_water_wakes;
 #[derive(SystemSet, Debug, Clone, Copy, Hash, PartialEq, Eq)]
 pub struct ContactProducerSet;
 
-/// System set the perturbation pool's tick+spawn run in. The water
-/// consumer (and any future surface consumer that reads the pool)
-/// orders `.after(PerturbationSet)`.
-#[derive(SystemSet, Debug, Clone, Copy, Hash, PartialEq, Eq)]
-pub struct PerturbationSet;
-
 /// The contact effects a driven body raises in an app that is not the game -
 /// the render tool's `--driver` (#1546): the classifier and the particle
 /// bursts it dispatches (a splash on water, the dust a body throws on dry
 /// ground), as [`InteractionPlugin`] registers them but without its
-/// `InGame` gate. Its water wakes, terrain stains, sounds and audio editor stay
-/// out: a render draws no water uniforms of its own and plays nothing. Keep in
-/// step with [`InteractionPlugin`].
+/// `InGame` gate, and the wake it leaves in water. Its terrain stains, sounds
+/// and audio editor stay out: a render plays nothing. Keep in step with
+/// [`InteractionPlugin`].
 #[cfg(not(target_arch = "wasm32"))]
 pub fn register_headless_contacts(app: &mut App) {
     app.init_resource::<AvatarContacts>()
@@ -63,12 +51,16 @@ pub fn register_headless_contacts(app: &mut App) {
         .init_resource::<ContactPersistence>()
         .init_resource::<ContactRecipeRegistry>()
         .init_resource::<ParticleDispatchState>()
+        .init_resource::<Wakes>()
         .add_systems(Update, classify_contacts.in_set(ContactProducerSet))
         .add_systems(
             Update,
             (
                 particle_dispatcher.after(ContactProducerSet),
                 retire_transient_emitters,
+                (leave_wakes, feed_water_wakes)
+                    .chain()
+                    .after(ContactProducerSet),
             ),
         );
 }
@@ -80,8 +72,7 @@ impl Plugin for InteractionPlugin {
         app.init_resource::<AvatarContacts>()
             .init_resource::<PeerVelocityCache>()
             .init_resource::<ContactPersistence>()
-            .init_resource::<PerturbationPool>()
-            .init_resource::<PerturbationSpawnState>()
+            .init_resource::<Wakes>()
             .init_resource::<ContactRecipeRegistry>()
             .init_resource::<ParticleDispatchState>()
             .init_resource::<WetCarry>()
@@ -94,24 +85,16 @@ impl Plugin for InteractionPlugin {
                     .in_set(ContactProducerSet)
                     .run_if(in_state(AppState::InGame)),
             )
-            // Pool simulation: tick (age/cull) strictly before spawn so
-            // new perturbations enter at age 0, both after the producer
-            // so spawn sees this frame's contacts.
+            // The wakes, after the producer so that they are raised by this
+            // frame's contacts, and then handed to the waters.
             .add_systems(
                 Update,
-                (tick_perturbations, spawn_perturbations)
+                (leave_wakes, feed_water_wakes)
                     .chain()
-                    .in_set(PerturbationSet)
                     .after(ContactProducerSet)
                     .run_if(in_state(AppState::InGame)),
             )
-            // Pack the post-spawn pool into water material uniforms.
-            .add_systems(
-                Update,
-                feed_water_wakes
-                    .after(PerturbationSet)
-                    .run_if(in_state(AppState::InGame)),
-            )
+            .add_systems(OnExit(AppState::InGame), forget_wakes)
             // Particle consumer (Phase 2): dispatch contact→burst after
             // the producer so it sees this frame's contacts, and reclaim
             // finished transient emitters so they don't leak.

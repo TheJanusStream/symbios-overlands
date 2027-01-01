@@ -383,8 +383,14 @@ fn the_terrain_the_grass_and_the_parts_keep_within_their_texture_slots() {
     assert_eq!(parts, 1, "weathered.wesl's textures moved");
     assert!(WEBGL2_VIEW + STANDARD_MATERIAL + parts <= GLES_SLOTS);
     assert!(WEBGPU_VIEW + STANDARD_MATERIAL + parts <= WEBGPU_STAGE_TEXTURES);
+    // The water reads its chart, in both its stages, and the picture of the
+    // world it mirrors (#2161).
+    let water = material_textures(&shader("water.wesl"));
+    assert_eq!(water, 2, "water.wesl's textures moved");
+    assert!(WEBGL2_VIEW + STANDARD_MATERIAL + water <= GLES_SLOTS);
+    assert!(WEBGPU_VIEW + STANDARD_MATERIAL + water <= WEBGPU_STAGE_TEXTURES);
     // The epic's other materials bind none of their own.
-    for name in ["sky.wesl", "cloud.wesl", "water.wesl", "wind.wesl"] {
+    for name in ["sky.wesl", "cloud.wesl", "wind.wesl"] {
         assert_eq!(material_textures(&shader(name)), 0, "{name}");
     }
 }

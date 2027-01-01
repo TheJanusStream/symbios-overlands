@@ -261,8 +261,8 @@ pub fn particle_dispatcher(
                 (emitter.start_color, emitter.end_color) = dust_colors_for_albedo(albedo);
             }
 
-            // Determinism is not required for cosmetic particles (same
-            // policy as the perturbation pool); mix avatar + recipe +
+            // Determinism is not required for cosmetic particles (as for
+            // the wakes); mix avatar + recipe +
             // time so concurrent bursts don't share an RNG stream.
             let seed = sample.avatar.to_bits().wrapping_mul(0x9E37_79B9_7F4A_7C15)
                 ^ (idx as u64)

@@ -131,19 +131,18 @@ pub(super) fn draw_water_editor(ui: &mut egui::Ui, surface: &mut WaterSurface, d
         .default_open(false)
         .show(ui, |ui| draw_depth(ui, surface, dirty));
 
-    egui::CollapsingHeader::new("Avatar wakes")
+    egui::CollapsingHeader::new("Wakes")
         .default_open(false)
         .show(ui, |ui| {
             ui.label(
-                "Per-avatar ripples shed by every avatar currently in contact \
-                 with this water plane (local player + remote peers). Strength \
-                 0 disables the effect entirely so existing rooms render \
-                 unchanged.",
+                "What swimmers, waders and boats leave on this water. At \
+                 strength 1, width 3 and length 4 they are as in nature; \
+                 strength 0 is none.",
             );
             fp_slider(ui, "Strength", &mut surface.wake_strength, 0.0, 5.0, dirty);
             fp_slider(
                 ui,
-                "Ripple wavelength (m)",
+                "Width of the waves",
                 &mut surface.wake_ripple_wavelength,
                 0.05,
                 10.0,
@@ -151,7 +150,7 @@ pub(super) fn draw_water_editor(ui: &mut egui::Ui, surface: &mut WaterSurface, d
             );
             fp_slider(
                 ui,
-                "Decay radius (m)",
+                "Length behind the body",
                 &mut surface.wake_decay_radius,
                 0.1,
                 50.0,

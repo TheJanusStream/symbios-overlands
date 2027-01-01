@@ -186,6 +186,13 @@ pub(in crate::items) fn turning(
     hub
 }
 
+/// `part` afloat (#2161): it lies on the waves, `long` metres of it, and is
+/// as solid as it was.
+pub(in crate::items) fn on_the_waves(mut part: Generator, long: f32) -> Generator {
+    part.slide = Some(crate::pds::Slide::on_the_waves(long));
+    part
+}
+
 /// A steady turn, `deg_per_s` degrees a second - [`turning`]'s usual term.
 pub(in crate::items) fn steady(deg_per_s: f32) -> crate::pds::SpinTerm {
     crate::pds::SpinTerm::Constant {

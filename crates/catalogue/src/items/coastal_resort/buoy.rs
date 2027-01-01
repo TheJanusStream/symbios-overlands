@@ -6,7 +6,7 @@
 use std::f32::consts::{FRAC_PI_4, PI, TAU};
 
 use crate::items::util::{
-    boss, cut_round, firm, glow, hoop, id_quat, nest, quat_x, quat_y, thrown,
+    boss, cut_round, firm, glow, hoop, id_quat, nest, on_the_waves, quat_x, quat_y, thrown,
 };
 use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
@@ -214,5 +214,5 @@ fn build_tree() -> Generator {
         starfish(0.075, Coat::Paint(Hue::Rose)).part([-0.46, 0.105, -0.50], quat_x(PI / 2.0)),
     );
     let root = parts.remove(0);
-    nest(root, bound(parts))
+    on_the_waves(nest(root, bound(parts)), 1.2)
 }

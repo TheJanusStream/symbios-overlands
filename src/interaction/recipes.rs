@@ -618,6 +618,7 @@ mod tests {
             world_pos: Vec3::ZERO,
             world_vel: Vec3::new(speed, 0.0, 0.0),
             footprint_radius: 0.5,
+            hull: super::super::locomotion::Hull::UNKNOWN,
             surface: super::super::contact::SurfaceContact::Water {
                 plane_idx: 0,
                 depth: 1.0,
@@ -769,6 +770,7 @@ mod tests {
             world_pos: Vec3::ZERO,
             world_vel: Vec3::new(speed, 0.0, 0.0),
             footprint_radius: 0.5,
+            hull: super::super::locomotion::Hull::UNKNOWN,
             surface: super::super::contact::SurfaceContact::Terrain {
                 material_blend: [1.0, 0.0, 0.0, 0.0],
                 normal: Vec3::Y,
@@ -872,6 +874,7 @@ mod tests {
             world_pos: Vec3::ZERO,
             world_vel: Vec3::new(3.0, 0.0, 0.0),
             footprint_radius: 0.5,
+            hull: super::super::locomotion::Hull::UNKNOWN,
             surface: super::super::contact::SurfaceContact::Water {
                 plane_idx: 0,
                 depth: 1.0,

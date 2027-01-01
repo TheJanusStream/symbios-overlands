@@ -850,6 +850,10 @@ pub struct LocalSettings {
     /// The world behind an opening is seen in it before one goes through
     /// (#2102), as far as this machine keeps up.
     pub see_through: bool,
+    /// The world is seen in the water (#2161), as far as this machine keeps
+    /// up. `None` until somebody chooses: then the build's own,
+    /// [`Self::WATER_MIRRORS`].
+    pub water_mirror: Option<bool>,
     /// The card in this account's first own land (#2079, `ui::own_land`):
     /// whether it is still to come, stands, or was put away for good, and
     /// what is ticked off on it.
@@ -867,6 +871,14 @@ pub struct LocalSettings {
 }
 
 impl LocalSettings {
+    /// Whether water mirrors the world until somebody chooses: it is most of
+    /// the world drawn twice, which a browser does not do by the way.
+    pub const WATER_MIRRORS: bool = !cfg!(target_arch = "wasm32");
+
+    pub fn water_mirrors(&self) -> bool {
+        self.water_mirror.unwrap_or(Self::WATER_MIRRORS)
+    }
+
     /// What the two windows show until somebody chooses another number.
     pub const NEW_WORLDS_SHOWN: u8 = 6;
     pub const NEW_AVATARS_SHOWN: u8 = 9;
@@ -970,6 +982,7 @@ impl Default for LocalSettings {
             sun_shadows: crate::detail::SunShadows::default(),
             ease_off: true,
             see_through: true,
+            water_mirror: None,
             own_land_card: crate::ui::own_land::OwnLandCard::default(),
             avatar_recipes: Vec::new(),
             new_worlds_shown: Self::NEW_WORLDS_SHOWN,

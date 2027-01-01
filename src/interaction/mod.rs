@@ -15,7 +15,7 @@
 //!                                       ┌─────────────────────────────┘
 //!                                       ▼
 //!                  consumer channels (all live):
-//!                  - water shader-impulse feeder   (perturbation pool → water uniforms)
+//!                  - wakes and their feeder        (trails and rings → water uniforms)
 //!                  - particle-burst dispatcher     (transient coloured-quad emitters)
 //!                  - splat-stain stamper           (wet/dust terrain-overlay texture)
 //!                  - projected-decal stamper       (fading surface-aligned quads)
@@ -58,19 +58,19 @@ pub mod cooldown;
 pub mod decal;
 pub mod locomotion;
 pub mod particle_channel;
-pub mod perturbation;
 pub mod plugin;
 pub mod recipes;
 pub mod stains;
+pub mod wake;
 pub mod water_channel;
 
 pub use classifier::TerrainSurfaceQuery;
 pub use contact::{AvatarContacts, ContactPhase, ContactSample, SurfaceContact, SurfaceKind};
 pub use locomotion::{LocomotionFootprint, locomotion_footprint};
 pub use particle_channel::{ParticleDispatchState, TransientEmitter};
-pub use perturbation::{Perturbation, PerturbationKind, PerturbationPool};
 pub use plugin::{ContactProducerSet, InteractionPlugin};
 pub use recipes::{
     ContactEffectRecipe, ContactRecipeRegistry, ContactTrigger, DecalEffectRecipe, ParticleBurst,
 };
 pub use stains::StainsImage;
+pub use wake::Wakes;

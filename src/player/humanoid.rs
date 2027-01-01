@@ -414,7 +414,13 @@ pub fn water_state(
     let Some((_, surface_y)) = water_surfaces.surface_at(feet) else {
         return WaterState::Dry;
     };
-    if feet_y >= surface_y {
+    // Whoever swims goes up and down with the waves. Whoever stands is wet by
+    // the still water: a wave under the floor of a boat, or over the edge of a
+    // jetty, would have them wade and not wade by turns (#2161).
+    let still_y = water_surfaces
+        .still_at(feet)
+        .map_or(surface_y, |(_, level)| level);
+    if feet_y >= if was_swimming { surface_y } else { still_y } {
         return WaterState::Dry;
     }
     let submerged = surface_y - feet_y;
@@ -425,7 +431,9 @@ pub fn water_state(
             depth: surface_y - chassis_y,
         }
     } else {
-        WaterState::Wading { depth: submerged }
+        WaterState::Wading {
+            depth: submerged.max(still_y - feet_y),
+        }
     }
 }
 
@@ -1250,6 +1258,7 @@ mod tests {
                 depth: None,
                 withheld: false,
             }],
+            ..Default::default()
         }
     }
 
@@ -1414,6 +1423,7 @@ mod tests {
                     withheld: false,
                 },
             ],
+            ..Default::default()
         };
         // Inside both - the elevated pond at y=5 wins. With chassis at y=4.5,
         // height 1.8 → feet 3.6 (below 5), head 5.4 (above 5) → wading the
@@ -1486,7 +1496,10 @@ mod speed_change {
         app.init_resource::<JumpQueued>();
         // Nothing held: this harness walks a body, it does not edit one.
         app.init_resource::<crate::player::RigHold>();
-        app.insert_resource(WaterSurfaces { planes: Vec::new() });
+        app.insert_resource(WaterSurfaces {
+            planes: Vec::new(),
+            ..Default::default()
+        });
         app.insert_resource(LiveAvatarRecord(AvatarRecord::wearing("3jzfcijpj2z2a")));
         app.insert_resource(Time::<Fixed>::from_hz(HZ));
         let chassis = app
@@ -2047,7 +2060,10 @@ mod turning {
         app.init_resource::<avian3d::collider_tree::ColliderTrees>();
         app.init_resource::<JumpQueued>();
         app.init_resource::<crate::player::RigHold>();
-        app.insert_resource(WaterSurfaces { planes: Vec::new() });
+        app.insert_resource(WaterSurfaces {
+            planes: Vec::new(),
+            ..Default::default()
+        });
         app.insert_resource(LiveAvatarRecord(record));
         app.insert_resource(Time::<Fixed>::from_hz(HZ));
         app
@@ -3305,6 +3321,7 @@ mod surface {
                 depth: None,
                 withheld: false,
             }],
+            ..Default::default()
         });
         let camera = Transform::from_rotation(Quat::from_rotation_x(-script.pitch));
         app.world_mut().spawn((
@@ -3712,7 +3729,10 @@ mod first_person_facing {
         app.init_resource::<avian3d::collider_tree::ColliderTrees>();
         app.init_resource::<JumpQueued>();
         app.init_resource::<crate::player::RigHold>();
-        app.insert_resource(WaterSurfaces { planes: Vec::new() });
+        app.insert_resource(WaterSurfaces {
+            planes: Vec::new(),
+            ..Default::default()
+        });
         app.insert_resource(LiveAvatarRecord(AvatarRecord::wearing("3jzfcijpj2z2a")));
         app.insert_resource(Time::<Fixed>::from_hz(HZ));
         if looking {
@@ -4030,6 +4050,7 @@ mod beast_on_foot {
                 depth: None,
                 withheld: false,
             }],
+            ..Default::default()
         };
         for family in FAMILIES {
             let record = beast_record(family);
@@ -4503,5 +4524,26 @@ mod beast_on_foot {
                 deepest * 1000.0
             );
         }
+    }
+
+    /// Who stands on the floor of a moored boat, a hand over the still water,
+    /// stands dry while the waves go by under it; who swims goes on swimming
+    /// over every crest and through every trough.
+    #[test]
+    fn a_wave_under_a_floor_wets_nobody() {
+        let (height, mut crests) = (1.8, 0);
+        for k in 0..120 {
+            let water = crate::water::sea::tests::open(k as f32 * 0.25);
+            let feet = Vec3::new(6.0, 3.12, -9.0);
+            let (_, surface) = water.surface_at(feet).expect("there is water");
+            crests += usize::from(surface > feet.y);
+            let state = |was, feet_y: f32| {
+                humanoid_water_state(was, feet_y + 0.9, feet.xz(), height, &water)
+            };
+            assert_eq!(state(false, feet.y), WaterState::Dry);
+            let afloat = state(true, surface - 0.8 * height);
+            assert!(matches!(afloat, WaterState::Swimming { .. }), "{afloat:?}");
+        }
+        assert!(crests > 20, "{crests}");
     }
 }

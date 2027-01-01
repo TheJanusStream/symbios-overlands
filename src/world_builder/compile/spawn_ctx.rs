@@ -332,6 +332,12 @@ pub struct SpawnCtx<'a, 'wc, 'sc, 'wq, 'sq> {
     /// record's word that the part is for looking at. Sensors - a portal's,
     /// a gateway's - keep theirs.
     pub(crate) spinning: bool,
+    /// Where the node being spawned rests, when it rides the waves or hangs
+    /// below one that does (#2161): the entity the riding one hangs under,
+    /// and the node's place from there. A moored boat is solid, and a solid
+    /// that goes up and down with the waves would push at whoever stands in
+    /// it: its colliders lie still, where it rests.
+    pub(crate) at_rest: Option<(Entity, Transform)>,
     /// The clock offset every spinner of the copy being spawned shares -
     /// see [`crate::world_builder::spin::copy_epoch`]. Zero outside a room
     /// placement.

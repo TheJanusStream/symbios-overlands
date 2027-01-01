@@ -248,6 +248,7 @@ pub(crate) fn spawn_detached_tree(
         // Set per node by the dispatch (#1604); a body or a worn prop is no
         // placement's copy, so its spinners share the clock unshifted.
         spinning: false,
+        at_rest: None,
         spin_epoch: 0.0,
         grid_layer: 0,
         individual: 0,

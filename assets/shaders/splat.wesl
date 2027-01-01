@@ -51,10 +51,10 @@ import bevy_pbr::render::{
         apply_normal_mapping,
     },
     pbr_types::{STANDARD_MATERIAL_FLAGS_FLIP_NORMAL_MAP_Y, STANDARD_MATERIAL_FLAGS_FOG_ENABLED_BIT},
-    mesh_view_bindings::view,
+    mesh_view_bindings::{lights, view},
 };
 
-import super::ground_common::{ground_drift, ground_mottle, ground_vary, snow_settled, puddle_at, scree_at, fineness, value_noise, grass_density_seen, carpet_cover, carpet_colour, carpet_normal, carpet_shade, gust_fineness, grass_gust, SNOW_ALBEDO, WET_DARKEN, WET_ROUGHNESS, PUDDLE_DARKEN, PUDDLE_ROUGHNESS, SNOW_ROUGHNESS, WATER_REFLECTANCE, WET_REFLECTANCE_SHARE};
+import super::ground_common::{ground_drift, ground_mottle, ground_vary, snow_settled, puddle_at, scree_at, fineness, value_noise, grass_density_seen, carpet_cover, carpet_colour, carpet_normal, carpet_shade, gust_fineness, grass_gust, sun_web, SNOW_ALBEDO, WET_DARKEN, WET_ROUGHNESS, PUDDLE_DARKEN, PUDDLE_ROUGHNESS, SNOW_ROUGHNESS, WATER_REFLECTANCE, WET_REFLECTANCE_SHARE};
 import super::storm_common::storm_gust;
 @if(!PREPASS_PIPELINE)
 import super::sky_common::far_air;
@@ -352,6 +352,8 @@ fn past_the_edge(uv: vec2<f32>) -> f32 {
 // What is left of the sky's light where no day gets: enough to see that there
 // is a wall (`terrain::tunnels::INSIDE`).
 const INSIDE: f32 = 0.26;
+// How far from the eye the web of sunlight on the bottom is drawn (m).
+const SUN_WEB_ENDS: f32 = 60.0;
 // From this far (m) the sun's shadow ends and would shine on walls deep in
 // the hill: there the dark is said by the day alone.
 const SUN_SHADOW_ENDS: vec2<f32> = vec2<f32>(90.0, 170.0);
@@ -884,6 +886,33 @@ fn fragment(
     var out: FragmentOutput;
     @if(!PREPASS_PIPELINE)
     out.color = apply_pbr_lighting(pbr_input);
+    // --- Sunlight on the bottom (#2161) ----------------------------------
+    // Under water the sun's light lies in a web (`ground_common::sun_web`).
+    // Laid on what is lit already, and never more than twice as bright: in
+    // the shade of a boat there is little to gather.
+    @if(!PREPASS_PIPELINE) {
+        var under = -1.0;
+        if splat_uniforms.moisture_strength > 0.0 {
+            under = splat_uniforms.water_y - in.world_position.y;
+        }
+        if lake_shore > 0.5 {
+            under = max(under, lake_y - in.world_position.y);
+        }
+        let off = distance(view.world_position, in.world_position.xyz);
+        if under > 0.0 && off < SUN_WEB_ENDS && lights.n_directional_lights > 0u {
+            let sun = lights.directional_lights[0];
+            let falls = sun.color.rgb * view.exposure
+                * (max(dot(pbr_input.N, sun.direction_to_light), 0.0) * 0.3183);
+            let web = sun_web(in.world_position.xz, under, globals.time, off * 0.012);
+            let strength = smoothstep(0.03, 0.5, under) * exp(-under * 0.07)
+                * (1.0 - smoothstep(0.5 * SUN_WEB_ENDS, SUN_WEB_ENDS, off));
+            let more = pbr_input.material.base_color.rgb * falls * ((web - 1.0) * strength);
+            out.color = vec4<f32>(
+                clamp(out.color.rgb + more, out.color.rgb * 0.4, out.color.rgb * 2.2),
+                out.color.a,
+            );
+        }
+    }
     @if(VERTEX_UVS_B) {
         @if(!PREPASS_PIPELINE) {
             let far = smoothstep(SUN_SHADOW_ENDS.x, SUN_SHADOW_ENDS.y, distance(view.world_position, in.world_position.xyz));

@@ -1,3 +1,4 @@
+use crate::GizmoCamera;
 use bevy_app::{App, Plugin};
 use bevy_asset::{Asset, AssetId, Handle, RenderAssetUsages, load_internal_asset, uuid_handle};
 use bevy_camera::visibility::RenderLayers;
@@ -13,7 +14,7 @@ use bevy_pbr::{
 };
 use bevy_platform::collections::{HashMap, HashSet};
 use bevy_reflect::{Reflect, TypePath};
-use bevy_render::extract_component::ExtractComponent;
+use bevy_render::extract_component::{ExtractComponent, ExtractComponentPlugin};
 use bevy_render::prelude::*;
 use bevy_render::render_asset::{
     PrepareAssetError, RenderAsset, RenderAssetPlugin, RenderAssets, prepare_assets,
@@ -47,7 +48,10 @@ impl Plugin for TransformGizmoRenderPlugin {
 
         app.register_type::<DrawDataHandles>()
             .init_resource::<DrawDataHandles>()
-            .add_plugins(RenderAssetPlugin::<GizmoBuffers>::default());
+            .add_plugins((
+                RenderAssetPlugin::<GizmoBuffers>::default(),
+                ExtractComponentPlugin::<GizmoCamera>::default(),
+            ));
 
         let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
             return;
@@ -328,13 +332,13 @@ fn queue_transform_gizmos(
     view_key_cache: Res<ViewKeyCache>,
     transform_gizmos: Query<(Entity, &GizmoDrawDataHandle)>,
     transform_gizmo_assets: Res<RenderAssets<GizmoBuffers>>,
-    views: Query<(Entity, &ExtractedView, Option<&RenderLayers>)>,
+    views: Query<(Entity, &ExtractedView, Option<&RenderLayers>), With<GizmoCamera>>,
     mut transparent_render_phases: ResMut<ViewSortedRenderPhases<Transparent3d>>,
 ) {
     let draw_function = draw_functions.read().get_id::<DrawGizmo>().unwrap();
     for (view_entity, view, render_layers) in &views {
-        // Only what looks at the world itself: a camera kept to a layer of
-        // its own - a preview's little stage - shows no handles.
+        // Only the camera they are moved by, whose screen they are laid out
+        // for, and only while it looks at the world itself.
         let world = RenderLayers::default();
         if !render_layers.unwrap_or(&world).intersects(&world) {
             continue;

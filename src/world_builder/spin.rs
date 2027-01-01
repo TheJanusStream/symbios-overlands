@@ -39,6 +39,10 @@
 //!   The slide's and the swell's wind terms read the room's wind as a turn's
 //!   do, and are sampled for it.
 //!
+//! What rides the waves ([`SlideTerm::Waves`], #2161) is laid on the water as
+//! it stands this frame ([`WaterSurfaces::ride`]) after everything else about
+//! its pose, in the world's own up and down.
+//!
 //! **Selection freezes the world.** While an editor has anything selected
 //! ([`SpinHold`], mirrored from the editors), every spinner stands at its
 //! authored pose: a gizmo bakes its target's world pose when it attaches
@@ -73,6 +77,7 @@ use crate::pds::sanitize::limits;
 use crate::pds::slide::{Slide, SlideTerm};
 use crate::pds::spin::{Spin, SpinTerm};
 use crate::pds::swell::{Swell, SwellTerm, axis_factors};
+use crate::water::WaterSurfaces;
 
 /// The span a copy's time offset is drawn from (s): see [`copy_epoch`].
 const COPY_EPOCH_SPAN_S: f64 = 3600.0;
@@ -138,7 +143,9 @@ pub(crate) fn register(app: &mut App, clock: SpinClock) {
         .add_systems(
             PostUpdate,
             (
-                animate_spinners.before(TransformSystems::Propagate),
+                animate_spinners
+                    .after(crate::water::sea::keep_the_tide)
+                    .before(TransformSystems::Propagate),
                 sample_spinner_motion.after(TransformSystems::Propagate),
             ),
         );
@@ -357,6 +364,8 @@ enum Shift {
     /// run it starts, in f64: at UTC's ~1.8e9 s an f32 product has lost
     /// every digit that places the part.
     Belt { speed: f64, length: f64, start: f64 },
+    /// Laid on the waves, reaching so far over them (m).
+    Waves { span: f32 },
 }
 
 impl Shift {
@@ -399,6 +408,7 @@ impl Shift {
                 length: length.0 as f64,
                 start: start.0 as f64,
             },
+            SlideTerm::Waves { span } => Self::Waves { span: span.0 },
             SlideTerm::Unknown => return None,
         })
     }
@@ -582,6 +592,10 @@ pub struct Spinner {
     follows_motion: bool,
     /// Whether any term reads the room's wind.
     reads_wind: bool,
+    /// How far it reaches over the waves it rides (m), where it does.
+    rides: Option<f32>,
+    /// How far the waves have lifted it where it is drawn now (m).
+    lifted: f32,
     /// The angle the rate terms - roll and speed - have turned (rad,
     /// wrapped).
     rolled: f32,
@@ -654,6 +668,10 @@ impl Spinner {
                 .flat_map(|swell| &swell.terms)
                 .any(|t| t.moves() && t.reads_wind());
         let weights = swell.map_or(Vec3::ONE, |swell| Vec3::from_array(swell.held_weights()));
+        let rides = shifts.iter().find_map(|shift| match *shift {
+            Shift::Waves { span } => Some(span),
+            _ => None,
+        });
         Some(Self {
             base,
             axis: spin.map_or(Vec3::Y, |(_, axis)| axis),
@@ -666,6 +684,8 @@ impl Spinner {
             epoch,
             follows_motion,
             reads_wind,
+            rides,
+            lifted: 0.0,
             rolled: 0.0,
             steered: 0.0,
             motion: Motion::default(),
@@ -756,7 +776,7 @@ impl Spinner {
                     length,
                     start,
                 } => offset += belt(speed * calm as f64, length, start, t) as f64,
-                Shift::Wind { .. } => {}
+                Shift::Wind { .. } | Shift::Waves { .. } => {}
             }
         }
         let mut amount = 0.0_f64;
@@ -875,6 +895,7 @@ impl Spinner {
     fn settle(&mut self) {
         self.rolled = 0.0;
         self.steered = 0.0;
+        self.lifted = 0.0;
         for turn in &mut self.turns {
             turn.settle();
         }
@@ -983,6 +1004,38 @@ impl Spinner {
         }
     }
 
+    /// `pose` laid on the waves, for a node that rides them and stands at
+    /// `global`: up or down with the water under it, and leaning as that
+    /// does. As it is where there is no water, where it rests on something
+    /// over it ([`Slide::afloat_within`]), and before the first sample, until
+    /// which its parent's frame is unknown.
+    fn on_the_waves(
+        &mut self,
+        mut pose: Transform,
+        global: &GlobalTransform,
+        water: &WaterSurfaces,
+    ) -> Transform {
+        let Some(span) = self.rides.filter(|_| self.motion.last.is_some()) else {
+            return pose;
+        };
+        let rests = global.translation() - Vec3::Y * std::mem::take(&mut self.lifted);
+        let afloat = water
+            .still_at(rests)
+            .is_some_and(|(_, level)| (rests.y - level).abs() <= Slide::afloat_within(span));
+        let Some((lift, lean)) = water.ride(rests, span).filter(|_| afloat) else {
+            return pose;
+        };
+        let parent = self.motion.frame * self.base.rotation.inverse();
+        // An ancestor's scale stretches what is written here.
+        let stretch = global.scale().y / pose.scale.y;
+        if stretch.is_finite() && stretch > 1.0e-3 {
+            pose.translation += parent.inverse() * Vec3::Y * (lift / stretch);
+            self.lifted = lift;
+        }
+        pose.rotation = parent.inverse() * lean * parent * pose.rotation;
+        pose
+    }
+
     /// The node's pose turned by `angle`, slid `offset` metres along its
     /// slide axis and swollen by `amount`. A channel without terms keeps the
     /// authored value untouched, so a part that only turns keeps its place
@@ -1020,6 +1073,7 @@ pub(crate) fn animate_spinners(
     hold: Res<SpinHold>,
     settings: Option<Res<crate::state::LocalSettings>>,
     wind: Option<Res<crate::wind::VegetationWind>>,
+    water: Option<Res<WaterSurfaces>>,
     cameras: Query<(&Camera, &GlobalTransform)>,
     mut spinners: Query<
         (
@@ -1102,7 +1156,11 @@ pub(crate) fn animate_spinners(
         }
         // Written only when it moved: a change tick is a promise that
         // something changed (a still belt, a held clock).
-        tf.set_if_neq(spinner.posed(angle, offset, amount));
+        let mut pose = spinner.posed(angle, offset, amount);
+        if let Some(water) = &water {
+            pose = spinner.on_the_waves(pose, global, water);
+        }
+        tf.set_if_neq(pose);
     }
 }
 
@@ -1119,7 +1177,7 @@ pub(crate) fn sample_spinner_motion(
         return;
     }
     for (mut spinner, global, child_of) in &mut spinners {
-        if !spinner.follows_motion && !spinner.reads_wind {
+        if !spinner.follows_motion && !spinner.reads_wind && spinner.rides.is_none() {
             continue;
         }
         let parent = frames
@@ -2525,5 +2583,30 @@ mod tests {
                 "{swell:?}: the bound is tight: {widest} {peak}"
             );
         }
+    }
+
+    /// A boat on the water goes with the waves; the same boat hauled out on a
+    /// jetty, or hung in a crane, stays where it stands.
+    #[test]
+    fn only_what_lies_on_the_water_rides_it() {
+        let moves = |y: f32| {
+            let base = Transform::from_xyz(6.0, y, -9.0);
+            let mut boat = Spinner::build(None, Some(&Slide::on_the_waves(5.0)), None, base, 0.0)
+                .expect("moves");
+            boat.motion.last = Some((base.translation, Quat::IDENTITY));
+            let mut drawn = base;
+            (0..120)
+                .map(|k| {
+                    let water = crate::water::sea::tests::open(k as f32 * 0.25);
+                    drawn = boat.on_the_waves(base, &drawn.into(), &water);
+                    (drawn.translation.y - y).abs()
+                })
+                .fold(0.0, f32::max)
+        };
+        // The water's level is 3 m.
+        assert!(moves(3.0) > 0.2, "{}", moves(3.0));
+        assert!(moves(3.4) > 0.2, "{}", moves(3.4));
+        assert!(moves(4.5) < 1.0e-6, "{}", moves(4.5));
+        assert!(moves(12.0) < 1.0e-6, "{}", moves(12.0));
     }
 }

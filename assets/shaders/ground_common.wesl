@@ -372,3 +372,53 @@ fn fineness(size: f32, distance: f32, facing: f32) -> f32 {
 fn gust_fineness(distance: f32, facing: f32) -> f32 {
     return fineness(30.0, distance, facing);
 }
+
+// --- Sunlight on the bottom (#2161) ----------------------------------------
+// Waves are lenses: each piece of the surface sends its light a little aside,
+// and where the pieces' light falls together the bottom shows a web of bright
+// lines. Each of these is one small wave: the way it runs (xy, times its
+// waves per metre), its phase, and how fast that turns (1/s).
+const SUN_WAVES: i32 = 7;
+const SUN_WAVE: array<vec4<f32>, 7> = array<vec4<f32>, 7>(
+    vec4<f32>(2.01, 0.62, 0.0, 1.59),
+    vec4<f32>(-0.95, 2.42, 1.7, 1.77),
+    vec4<f32>(-3.02, -0.69, 4.0, 1.93),
+    vec4<f32>(-0.93, -3.58, 2.2, 2.11),
+    vec4<f32>(3.16, -2.92, 5.1, 2.27),
+    vec4<f32>(-4.37, 2.82, 0.8, 2.50),
+    vec4<f32>(3.49, 5.01, 3.3, 2.71),
+);
+
+// How far a wave's slope sends its light, in the waves' own measure, at most.
+const SUN_BENDS: f32 = 0.2;
+
+// How bright the bottom at world `xz` is under `depth` metres of water, as a
+// share of what would fall there were the water flat: 1 on the whole. `blur`
+// is how much of the web's fineness is lost (0 none, 1 and more all of it).
+fn sun_web(xz: vec2<f32>, depth: f32, clock: f32, blur: f32) -> f32 {
+    let bends = SUN_BENDS * smoothstep(0.0, 1.1, depth);
+    // Where on the surface the light here came through.
+    var at = xz;
+    for (var go = 0; go < 2; go = go + 1) {
+        var slope = vec2<f32>(0.0);
+        for (var i = 0; i < SUN_WAVES; i = i + 1) {
+            let w = SUN_WAVE[i];
+            let k = dot(w.xy, w.xy);
+            slope = slope + w.xy * (cos(dot(w.xy, at) + w.z - w.w * clock) / (sqrt(k) * sqrt(sqrt(k))));
+        }
+        at = xz - bends * slope;
+    }
+    // How the surface is curved there, and so how its light is drawn together.
+    var curve = vec3<f32>(0.0);
+    for (var i = 0; i < SUN_WAVES; i = i + 1) {
+        let w = SUN_WAVE[i];
+        let k = dot(w.xy, w.xy);
+        curve = curve - vec3<f32>(w.x * w.x, w.y * w.y, w.x * w.y)
+            * (sin(dot(w.xy, at) + w.z - w.w * clock) / (sqrt(k) * sqrt(sqrt(k))));
+    }
+    let spread = (1.0 + bends * curve.x) * (1.0 + bends * curve.y)
+        - bends * bends * curve.z * curve.z;
+    // The sun is no point, and the deeper the softer its picture.
+    let soft = 0.13 + 0.02 * max(depth, 0.0) + blur;
+    return inverseSqrt(spread * spread + soft * soft) * inverseSqrt(1.0 / (1.0 + soft * soft));
+}

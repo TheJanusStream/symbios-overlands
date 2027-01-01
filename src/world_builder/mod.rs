@@ -219,6 +219,8 @@ pub fn register_headless_spawn(app: &mut App) {
     // the render tool steps that clock by hand, so a clip's frame `k` shows
     // every spinner at `k / fps` seconds on every run.
     spin::register(app, spin::SpinClock::Scene);
+    // The sea's chart and its waves' time (#2161).
+    crate::water::sea::register(app);
     // The world's banner (#1783), so a render shows it as the game does.
     crate::banner::register(app);
     // And the words on its signs (#2084).
@@ -617,6 +619,7 @@ pub struct WorldBuilderPlugin;
 
 impl Plugin for WorldBuilderPlugin {
     fn build(&self, app: &mut App) {
+        crate::water::sea::register(app);
         app.add_plugins(MaterialPlugin::<WaterMaterial>::default())
             // Content-fingerprinted procedural-texture dedup, consulted by
             // `build_procedural_material` before dispatching a bake and

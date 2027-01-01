@@ -153,7 +153,8 @@ fn draw_section(
     weak(
         ui,
         "Paused while anything is selected - deselect to watch it. A sliding \
-         part, and everything below it, has no collision, and the copies of \
+         part, and everything below it, has no collision (one that only lies \
+         on the waves keeps it), and the copies of \
          an instance set do not slide. Effects Reduced moves it half as far \
          (a belt at half speed), Off not at all.",
     );
@@ -325,6 +326,25 @@ fn draw_term(ui: &mut egui::Ui, term: &mut SlideTerm, max_dim: f32, dirty: &mut 
                  inside something so the jump back is never seen.",
             );
         }
+        SlideTerm::Waves { span } => {
+            grid_number(
+                ui,
+                "Reaches",
+                span,
+                0.0..=max_dim,
+                0.05,
+                " m",
+                "How long it is over the water. Waves shorter than that pass \
+                 under it: a ship lies quieter than a buoy.",
+                dirty,
+            );
+            weak(
+                ui,
+                "On the water it lies in, up and down with the waves and \
+                 leaning as they do, whatever the axis. It stays solid, where \
+                 it rests. On dry ground it lies still.",
+            );
+        }
         SlideTerm::Unknown => {
             unrecognised_value_line(ui, "slide term", Some("it moves nothing here"));
         }
@@ -387,6 +407,7 @@ fn term_help(kind: &str) -> &'static str {
         "Wind" => "Move in the world's wind: a hanging sign drifting, a swaying lantern.",
         "Bounce" => "Hop and land again: a bouncing ball, a hopping frog.",
         "Belt" => "Ride along and start again: crates on a conveyor.",
+        "Waves" => "Lie on the waves: a moored boat, a buoy, a raft.",
         _ => "",
     }
 }

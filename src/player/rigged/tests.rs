@@ -2418,6 +2418,7 @@ fn swam(pace: f32) -> (bool, f32) {
             depth: None,
             withheld: false,
         }],
+        ..Default::default()
     });
     let chassis = app
         .world_mut()

@@ -36,6 +36,11 @@ struct PrecipitationUniforms {
     // The sky's light on what falls, linear RGB as the sky is drawn; w how
     // stormy (#1684).
     light: vec4<f32>,
+    // Under water (#2161): x the share of the quads that are its specks (0 in
+    // the volume of what falls), y where its surface is, z how much of a view
+    // a metre of it takes (1/m), w 1 while the eye is under it: then nothing
+    // falls any further than to that surface.
+    under: vec4<f32>,
 };
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> weather: PrecipitationUniforms;
@@ -97,6 +102,20 @@ const RAIN_KEY: f32 = 0.015;
 const SNOW_SKY: f32 = 0.95;
 const SNOW_KEY: f32 = 0.15;
 
+// Adrift in the water (#2161): the volume of its specks across (m), how wide
+// one is (m), how far it swings and how opaque it is; and the shafts of light
+// that come in through the waves: the first so many of the ranks are one
+// each, in a volume so far across, so long and so wide (m), so bright.
+const SPECKS_ACROSS: f32 = 9.0;
+const SPECK_SIZE: f32 = 0.009;
+const SPECK_SWINGS: f32 = 0.22;
+const SPECK_ALPHA: f32 = 0.34;
+const SHAFTS: f32 = 0.012;
+const SHAFTS_ACROSS: f32 = 22.0;
+const SHAFT_LONG: f32 = 9.0;
+const SHAFT_WIDE: vec2<f32> = vec2<f32>(0.12, 0.7);
+const SHAFT_ALPHA: f32 = 0.085;
+
 struct Vertex {
     // Where the quad starts in the volume, 0 to 1 across, up and along.
     @location(0) start: vec3<f32>,
@@ -109,12 +128,102 @@ struct Vertex {
 struct Out {
     @builtin(position) position: vec4<f32>,
     @location(0) corner: vec2<f32>,
-    // x: 1 a flake, 0 a streak; y: how opaque.
+    // x: 1 a flake, 0 a streak; y: how opaque; z: 1 a shaft of light.
     @location(1) look: vec4<f32>,
 };
 
+// `p` in the volume `size` round `middle` that repeats through the world.
+fn wrapped_round(p: vec3<f32>, middle: vec3<f32>, size: vec3<f32>) -> vec3<f32> {
+    let rel = p - middle + size * 0.5;
+    return rel - size * floor(rel / size) - size * 0.5;
+}
+
+// What drifts in the water round an eye under it: specks, and the light's
+// shafts (#2161). Nothing falls here, so `fall.xy` is the way the sun's light
+// runs in the water, across, and `light.w` how bright the shafts are.
+fn adrift(v: Vertex) -> Out {
+    var out: Out;
+    out.corner = v.corner;
+    out.look = vec4<f32>(0.0);
+    out.position = vec4<f32>(0.0, 0.0, 2.0, 1.0);
+    let t = globals.time;
+    let eye = view.world_position;
+    let level = weather.under.y;
+    let phase = v.data.w * 6.2831853;
+    if v.data.x >= weather.under.x {
+        return out;
+    }
+    if v.data.x < SHAFTS {
+        let bright = weather.light.w;
+        if bright <= 0.0 {
+            return out;
+        }
+        let aside = weather.fall.xy;
+        let down = vec3<f32>(aside.x, -sqrt(max(1.0 - dot(aside, aside), 0.01)), aside.y);
+        let size = vec3<f32>(SHAFTS_ACROSS);
+        let start = v.start * size + vec3<f32>(0.25 * t * (v.data.z - 0.5), 0.0, 0.25 * t * (v.data.w - 0.5));
+        let wrapped = wrapped_round(start, eye, size);
+        let top = vec3<f32>(eye.x + wrapped.x, level, eye.z + wrapped.z);
+        // Turned about itself to face the eye.
+        let middle = top + down * (0.5 * SHAFT_LONG);
+        var across = cross(down, eye - middle);
+        across = across / max(length(across), 1.0e-3);
+        let wide = mix(SHAFT_WIDE.x, SHAFT_WIDE.y, v.data.y * v.data.y);
+        // Wider further down, as light from a wave spreads.
+        let at = top + down * ((1.0 - v.corner.y) * SHAFT_LONG)
+            + across * ((v.corner.x - 0.5) * wide * (1.6 - 0.6 * v.corner.y));
+        let flat_way = length(wrapped.xz);
+        let swells = 0.5 + 0.5 * sin(t * (0.5 + 0.9 * v.data.z) + phase);
+        out.position = position_world_to_clip(at);
+        out.look = vec4<f32>(
+            0.0,
+            SHAFT_ALPHA * swells * bright
+                * smoothstep(0.6, 2.5, flat_way)
+                * (1.0 - smoothstep(0.3 * SHAFTS_ACROSS, 0.5 * SHAFTS_ACROSS, flat_way))
+                * exp(-weather.under.z * flat_way),
+            1.0,
+            0.0,
+        );
+        return out;
+    }
+    let size = vec3<f32>(SPECKS_ACROSS);
+    var p = v.start * size;
+    p += vec3<f32>(weather.fall.z * 0.03, -0.012, weather.fall.w * 0.03) * t;
+    p += SPECK_SWINGS * vec3<f32>(
+        sin(t * 0.31 + phase),
+        0.6 * sin(t * 0.43 + phase * 1.9),
+        sin(t * 0.27 + phase * 2.7 + 1.1),
+    );
+    let wrapped = wrapped_round(p, eye, size);
+    let centre = eye + wrapped;
+    if centre.y > level - 0.05 {
+        return out;
+    }
+    let dist = length(wrapped);
+    let pixel = dist * 2.0 / (view.clip_from_view[1][1] * view.viewport.w);
+    let own = SPECK_SIZE * (0.35 + 1.1 * v.data.y * v.data.y);
+    let drawn = max(own, pixel * 1.5);
+    let right = view.world_from_view[0].xyz;
+    let up = view.world_from_view[1].xyz;
+    let at = centre + (right * (v.corner.x - 0.5) + up * (v.corner.y - 0.5)) * drawn;
+    out.position = position_world_to_clip(at);
+    out.look = vec4<f32>(
+        1.0,
+        SPECK_ALPHA * (own / drawn) * (own / drawn)
+            * smoothstep(0.25, 0.8, dist)
+            * (1.0 - smoothstep(0.35 * SPECKS_ACROSS, 0.5 * SPECKS_ACROSS, dist))
+            * exp(-weather.under.z * dist),
+        0.0,
+        0.0,
+    );
+    return out;
+}
+
 @vertex
 fn vertex(v: Vertex) -> Out {
+    if weather.under.x > 0.0 && view.clip_from_view[3].w != 1.0 {
+        return adrift(v);
+    }
     var out: Out;
     out.corner = v.corner;
     out.look = vec4<f32>(0.0);
@@ -152,7 +261,7 @@ fn vertex(v: Vertex) -> Out {
     let centre = middle + wrapped;
     // Under a roof, or inside a wall (#1685): folded away, as one ranked
     // out is.
-    if sheltered(centre) {
+    if sheltered(centre) || (weather.under.w > 0.0 && centre.y < weather.under.y) {
         out.position = vec4<f32>(0.0, 0.0, 2.0, 1.0);
         return out;
     }
@@ -214,7 +323,13 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     if lights.n_directional_lights > 0u {
         key = lights.directional_lights[0].color.rgb * view.exposure;
     }
+    if in.look.z > 0.0 {
+        // A shaft of light: soft to its sides, gone at its lower end.
+        let soft = 1.0 - c.x * c.x;
+        let along = in.corner.y * smoothstep(1.0, 0.94, in.corner.y);
+        return vec4<f32>(weather.light.rgb * 1.5 + key * 0.05, soft * soft * along * in.look.y);
+    }
     let colour = weather.light.rgb * mix(RAIN_SKY, SNOW_SKY, flake)
-        + key * mix(RAIN_KEY, SNOW_KEY, flake);
+        + key * mix(RAIN_KEY, SNOW_KEY * (1.0 - 0.7 * weather.under.x), flake);
     return vec4<f32>(colour, shape * in.look.y);
 }

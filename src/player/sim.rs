@@ -671,9 +671,12 @@ impl WalkBench {
             )
                 .chain(),
         );
-        app.insert_resource(crate::water::WaterSurfaces { planes: Vec::new() })
-            .init_resource::<super::humanoid::JumpQueued>()
-            .init_resource::<super::RigHold>();
+        app.insert_resource(crate::water::WaterSurfaces {
+            planes: Vec::new(),
+            ..Default::default()
+        })
+        .init_resource::<super::humanoid::JumpQueued>()
+        .init_resource::<super::RigHold>();
         Self {
             app,
             body,
@@ -844,6 +847,7 @@ pub fn frame_rate_app(
             })
             .into_iter()
             .collect(),
+        ..Default::default()
     })
     .init_resource::<super::humanoid::JumpQueued>()
     .init_resource::<super::RigHold>()

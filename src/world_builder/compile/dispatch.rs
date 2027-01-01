@@ -159,14 +159,21 @@ pub fn spawn_generator(
     // A node that turns, slides or swells takes everything below it out of
     // the physics (#1604, #1935) - restored here, on the way back up, rather
     // than in the node, for the same reason.
-    let spinning = ctx.spinning;
-    ctx.spinning |= generator.animates();
+    let (spinning, at_rest) = (ctx.spinning, ctx.at_rest);
+    let rides = generator.only_rides();
+    ctx.at_rest = match (at_rest, parent) {
+        (Some((holder, at)), _) => Some((holder, at * transform)),
+        (None, Some(parent)) if rides && !spinning => Some((parent, transform)),
+        _ => None,
+    };
+    ctx.spinning |= generator.animates() && !(rides && ctx.at_rest.is_some());
     // The node's own world frame (#1949), for the same reason again.
     let frame = ctx.frame;
     ctx.frame = frame.map(|frame| frame * transform);
     let entity = spawn_node(ctx, generator, base_ref, path, transform, parent);
     ctx.frame = frame;
     ctx.spinning = spinning;
+    ctx.at_rest = at_rest;
     ctx.copy.leave_node(saved);
     entity
 }
@@ -612,6 +619,24 @@ pub(crate) fn is_node_of(key: &str, base_ref: &str) -> bool {
         .is_some_and(|below| below.is_empty() || below.starts_with('/'))
 }
 
+/// Give `entity` its `collider`: itself, or - where it rides the waves - a
+/// body of nothing else beside what it rides, at the place it rests (#2161).
+pub(crate) fn make_solid(
+    ctx: &mut SpawnCtx<'_, '_, '_, '_, '_>,
+    entity: Entity,
+    collider: avian3d::prelude::Collider,
+) {
+    match ctx.at_rest {
+        None => {
+            ctx.commands.entity(entity).insert(collider);
+        }
+        Some((holder, at)) => {
+            ctx.commands.spawn((at, collider, ChildOf(holder)));
+            *ctx.entities_spawned = ctx.entities_spawned.saturating_add(1);
+        }
+    }
+}
+
 /// Spawn a parametric primitive entity: build its mesh (with vertex torture
 /// when configured), pair it with a PBR material handle, and attach the
 /// matching collider if the node is solid. Always carries `RoomEntity` so
@@ -744,10 +769,10 @@ fn spawn_primitive_entity(
         // detaches it from its anchor hierarchy.
         cmd.insert((RoomEntity, PlacementUnit(ctx.placement_index)));
     }
-    if let Some(collider) = collider {
-        cmd.insert(collider);
-    }
     let root = cmd.id();
+    if let Some(collider) = collider {
+        make_solid(ctx, root, collider);
+    }
     if let Some(mesh) = own_part {
         ctx.note_part(root, &mesh, &Transform::IDENTITY);
     }
