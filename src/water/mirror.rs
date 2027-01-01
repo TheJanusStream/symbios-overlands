@@ -32,6 +32,7 @@ use crate::camera::IsWorldCamera;
 use crate::crossing::see_through::{Elsewhere, NO_TONEMAPPING};
 use crate::detail::Drawn;
 use crate::grass::GrassMaterial;
+use crate::grass::flowers::FlowerMaterial;
 use crate::weather::precipitation::PrecipitationMaterial;
 
 /// The eye under the water.
@@ -291,6 +292,7 @@ pub(crate) fn spare_the_mirror(
         Or<(
             With<MeshMaterial3d<WaterMaterial>>,
             With<MeshMaterial3d<GrassMaterial>>,
+            With<MeshMaterial3d<FlowerMaterial>>,
             With<MeshMaterial3d<PrecipitationMaterial>>,
             With<Murk>,
         )>,

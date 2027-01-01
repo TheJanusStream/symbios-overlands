@@ -32,6 +32,7 @@ use bevy_symbios_ground::HeightMap;
 use geodata::berlin::{Dedication, StreetAxis};
 use geodata::request::Bbox;
 
+use super::city::Edge;
 use crate::urban::{Chain, Dims, RoadParts};
 
 /// How far over the water's level a bridge's ground is held (m): about the
@@ -130,12 +131,16 @@ impl Streets {
 }
 
 impl Streets {
-    /// Every segment of the drawn carriageways, in the core's `frame`.
-    pub(crate) fn segments(&self, frame: CoreFrame) -> Vec<((f32, f32), (f32, f32))> {
+    /// Every segment of the drawn carriageways, in the core's `frame`, and
+    /// half its deck's width.
+    pub(crate) fn segments(&self, frame: CoreFrame) -> Vec<Edge> {
         let mut segments = Vec::new();
-        for line in self.drawn().flat_map(|axis| &axis.lines) {
-            let pts: Vec<(f32, f32)> = line.iter().map(|&p| frame.local(p)).collect();
-            segments.extend(pts.windows(2).map(|w| (w[0], w[1])));
+        for axis in self.drawn() {
+            let half = half_width(axis);
+            for line in &axis.lines {
+                let pts: Vec<(f32, f32)> = line.iter().map(|&p| frame.local(p)).collect();
+                segments.extend(pts.windows(2).map(|w| (w[0], w[1], half)));
+            }
         }
         segments
     }

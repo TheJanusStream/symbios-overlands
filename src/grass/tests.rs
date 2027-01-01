@@ -11,7 +11,7 @@ use avian3d::prelude::ColliderAabb;
 
 /// Ordered `(name, type)` pairs of a `struct <name> { .. }` block in WGSL
 /// source, ignoring comments and blank lines.
-fn wgsl_fields(src: &str, struct_name: &str) -> Vec<(String, String)> {
+pub(super) fn wgsl_fields(src: &str, struct_name: &str) -> Vec<(String, String)> {
     let head = format!("struct {struct_name} {{");
     let start = src.find(&head).expect("struct not found in shader") + head.len();
     let body = &src[start..start + src[start..].find("};").expect("unterminated struct")];
@@ -34,11 +34,14 @@ fn wgsl_fields(src: &str, struct_name: &str) -> Vec<(String, String)> {
 /// runtime. The same holds for the tile size the shader turns tiles by.
 #[test]
 fn wgsl_block_mirrors_the_rust_one() {
-    let src = std::fs::read_to_string(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/assets/shaders/grass.wesl"
-    ))
-    .expect("grass.wesl is a tracked asset");
+    let read = |name: &str| {
+        std::fs::read_to_string(format!(
+            "{}/assets/shaders/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap_or_else(|_| panic!("{name} is a tracked asset"))
+    };
+    let src = read("grass.wesl");
     let expected = [
         ("base", "vec4<f32>"),
         ("tip", "vec4<f32>"),
@@ -53,14 +56,15 @@ fn wgsl_block_mirrors_the_rust_one() {
         ("weather", "vec4<f32>"),
         ("shape", "vec4<f32>"),
     ];
-    let actual = wgsl_fields(&src, "GrassUniforms");
+    // The block the flowers' shader reads too (#2163).
+    let actual = wgsl_fields(&read("grass_common.wesl"), "GrassUniforms");
     let actual: Vec<(&str, &str)> = actual
         .iter()
         .map(|(n, t)| (n.as_str(), t.as_str()))
         .collect();
     assert_eq!(
         actual, expected,
-        "grass.wesl's GrassUniforms drifted from the Rust block"
+        "grass_common.wesl's GrassUniforms drifted from the Rust block"
     );
     assert_eq!(GrassUniforms::min_size().get(), 288);
     assert!(
@@ -116,7 +120,7 @@ fn a_body_parts_the_grass_over_its_footprint() {
 
 /// A flat 129 x 129 ground of 1 m cells (128 m across, -64..64 m), its
 /// cover drawn, a camera standing at `eye`, and the grass at `quality`.
-fn field_app(quality: GrassQuality, eye: Vec3) -> App {
+pub(super) fn field_app(quality: GrassQuality, eye: Vec3) -> App {
     field_app_on(129, quality, eye)
 }
 
@@ -151,6 +155,7 @@ fn field_app_on(vertices: usize, quality: GrassQuality, eye: Vec3) -> App {
         maxima: None,
         cover,
         mask: CoverMask::open(frame.cover_texels as usize, texel, Vec2::splat(-frame.half)),
+        built: CoverMask::open(frame.cover_texels as usize, texel, Vec2::splat(-frame.half)),
         shelter,
         shelter_map: crate::ground_cover::ShelterMap::open(
             frame.cover_texels as usize,
@@ -667,13 +672,23 @@ fn the_grass_and_the_ground_read_one_field() {
         );
     }
     for shader in ["grass.wesl", "splat.wesl"] {
-        let src = read(shader);
-        let import = src
+        // What the blades share with the flowers among them (#2163), the
+        // settled snow and the puddles of it, is their common file's.
+        let src = if shader == "grass.wesl" {
+            read(shader) + &read("grass_common.wesl")
+        } else {
+            read(shader)
+        };
+        let imports: Vec<&str> = src
             .lines()
-            .find(|l| l.starts_with("import super::ground_common::{"))
-            .unwrap_or_else(|| panic!("{shader} imports ground_common.wesl"));
+            .filter(|l| l.starts_with("import super::ground_common::{"))
+            .collect();
+        assert!(!imports.is_empty(), "{shader} imports ground_common.wesl");
         for field in fields {
-            assert!(import.contains(field), "{shader} takes {field} from it");
+            assert!(
+                imports.iter().any(|l| l.contains(field)),
+                "{shader} takes {field} from it"
+            );
             let call = format!("{field}(");
             assert!(
                 src.lines()
@@ -939,6 +954,34 @@ fn a_clumpier_grass_reads_the_tiles_density_anew() {
         before[&key],
         after[&key]
     );
+}
+
+/// A square that lies in several of the weights' cells takes the most any of
+/// them has: a tile of flowers, three metres wide, begins where it likes, and
+/// one that begins on bare ground may end in a meadow (#2163).
+#[test]
+fn a_square_across_two_cells_reads_both() {
+    let mut app = field_app(GrassQuality::High, Vec3::new(0.0, 1.7, 0.0));
+    let mut profile = super::profile::derived_profile(&auto_world());
+    profile.layer_density = [1.0, 0.0, 0.0, 0.0];
+    // Grass from 11 m east of the middle on, past all a cell reads of the next.
+    let texels: Vec<[u8; 4]> = (0..129 * 129)
+        .map(|i| match i % 129 {
+            75.. => [255, 0, 0, 0],
+            _ => [0, 255, 0, 0],
+        })
+        .collect();
+    let mut ground = app.world_mut().resource_mut::<GroundCover>();
+    ground.maxima = Some(std::sync::Arc::new(
+        crate::ground_cover::weight_maxima::WeightMaxima::of(&texels, 129, 129, 128.0),
+    ));
+    let density = |x: f32, side: f32| density_in(&ground, Some(&profile), Vec2::new(x, 1.0), side);
+    assert_eq!(density(2.0, 3.0), 0.0, "bare");
+    assert!(density(9.0, 3.0) > 0.5, "one cell");
+    assert!(density(5.5, 6.0) > 0.5, "from bare ground into it");
+    assert_eq!(density(5.0, 3.0), 0.0, "up to where its cell begins");
+    assert_eq!(density(0.0, 8.0), 0.0);
+    assert!(density(0.0, 16.0) > 0.5, "whole cells");
 }
 
 /// The ground shows flowers only as the blades grow them: a share with no

@@ -359,6 +359,7 @@ const AVATARS: &str = "Avatars to wear";
 const WEAR: &str = "Things to wear";
 const WORLDS: &str = "Whole worlds";
 const LIVES: &str = "More who live here";
+const YARDS: &str = "For squares and yards";
 
 /// The shelf and heading `thing` stands under, and where among the rest.
 fn place_of(thing: Thing) -> (Shelf, &'static str, (usize, usize)) {
@@ -380,6 +381,7 @@ fn place_of(thing: Thing) -> (Shelf, &'static str, (usize, usize)) {
             (None, StructureRole::Attachment) => (Shelf::Vehicles, WEAR, 1),
             (None, StructureRole::Port) => (Shelf::Vehicles, PORTS, 90),
             (None, StructureRole::Dweller) => (Shelf::Life, LIVES, 90),
+            (None, StructureRole::Yard) => (Shelf::Furniture, YARDS, 1),
             (None, StructureRole::Tool) => (Shelf::Games, MORE_GAMES, 90),
             (None, StructureRole::Prop) => (Shelf::Furniture, THINGS, 0),
             (None, StructureRole::Secondary) => (Shelf::Houses, BUILDINGS, 51),

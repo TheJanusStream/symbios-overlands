@@ -703,6 +703,32 @@ pub struct DefaultLanding {
 }
 
 impl DefaultLanding {
+    /// Within the bounds of a portal's `target_pos` (#745), its turn within a
+    /// circle and its pitch within the camera's.
+    pub(crate) fn sanitize(&mut self) {
+        let cf = |v: f32, lo: f32, hi: f32| if v.is_finite() { v.clamp(lo, hi) } else { 0.0 };
+        self.pos.0[0] = cf(self.pos.0[0], -10_000.0, 10_000.0);
+        self.pos.0[1] = cf(self.pos.0[1], -10_000.0, 10_000.0);
+        if let Some(y) = &mut self.y {
+            y.0 = cf(y.0, -1_000.0, 10_000.0);
+        }
+        self.yaw_deg.0 = if self.yaw_deg.0.is_finite() {
+            self.yaw_deg.0.rem_euclid(360.0)
+        } else {
+            0.0
+        };
+        // Within the orbit camera's own pitch range, to the whole degree
+        // ([`DefaultLanding::pitch_range_deg`]); a pitch that is no number
+        // keeps the camera's rest.
+        self.pitch_deg = self
+            .pitch_deg
+            .filter(|pitch| pitch.0.is_finite())
+            .map(|pitch| {
+                let range = DefaultLanding::pitch_range_deg();
+                Fp(pitch.0.clamp(*range.start(), *range.end()))
+            });
+    }
+
     /// The arrival camera pitches a landing may set, degrees (#1777): the
     /// orbit camera's own range (`config::camera`) to the whole degree
     /// inside it, so that its bounds lie on the wire's grid - what the
@@ -863,28 +889,7 @@ impl RoomRecord {
         // (a future editor widget) feeds this too, and `f32::clamp`
         // propagates NaN.
         if let Some(landing) = &mut self.default_landing {
-            let cf = |v: f32, lo: f32, hi: f32| if v.is_finite() { v.clamp(lo, hi) } else { 0.0 };
-            landing.pos.0[0] = cf(landing.pos.0[0], -10_000.0, 10_000.0);
-            landing.pos.0[1] = cf(landing.pos.0[1], -10_000.0, 10_000.0);
-            if let Some(y) = &mut landing.y {
-                y.0 = cf(y.0, -1_000.0, 10_000.0);
-            }
-            landing.yaw_deg.0 = if landing.yaw_deg.0.is_finite() {
-                landing.yaw_deg.0.rem_euclid(360.0)
-            } else {
-                0.0
-            };
-            // Within the orbit camera's own pitch range, to the whole degree
-            // ([`DefaultLanding::pitch_range_deg`]); a pitch that is no number
-            // keeps the camera's rest.
-            landing.pitch_deg =
-                landing
-                    .pitch_deg
-                    .filter(|pitch| pitch.0.is_finite())
-                    .map(|pitch| {
-                        let range = DefaultLanding::pitch_range_deg();
-                        Fp(pitch.0.clamp(*range.start(), *range.end()))
-                    });
+            landing.sanitize();
         }
         // Geodata source (#1583): a Berlin square is put back on the map if
         // it strays off it; a source that cannot be made safe is dropped,
@@ -1047,6 +1052,21 @@ pub fn find_terrain_config(record: &RoomRecord) -> Option<&SovereignTerrainConfi
         }
     }
     None
+}
+
+/// The same config, to be changed: the one [`find_terrain_config`] finds.
+pub fn find_terrain_config_mut(record: &mut RoomRecord) -> Option<&mut SovereignTerrainConfig> {
+    let key = record
+        .generators
+        .iter()
+        .filter(|(_, generator)| matches!(generator.kind, GeneratorKind::Terrain(_)))
+        .map(|(key, _)| key)
+        .min()?
+        .clone();
+    match &mut record.generators.get_mut(&key)?.kind {
+        GeneratorKind::Terrain(cfg) => Some(cfg),
+        _ => None,
+    }
 }
 
 /// Sub-stream salt so a room's road layout seed differs from its terrain seed

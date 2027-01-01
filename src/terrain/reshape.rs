@@ -354,6 +354,8 @@ pub(super) fn swap_reshaped_ground(
             Without<crate::crossing::see_through::Elsewhere>,
             // A tunnel's own rock is changed whole, below.
             Without<super::heightmap::TunnelPart>,
+            // So is the rock on its cliffs, by `crags` (#2163).
+            Without<super::crags::Crag>,
         ),
     >,
     mut splat: ResMut<super::TerrainSplatState>,
@@ -490,7 +492,16 @@ mod tests {
             .clone();
         let behind = Mesh3d(world.resource::<Assets<Mesh>>().reserve_handle());
         let far = world
-            .spawn((FarLand, behind.clone(), material, ChildOf(root)))
+            .spawn((FarLand, behind.clone(), material.clone(), ChildOf(root)))
+            .id();
+        // So does the rock on its cliffs (#2163).
+        let crag = world
+            .spawn((
+                super::super::crags::Crag,
+                behind.clone(),
+                material,
+                ChildOf(root),
+            ))
             .id();
         let before = world.get::<Mesh3d>(ground).expect("drawn").clone();
 
@@ -504,6 +515,7 @@ mod tests {
             "the ground takes its new shape"
         );
         assert_eq!(world.get::<Mesh3d>(far), Some(&behind));
+        assert_eq!(world.get::<Mesh3d>(crag), Some(&behind));
     }
 
     /// A tunnel dug into the ground that stands opens it in place, and its

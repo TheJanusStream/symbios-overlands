@@ -365,6 +365,8 @@ pub(super) struct WorldReadiness<'w, 's> {
     /// Those who live there (#2160): their ground is read once the world stands, and
     /// their bodies built after.
     living: Option<Res<'w, crate::life::Living>>,
+    /// The rock on its cliffs (#2163), laid round the eye.
+    crags: Option<Res<'w, crate::terrain::crags::Crags>>,
     bakes: BakesInFlight<'w, 's>,
 }
 
@@ -392,6 +394,7 @@ impl WorldReadiness<'_, '_> {
                 .living
                 .as_ref()
                 .is_none_or(|living| living.is_settled())
+            && self.crags.as_ref().is_none_or(|crags| !crags.pending())
             && self.bakes.count() == 0
     }
 

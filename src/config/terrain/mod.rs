@@ -32,6 +32,7 @@ pub mod ground_cover {
     pub const SHELTER_CLEARANCE: f32 = 0.5;
 }
 
+pub mod crags;
 pub mod far;
 
 // --- Water volume (visual) -----------------------------------------------

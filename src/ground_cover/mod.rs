@@ -71,7 +71,7 @@ pub(crate) mod weight_maxima;
 
 use std::sync::Arc;
 
-use avian3d::prelude::{Collider, RigidBody, Sensor};
+use avian3d::prelude::{Collider, RigidBody, Sensor, SimpleCollider};
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
@@ -103,6 +103,11 @@ pub struct GroundCover {
     pub cover: Handle<Image>,
     /// The cover on the CPU, as last uploaded.
     pub mask: CoverMask,
+    /// What the rock on a cliff keeps off (#2163): what people built, and the
+    /// ways they wear. Not the water, as a sea cliff goes down into the sea,
+    /// and nothing smaller than `config::terrain::crags::BUILT_M`, or every
+    /// boulder on it would clear the face from top to bottom.
+    pub built: CoverMask,
     /// What shelters the ground from what falls (#1685), `Rg16Float`, GPU
     /// only: the highest static shape's top over each cover texel, and the
     /// highest but a voxel shell's (#1686).
@@ -382,7 +387,7 @@ fn drop_ground_cover(mut commands: Commands, mut dirty: ResMut<CoverDirty>) {
 /// and an all-open cover until the world settles enough to draw it. A
 /// heightmap replaced in place drops the weights too: they were the last
 /// ground's, and the new ground's come when it bakes.
-fn sync_ground_height(
+pub(crate) fn sync_ground_height(
     mut commands: Commands,
     heightmap: Res<FinishedHeightMap>,
     cover: Option<ResMut<GroundCover>>,
@@ -401,6 +406,7 @@ fn sync_ground_height(
             replace(&mut images, &cover.cover, cover_image(&mask));
             replace(&mut images, &cover.shelter, shelter_map.image());
             cover.frame = frame;
+            cover.built = mask.clone();
             cover.mask = mask;
             cover.shelter_map = shelter_map;
             cover.revision = 0;
@@ -415,6 +421,7 @@ fn sync_ground_height(
             weights: None,
             maxima: None,
             cover: images.add(cover_image(&mask)),
+            built: mask.clone(),
             mask,
             shelter: images.add(shelter_map.image()),
             shelter_map,
@@ -545,6 +552,7 @@ fn rebuild_cover(
         ),
         Without<Sensor>,
     >,
+    openings: Query<(&crate::crossing::Opening, &GlobalTransform)>,
     bodies: Query<&RigidBody>,
     parents: Query<&ChildOf>,
     mut images: ResMut<Assets<Image>>,
@@ -564,14 +572,12 @@ fn rebuild_cover(
     let hm = &heightmap.0;
     let ground = |xz: Vec2| mesh_height(hm, xz);
     let mut mask = cover.frame.open_mask();
+    let mut built = cover.frame.open_mask();
 
     let water = record
         .as_ref()
         .map(|r| crate::world_builder::compile::drawn_water(&r.0, Some(&*heightmap)))
         .unwrap_or_default();
-    if !water.is_dry() {
-        block_water(&mut mask, hm, &water, cfg::WATER_MARGIN);
-    }
     // A world's paths and tracks grow no grass (#1779, #1782), nor its
     // fields (#1791).
     if let Some(paths) = record
@@ -581,9 +587,12 @@ fn rebuild_cover(
     {
         for (line, width) in crate::terrain::path_ways(paths, Some((hm, &water))) {
             mask.block_path(&line, width);
+            built.block_path(&line, width);
         }
         for field in crate::terrain::path_fields(paths, Some((hm, &water))) {
-            mask.block_convex(&field.corners().map(Vec2::from_array));
+            let corners = field.corners().map(Vec2::from_array);
+            mask.block_convex(&corners);
+            built.block_convex(&corners);
         }
     }
 
@@ -601,6 +610,8 @@ fn rebuild_cover(
         if tunnel.is_some_and(|part| part.ground) {
             continue;
         }
+        let bounds = collider.aabb(transform.translation(), transform.rotation(), 0.0);
+        let large = bounds.size().xz().max_element() > crate::config::terrain::crags::BUILT_M;
         footprint::outlines(
             collider.shape(),
             transform.affine(),
@@ -608,6 +619,9 @@ fn rebuild_cover(
             &mut |outline| {
                 outlines += 1;
                 mask.block_convex(outline);
+                if large {
+                    built.block_convex(outline);
+                }
             },
         );
         let began = bevy::platform::time::Instant::now();
@@ -620,11 +634,21 @@ fn rebuild_cover(
         sheltering += began.elapsed();
     }
 
+    // Nobody can touch a gateway's pane, and it must be seen all the same.
+    for (opening, at) in &openings {
+        let (right, before) = (at.right() * opening.size.x * 0.5, at.back() * 1.5);
+        let corner = |a: f32, b: f32| (at.translation() + right * a + before * b).xz();
+        built.block_convex(
+            &[(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(a, b)| corner(a, b)),
+        );
+    }
+
     // A tunnel's mouth is a hole in the ground, and what falls on the hill
     // does not fall inside it (#2122).
     if let Some(tunnels) = heightmap.tunnels() {
         for mouth in tunnels.openings() {
             mask.block_convex(mouth);
+            built.block_convex(mouth);
         }
         for (piece, vault) in tunnels.roofed() {
             // Under the land, however it dips: the hill itself lies open.
@@ -633,7 +657,12 @@ fn rebuild_cover(
         }
     }
 
+    if !water.is_dry() {
+        block_water(&mut mask, hm, &water, cfg::WATER_MARGIN);
+    }
+
     replace(&mut images, &cover.cover, cover_image(&mask));
+    cover.built = built;
     let (open, covered) = (mask.open_share(), shelter.covered_share());
     cover.mask = mask;
     // Most redraws - an edit that moves no static shape and no lake - leave

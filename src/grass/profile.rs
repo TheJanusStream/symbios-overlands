@@ -79,6 +79,9 @@ pub struct GrassProfile {
     /// stands taller but hides no more for it: its blades are as much
     /// thinner, so a drier field of one height hides less of the ground.
     pub carpet_depth: f32,
+    /// The world's terrain seed, by which its flower colours find the kinds
+    /// that wear them and its drifts their places (`super::flowers`, #2163).
+    pub seed: u64,
 }
 
 impl GrassProfile {
@@ -289,6 +292,7 @@ pub fn derived_profile(record: &RoomRecord) -> GrassProfile {
         width: crate::basis::ground::BLADE_WIDTH,
         clumpiness: 1.0,
         carpet_depth: cfg::CARPET_DEPTH,
+        seed: crate::pds::find_terrain_config(record).map_or(0, |terrain| terrain.seed),
     }
 }
 

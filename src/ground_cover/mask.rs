@@ -56,6 +56,11 @@ impl CoverMask {
         self.origin
     }
 
+    /// Whether it lies on the same ground as `other`, texel on texel.
+    pub fn lies_as(&self, other: &Self) -> bool {
+        (self.size, self.texel, self.origin) == (other.size, other.texel, other.origin)
+    }
+
     /// The texels, row-major, rows along +Z: [`OPEN`] or [`BLOCKED`].
     pub fn bytes(&self) -> &[u8] {
         &self.data

@@ -40,8 +40,8 @@ const GRASS_SHADER_PATH: &str = "shaders/grass.wesl";
 /// The grass's material: a `StandardMaterial` and [`GrassExtension`].
 pub type GrassMaterial = ExtendedMaterial<StandardMaterial, GrassExtension>;
 
-/// The uniform block `grass.wesl` reads, mirrored there as
-/// `GrassUniforms`: every member a `vec4`, so the two layouts cannot
+/// The uniform block `grass.wesl` and `flower.wesl` read, mirrored in
+/// `grass_common.wesl` as `GrassUniforms`: every member a `vec4`, so the two layouts cannot
 /// disagree about padding, and 288 bytes, a multiple of 16 as WebGL2
 /// requires. Colours are linear.
 #[derive(Clone, Debug, Default, PartialEq, ShaderType)]
@@ -78,7 +78,9 @@ pub struct GrassUniforms {
     pub weather: Vec4,
     /// The world's grass's shape (#1702): how much it grows in tussocks and
     /// clumps in `x` (1 unset), how much of the ground it hides in `y`
-    /// (`GrassProfile::carpet_depth`).
+    /// (`GrassProfile::carpet_depth`) - and how far its flowers are plants in
+    /// `z` (m, 0 none: [`super::flowers::reach`], #2163), and where in their
+    /// drifts' noise it lies in `w`.
     pub shape: Vec4,
 }
 

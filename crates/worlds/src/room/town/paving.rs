@@ -76,6 +76,81 @@ pub fn lay(
     paves as u8
 }
 
+/// Lays what `theme` walks on into the layer a square of real Berlin paints
+/// its streets and squares with (#2162): the third, whose rock nothing else
+/// there shows.
+pub fn lay_in_berlin(theme: ThemeArchetype, material: &mut SovereignMaterialConfig) {
+    /// The layer of a core's street space
+    /// (`terrain::geo::ground::layer`, in the game's crate).
+    const STREETS: usize = 2;
+    let paved = toned(walks(theme));
+    material.layer_repeats[STREETS] = Fp(repeats(&paved));
+    material.layers[STREETS] = paved;
+}
+
+/// What a theme walks on beside a carriageway: where its own streets are
+/// asphalt or a farm's earth, slabs and field stones of the same colours.
+fn walks(theme: ThemeArchetype) -> SovereignTextureConfig {
+    use crate::pds::texture::{
+        SovereignCobblestoneConfig as Cobbles, SovereignPaversConfig as Pavers,
+    };
+    use ThemeArchetype as T;
+    let slabs = |stone: [f32; 3], between: [f32; 3], scale: f64| {
+        SovereignTextureConfig::Pavers(Pavers {
+            color_stone: Fp3(stone),
+            color_grout: Fp3(between),
+            scale: Fp64(scale),
+            // Laid close: a wide joint read as a ridge from over a metre up.
+            grout_width: Fp64(0.03),
+            // As much of its own colour for a dark stone as for a light one.
+            cell_variance: Fp64(f64::from(stone[1]) * 0.36),
+            normal_strength: Fp(1.4),
+            ..Default::default()
+        })
+    };
+    match theme {
+        // The grey granite of Berlin's own walks.
+        T::ModernCity => slabs([0.37, 0.36, 0.35], [0.19, 0.18, 0.17], 4.0),
+        T::Suburban => slabs([0.50, 0.47, 0.42], [0.30, 0.27, 0.23], 7.0),
+        T::Roadside => slabs([0.47, 0.41, 0.33], [0.26, 0.22, 0.17], 5.0),
+        T::SportsRec => slabs([0.48, 0.42, 0.37], [0.28, 0.23, 0.19], 6.0),
+        T::Cyberpunk => slabs([0.085, 0.085, 0.11], [0.03, 0.03, 0.04], 4.0),
+        T::RuralFarmland => SovereignTextureConfig::Cobblestone(Cobbles {
+            color_stone: Fp3([0.44, 0.39, 0.33]),
+            color_mud: Fp3([0.30, 0.23, 0.15]),
+            scale: Fp64(10.0),
+            ..Default::default()
+        }),
+        _ => texture(theme),
+    }
+}
+
+/// `paving` no brighter than a whole city's walks can be. What is a street's
+/// width in a town lies round every house and over every square here, and a
+/// limed white of a street's width reads as snow from above.
+fn toned(mut paving: SovereignTextureConfig) -> SovereignTextureConfig {
+    use SovereignTextureConfig as Tex;
+    /// The brightest its stones are, in linear light.
+    const BRIGHTEST: f32 = 0.33;
+    let colours: Vec<&mut Fp3> = match &mut paving {
+        Tex::Pavers(t) => vec![&mut t.color_stone, &mut t.color_grout],
+        Tex::Cobblestone(t) => vec![&mut t.color_stone, &mut t.color_mud],
+        Tex::Concrete(t) => vec![&mut t.color_base, &mut t.color_pit],
+        Tex::Gravel(t) => vec![&mut t.color_stone, &mut t.color_dark, &mut t.color_fines],
+        Tex::Encaustic(t) => vec![&mut t.color_a, &mut t.color_b, &mut t.color_grout],
+        Tex::Plank(t) => vec![&mut t.color_wood_light, &mut t.color_wood_dark],
+        _ => return paving,
+    };
+    let light = |c: &Fp3| 0.2126 * c.0[0] + 0.7152 * c.0[1] + 0.0722 * c.0[2];
+    let brightest = colours.iter().map(|c| light(c)).fold(0.0, f32::max);
+    if brightest > BRIGHTEST {
+        for colour in colours {
+            colour.0 = colour.0.map(|c| c * BRIGHTEST / brightest);
+        }
+    }
+    paving
+}
+
 /// What feet and wheels make of a camp's ground: earth, but for those who
 /// bring their floor with them or walk on none.
 fn trodden(theme: ThemeArchetype) -> SovereignTextureConfig {
@@ -321,7 +396,7 @@ mod tests {
     fn every_paving_is_within_its_textures_bounds() {
         let mut past = Vec::new();
         for theme in ThemeArchetype::ALL {
-            for drawn in [texture(theme), trodden(theme)] {
+            for drawn in [texture(theme), trodden(theme), toned(walks(theme))] {
                 let mut read = drawn.clone();
                 read.sanitize();
                 let [drawn, read] = [&drawn, &read].map(|t| serde_json::to_value(t).unwrap());

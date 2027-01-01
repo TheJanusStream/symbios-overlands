@@ -7,13 +7,15 @@ use std::path::PathBuf;
 /// Every shader the game loads, by file name. A `.wgsl` file in
 /// `assets/shaders` would be read by Bevy as plain WGSL - no imports, and
 /// its shader defs dropped - so every one is WESL (Bevy 0.20, #1634).
-const SHADERS: [&str; 16] = [
+const SHADERS: [&str; 18] = [
     "cloud.wesl",
     "cloud_common.wesl",
     "cloud_shadow.wesl",
     "far_tree.wesl",
     "fire.wesl",
+    "flower.wesl",
     "grass.wesl",
+    "grass_common.wesl",
     "ground_common.wesl",
     "precipitation.wesl",
     "see_through.wesl",
@@ -368,8 +370,13 @@ fn the_terrain_the_grass_and_the_parts_keep_within_their_texture_slots() {
     assert!(WEBGPU_VIEW + STANDARD_MATERIAL + terrain <= WEBGPU_STAGE_TEXTURES);
     // A far tree's sheets lie in the standard material's own slots (#2090).
     assert_eq!(material_textures(&shader("far_tree.wesl")), 0);
-    let grass = material_textures(&shader("grass.wesl"));
-    assert_eq!(grass, 4, "grass.wesl's textures moved");
+    // The blades and the flowers among them bind the same four, in the file
+    // they share, and none of their own (#2163).
+    let grass = material_textures(&shader("grass_common.wesl"));
+    assert_eq!(grass, 4, "grass_common.wesl's textures moved");
+    for name in ["grass.wesl", "flower.wesl"] {
+        assert_eq!(material_textures(&shader(name)), 0, "{name}");
+    }
     assert!(WEBGL2_VIEW + STANDARD_MATERIAL + grass <= GLES_SLOTS);
     // What falls reads the shelter map (#1685): a plain `Material`, so the
     // view's textures and its one.

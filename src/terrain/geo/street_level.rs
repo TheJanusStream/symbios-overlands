@@ -33,6 +33,7 @@ use std::sync::Arc;
 
 use geodata::berlin::{BuildingUse, Development, FurnitureKind, LandUse};
 
+use super::city::{CityGround, Edge};
 use super::streets::{CoreFrame, Streets};
 
 /// How far inside the core's edge the street level stops (m), so nothing
@@ -45,6 +46,10 @@ pub(crate) const FACING_REACH_M: f32 = 60.0;
 /// How near a carriageway's line an item stands on it (m): a sign on a
 /// median, which faces by the land use instead.
 const ON_AXIS_M: f32 = 0.3;
+
+/// The smallest building that is drawn (m2): a kiosk, a bin store or a
+/// transformer hut under it is not.
+pub(crate) const MIN_HOUSE_M2: f32 = 30.0;
 
 /// How near two items of a kind are one (m).
 pub(crate) const DUPLICATE_M: f32 = 0.5;
@@ -118,6 +123,8 @@ pub struct StreetLevel {
     pub buildings: Vec<CoreBuilding>,
     pub trees: Vec<CoreTree>,
     pub furniture: Vec<CoreFurniture>,
+    /// The ground between its houses (#2162): empty where they were not read.
+    city: CityGround,
     /// Where its trees keep a seeded stand clear, built once with them.
     clearance: TreeClearance,
     /// Whether every layer was read (#1647): a level that left one out is
@@ -154,8 +161,20 @@ impl StreetLevel {
             buildings,
             trees,
             furniture,
+            city: CityGround::default(),
             clearance: TreeClearance { cells },
         }
+    }
+
+    /// This level with `city` as the ground between its houses.
+    pub(crate) fn with_city(mut self, city: CityGround) -> Self {
+        self.city = city;
+        self
+    }
+
+    /// The ground between its houses.
+    pub(crate) fn city(&self) -> &CityGround {
+        &self.city
     }
 
     /// Where its inventory trees keep a seeded stand clear.
@@ -239,8 +258,8 @@ pub(crate) fn decode_street_level(
         let reach = half - EDGE_MARGIN_M;
         x.abs() <= reach && z.abs() <= reach
     };
-    let carriageways = streets.map(|streets| streets.segments(frame));
-    let facing = Facing::new(frame, cover, carriageways.unwrap_or_default());
+    let carriageways = streets.map_or_else(Vec::new, |streets| streets.segments(frame));
+    let facing = Facing::new(frame, cover, &carriageways);
 
     // Buildings: whole ones stand, their parts raise their peaks.
     let mut whole: Vec<CoreBuilding> = Vec::new();
@@ -319,7 +338,7 @@ pub(crate) fn decode_street_level(
         geodata::berlin::parse_blocks,
         &mut lost,
     );
-    if let Some(pages) = blocks {
+    let areas = if let Some(pages) = blocks {
         let mut seen = HashSet::new();
         for page in &pages {
             warn_cut_short("block types", page.features, page.matched);
@@ -337,7 +356,38 @@ pub(crate) fn decode_street_level(
                 .find(|area| area.holds(at))
                 .map(|area| area.development);
         }
-    }
+        areas
+    } else {
+        Vec::new()
+    };
+    // The ground between the houses (#2162), in the core's corner frame.
+    let city = if whole.is_empty() {
+        CityGround::default()
+    } else {
+        let corner = |ring: &Vec<(f32, f32)>| -> Vec<(f32, f32)> {
+            ring.iter().map(|&(x, z)| (x + half, z + half)).collect()
+        };
+        // What is too small to be drawn is no wall, or its ground would be
+        // paved round nothing.
+        let houses: Vec<_> = whole
+            .iter()
+            .filter(|b| b.area >= MIN_HOUSE_M2)
+            .map(|b| corner(&b.outline))
+            .collect();
+        // The first block that holds a building is its own, so the last one
+        // laid over a cell must be the first.
+        let blocks: Vec<_> = areas
+            .iter()
+            .rev()
+            .map(|area| (area.development, area.rings.iter().map(corner).collect()))
+            .collect();
+        CityGround::of(
+            (frame.grid as usize, frame.cell),
+            &houses,
+            &carriageways,
+            &blocks,
+        )
+    };
 
     // Trees, street and park.
     let mut trees = Vec::new();
@@ -418,7 +468,10 @@ pub(crate) fn decode_street_level(
             .total_cmp(&near(b.x, b.z))
             .then(a.id.cmp(&b.id))
     });
-    (StreetLevel::new(whole, trees, furniture), lost)
+    (
+        StreetLevel::new(whole, trees, furniture).with_city(city),
+        lost,
+    )
 }
 
 /// A block of the urban structure in the world frame round the core: how
@@ -587,15 +640,11 @@ pub(crate) struct Facing {
 impl Facing {
     /// For the core `frame`, its land use `cover` and its carriageways'
     /// `segments` in the frame ([`Streets::segments`]).
-    pub(crate) fn new(
-        frame: CoreFrame,
-        cover: &[Option<LandUse>],
-        segments: Vec<((f32, f32), (f32, f32))>,
-    ) -> Self {
+    pub(crate) fn new(frame: CoreFrame, cover: &[Option<LandUse>], segments: &[Edge]) -> Self {
         let half = frame.extent() / 2.0;
         let carriageways: Vec<_> = segments
-            .into_iter()
-            .map(|(a, b)| ((a.0 - half, a.1 - half), (b.0 - half, b.1 - half)))
+            .iter()
+            .map(|(a, b, _)| ((a.0 - half, a.1 - half), (b.0 - half, b.1 - half)))
             .collect();
         let side = ((2.0 * half) / BUCKET_M).ceil().max(1.0) as usize;
         let bucket = |v: f32| (((v + half) / BUCKET_M).floor().max(0.0) as usize).min(side - 1);
@@ -836,7 +885,7 @@ mod tests {
             cell: 2.0,
         };
         let cover = vec![Some(LandUse::Housing); 51 * 51];
-        Facing::new(frame, &cover, vec![((50.0, 0.0), (50.0, 100.0))])
+        Facing::new(frame, &cover, &[((50.0, 0.0), (50.0, 100.0), 3.0)])
     }
 
     #[test]
@@ -898,7 +947,7 @@ mod tests {
         let cover: Vec<Option<LandUse>> = (0..400)
             .map(|i| (i % 20 >= 2).then_some(LandUse::Housing))
             .collect();
-        let facing = Facing::new(frame, &cover, Vec::new());
+        let facing = Facing::new(frame, &cover, &[]);
         assert!(close(
             facing.toward((4.0, 0.0)).expect("downhill"),
             (-1.0, 0.0)

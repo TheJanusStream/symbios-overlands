@@ -413,8 +413,8 @@ fn scrape_visible_entities(
     reg.observe_gauge(names::RUNTIME_VISIBLE_ENTITY_COUNT, visible as f64);
 }
 
-/// What the grass field drew in the last frame (#1692): its tiles in view
-/// and the vertices they submit. Absent where no grass is registered.
+/// What the grass field drew in the last frame (#1692), its flowers
+/// included (#2163): its tiles in view and the vertices they submit. Absent where no grass is registered.
 fn scrape_grass_drawn(
     drawn: Option<Res<crate::grass::GrassDrawn>>,
     mut reg: ResMut<MetricsRegistry>,
@@ -422,8 +422,11 @@ fn scrape_grass_drawn(
     let Some(drawn) = drawn else {
         return;
     };
-    reg.observe_gauge(names::RUNTIME_GRASS_VERTICES, drawn.vertices as f64);
-    let tiles: u32 = drawn.tiles.iter().sum();
+    reg.observe_gauge(
+        names::RUNTIME_GRASS_VERTICES,
+        (drawn.vertices + drawn.flower_vertices) as f64,
+    );
+    let tiles = drawn.tiles.iter().sum::<u32>() + drawn.flower_tiles;
     reg.observe_gauge(names::RUNTIME_GRASS_TILES, f64::from(tiles));
 }
 

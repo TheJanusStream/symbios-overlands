@@ -1,7 +1,10 @@
 //! Berlin's walkable ground seeded into the record (#1588, #1647; epics
 //! #1580, #1636): the buildings, trees and street furniture of a square
-//! ([`core`]), planned ([`plan`]) and written into the room's record as
-//! instance sets ([`seed`]) once its street level lands, adopted on save
+//! ([`core`]), the city square its visitors arrive on, and what its people
+//! put in their yards, before their doors and by the kerb (#2162), planned
+//! ([`plan`]) and written into the room's record as instance sets - and a
+//! few placements of their own ([`seed`]) - once its street level lands,
+//! adopted on save
 //! and drawn as every set is ([`crate::world_builder::instances`]). Nothing
 //! is drawn from the data any more: what a square holds is the record's,
 //! and an owner edits a seeded copy as any set's (#1644).

@@ -81,9 +81,13 @@ pub const GAME: &str = "seeded_game_";
 /// word after this.
 pub const LIFE: &str = "seeded_life_";
 
+/// The paving of the square a visitor to Berlin arrives on (#2162): the
+/// seeding of a square's own (`geo_source::SEEDED_PREFIX`).
+pub const PLATZ: &str = "kiez_square_paving";
+
 /// Every generator whose ground the scatters keep off by its name, snapped
-/// or not: the feature and the crafts' places above.
-const KEPT_BY_NAME: [&str; 4] = [FEATURE, JETTY, WINDSOCK, TYRES];
+/// or not: the feature, the crafts' places and Berlin's square above.
+const KEPT_BY_NAME: [&str; 5] = [FEATURE, JETTY, WINDSOCK, TYRES, PLATZ];
 
 /// Whether the scatters keep off what is placed by `generator_ref` for its
 /// name alone: the feature, the crafts' places, and what stands at a place to
@@ -96,3 +100,7 @@ pub fn is_kept_by_name(generator_ref: &str) -> bool {
 
 /// The generator the seeded room's gate is placed by.
 pub const GATEWAY: &str = "social_gateway";
+
+/// The generators the seeded room's monument and banner are placed by.
+pub const MONUMENT: &str = "owner_monument";
+pub const BANNER: &str = "world_banner";

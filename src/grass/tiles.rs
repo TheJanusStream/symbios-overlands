@@ -350,7 +350,7 @@ fn hash(i: usize, salt: u32) -> f32 {
 
 /// Blade `i`'s own number in `[0, 1)`, for the shader to draw the blade's
 /// look from where the world position alone repeats.
-fn seed(i: usize) -> f32 {
+pub(super) fn seed(i: usize) -> f32 {
     hash(i, 0)
 }
 
@@ -426,10 +426,15 @@ pub fn tile_mesh(roots: &[Vec2], detail: Detail, share: f32, level: u32) -> Mesh
 /// centred on the origin as the terrain is: the heights of every vertex of
 /// the cells the tile touches, which bound the drawn triangles.
 pub fn tile_heights(hm: &HeightMap, key: TileKey) -> (f32, f32) {
+    heights_in(hm, key.lo(), key.side())
+}
+
+/// [`tile_heights`] for the square `side` metres across from `lo`.
+pub(super) fn heights_in(hm: &HeightMap, lo: Vec2, side: f32) -> (f32, f32) {
     let (w, h) = (hm.width(), hm.height());
     let half = Vec2::new((w - 1) as f32, (h - 1) as f32) * hm.scale() * 0.5;
-    let lo = (key.lo() + half) / hm.scale();
-    let hi = lo + Vec2::splat(key.side() / hm.scale());
+    let lo = (lo + half) / hm.scale();
+    let hi = lo + Vec2::splat(side / hm.scale());
     let x0 = (lo.x.floor().max(0.0) as usize).min(w - 1);
     let z0 = (lo.y.floor().max(0.0) as usize).min(h - 1);
     let x1 = (hi.x.ceil().max(0.0) as usize).min(w - 1);
@@ -539,8 +544,12 @@ pub fn tile_aabb(heights: (f32, f32), side: f32, bounds: &BladeBounds) -> Aabb {
 /// and down to its highest ground if the camera is above it. Never more
 /// than any blade root in the tile is.
 pub fn nearest(eye: Vec3, key: TileKey, top: f32) -> f32 {
-    let lo = key.lo();
-    let hi = lo + Vec2::splat(key.side());
+    nearest_in(eye, key.lo(), key.side(), top)
+}
+
+/// [`nearest`] for the square `side` metres across from `lo`.
+pub(super) fn nearest_in(eye: Vec3, lo: Vec2, side: f32, top: f32) -> f32 {
+    let hi = lo + Vec2::splat(side);
     let xz = Vec2::new(eye.x, eye.z);
     let across = (xz - xz.clamp(lo, hi)).length();
     let down = (eye.y - top).max(0.0);
@@ -824,7 +833,7 @@ mod tests {
             "var width = grass.tip.w * (0.7 + 0.6 * r2) * inverseSqrt(max(thinning(distance), 1.0e-3));".to_string(),
             "width = max(width, distance * MIN_WIDTH_PER_M)".to_string(),
             format!("const MIN_WIDTH_PER_M: f32 = {MIN_WIDTH_PER_M};"),
-            "half_width = 0.65 * blade.width;".to_string(),
+            "half_width = mix(half_width, 0.65 * blade.width, head);".to_string(),
             "var half_width = 0.5 * blade.width * pow(1.0 - up, 0.8);".to_string(),
         ] {
             assert!(wgsl.contains(&line), "grass.wesl's width moved: {line}");
@@ -905,10 +914,10 @@ mod tests {
             "mix(across, tussock_across, min(TUSSOCK_FACING * tussock.shows, 1.0))",
             "let natural = (0.55 + 0.9 * r1) * mix(0.7, 1.25, stand) * mix(0.55, 1.0, density) * tussock_height;",
             "var height = grass.base.w * natural * grow * fade",
-            "height = height * 1.15;",
+            "height = height * mix(1.0, 1.15, flowering);",
             "* (1.0 - smoothstep(MORPH_FROM * grass.reach.y, grass.reach.y, distance));",
             "let arm_height = height * FOLD_ARM;",
-            "select(0.0, 1.0, near_mesh && natural < FOLD_SHORT && !flower)",
+            "select(0.0, 1.0 - flowering, near_mesh && natural < FOLD_SHORT)",
         ] {
             assert!(wgsl.contains(line), "grass.wesl moved: {line}");
         }

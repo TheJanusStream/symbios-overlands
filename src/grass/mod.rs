@@ -39,6 +39,10 @@
 //!   camera, behind a hill, is laid hidden ([`horizon`]). The vertex shader
 //!   does the rest ([`material`]), and a blade it does not grow leaves it at
 //!   once.
+//! * **Its flowers** (#2163) are plants where the camera is near: a stalk,
+//!   leaves and a head one can name, standing in drifts ([`flowers`]). A
+//!   blade that flowers is a plain one there, and takes its drift's colour
+//!   into its tip where the plants end.
 //! * **What moves it**: the room's wind (the vegetation wind the cards
 //!   sway in) and a storm's gust fronts over it (#1684,
 //!   `storm_common.wesl`), and the bodies nearest the camera, which part
@@ -63,6 +67,7 @@
 //! the camera where this frame draws it, which is where the shader
 //! measures each blade's distance from.
 
+pub mod flowers;
 pub mod horizon;
 pub mod material;
 pub mod profile;
@@ -269,6 +274,10 @@ pub struct GrassDrawn {
     pub vertices: u64,
     /// Tiles laid hidden behind the ground (#1693): drawn by no view.
     pub hidden: u32,
+    /// Tiles of flowers in view (#2163), and the vertices they submit, beside
+    /// the blades'.
+    pub flower_tiles: u32,
+    pub flower_vertices: u64,
 }
 
 pub struct GrassPlugin;
@@ -276,14 +285,21 @@ pub struct GrassPlugin;
 impl Plugin for GrassPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(MaterialPlugin::<GrassMaterial>::default())
+            .add_plugins(MaterialPlugin::<flowers::FlowerMaterial>::default())
             .init_resource::<GrassField>()
+            .init_resource::<flowers::FlowerField>()
             .init_resource::<GrassDrawn>()
             .add_systems(
                 PostUpdate,
                 (
                     // Before visibility propagates, too: a tile laid hidden
                     // or shown takes effect this frame, not the next.
-                    (sync_grass_material, lay_grass_tiles)
+                    (
+                        sync_grass_material,
+                        lay_grass_tiles,
+                        flowers::sync_flower_material,
+                        flowers::lay_flower_tiles,
+                    )
                         .chain()
                         .after(TransformSystems::Propagate)
                         .before(VisibilitySystems::VisibilityPropagate)
@@ -308,6 +324,8 @@ impl Plugin for GrassPlugin {
 fn count_grass_drawn(
     field: Res<GrassField>,
     tiles: Query<(&GrassTile, &ViewVisibility, &Visibility)>,
+    flowers: Option<Res<flowers::FlowerField>>,
+    flower_tiles: Query<(&flowers::FlowerTile, &ViewVisibility)>,
     mut drawn: ResMut<GrassDrawn>,
 ) {
     let mut now = GrassDrawn::default();
@@ -321,6 +339,14 @@ fn count_grass_drawn(
                 .meshes
                 .get(&(tile.detail, tile.share, tile.key.level))
                 .map_or(0, |&(_, vertices)| vertices as u64);
+        }
+    }
+    if let Some(flowers) = flowers {
+        for (tile, seen) in &flower_tiles {
+            if seen.get() {
+                now.flower_tiles += 1;
+                now.flower_vertices += flowers.vertices(tile) as u64;
+            }
         }
     }
     drawn.set_if_neq(now);
@@ -554,7 +580,12 @@ fn uniforms(
             weather.snow_line,
             weather.snow_feather,
         ),
-        shape: Vec4::new(profile.clumpiness, profile.carpet_depth, 0.0, 0.0),
+        shape: Vec4::new(
+            profile.clumpiness,
+            profile.carpet_depth,
+            flowers::reach(profile, field),
+            flowers::world_place(profile.seed),
+        ),
     }
 }
 
@@ -935,10 +966,20 @@ fn lay_grass_tiles(
 /// cover. Before the ground's weights have baked, as though every layer
 /// covered it all.
 fn tile_density(ground: &GroundCover, profile: Option<&GrassProfile>, key: TileKey) -> f32 {
-    let lo = key.lo();
-    let cover = ground.mask.most_open_in(lo, lo + Vec2::splat(key.side()));
+    density_in(ground, profile, key.lo(), key.side())
+}
+
+/// [`tile_density`] for the square `side` metres across from `lo`, in as many
+/// 8 m cells as it lies in.
+fn density_in(ground: &GroundCover, profile: Option<&GrassProfile>, lo: Vec2, side: f32) -> f32 {
+    let cover = ground.mask.most_open_in(lo, lo + Vec2::splat(side));
+    let first = (lo / cfg::TILE_M).floor().as_ivec2();
+    // A square that ends where a cell begins does not lie in it.
+    let past = ((lo + side) / cfg::TILE_M - 1.0e-3).ceil().as_ivec2();
+    let cells = (past - first).max(IVec2::ONE);
     let shares = ground.maxima.as_ref().map_or([1.0; 4], |maxima| {
-        key.cells().fold([0.0f32; 4], |most, cell| {
+        (0..cells.x * cells.y).fold([0.0f32; 4], |most, i| {
+            let cell = first + IVec2::new(i % cells.x, i / cells.x);
             let shares = maxima.in_tile(cell);
             std::array::from_fn(|layer| most[layer].max(shares[layer]))
         })

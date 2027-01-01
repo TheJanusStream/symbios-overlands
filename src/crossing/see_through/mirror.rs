@@ -114,6 +114,7 @@ impl Mirror {
                 Worn::<crate::wind::VegetationWindMaterial>::new(world),
                 Worn::<crate::world_builder::far_tree::FarTreeMaterial>::new(world),
                 Worn::<crate::grass::GrassMaterial>::new(world),
+                Worn::<crate::grass::flowers::FlowerMaterial>::new(world),
                 Worn::<crate::water::WaterMaterial>::new(world),
                 Worn::<crate::splat::SplatTerrainMaterial>::new(world),
                 Worn::<crate::clouds::CloudMaterial>::new(world),
@@ -516,6 +517,7 @@ impl Abroad for crate::water::WaterMaterial {
 impl Abroad for StandardMaterial {}
 impl Abroad for crate::world_builder::far_tree::FarTreeMaterial {}
 impl Abroad for crate::grass::GrassMaterial {}
+impl Abroad for crate::grass::flowers::FlowerMaterial {}
 impl Abroad for crate::splat::SplatTerrainMaterial {}
 impl Abroad for crate::clouds::CloudMaterial {}
 impl Abroad for crate::sky::SkyMaterial {}

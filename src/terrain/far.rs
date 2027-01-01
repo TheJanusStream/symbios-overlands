@@ -192,7 +192,7 @@ impl FarPlan {
 // Noise: a lattice hash and arithmetic alone, the same on every client.
 // ---------------------------------------------------------------------------
 
-fn hash(x: i32, z: i32, seed: u32) -> f32 {
+pub(super) fn hash(x: i32, z: i32, seed: u32) -> f32 {
     let mut h = seed ^ (x as u32).wrapping_mul(0x9E37_79B1) ^ (z as u32).wrapping_mul(0x85EB_CA77);
     h = (h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D);
     h = (h ^ (h >> 12)).wrapping_mul(0x297A_2D39);
@@ -200,7 +200,7 @@ fn hash(x: i32, z: i32, seed: u32) -> f32 {
 }
 
 /// Smooth value noise in `0..=1`, one feature a unit across.
-fn noise(p: Vec2, seed: u32) -> f32 {
+pub(super) fn noise(p: Vec2, seed: u32) -> f32 {
     let i = p.floor();
     let f = p - i;
     let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
@@ -213,7 +213,7 @@ fn noise(p: Vec2, seed: u32) -> f32 {
 }
 
 /// Three octaves of [`noise`], `0..=1`, about 0.5.
-fn fbm(p: Vec2, seed: u32) -> f32 {
+pub(super) fn fbm(p: Vec2, seed: u32) -> f32 {
     (noise(p, seed) * 4.0
         + noise(p * 2.03 + 17.3, seed ^ 1) * 2.0
         + noise(p * 4.11 - 9.1, seed ^ 2))
@@ -238,12 +238,12 @@ fn ridged(p: Vec2, seed: u32) -> f32 {
     (sum / 0.95).min(1.0)
 }
 
-fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+pub(super) fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
 
-fn mix(a: f32, b: f32, t: f32) -> f32 {
+pub(super) fn mix(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 

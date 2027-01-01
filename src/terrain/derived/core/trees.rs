@@ -29,7 +29,7 @@ use super::Kept;
 const DEFAULT_HEIGHT_M: f32 = 10.0;
 
 /// How far round a tree's trunk the record's own places keep clear (m).
-const TREE_REACH_M: f32 = 1.0;
+pub(super) const TREE_REACH_M: f32 = 1.0;
 
 /// The broadleaf crown a genus the table does not name is drawn as.
 const BROADLEAF: (&str, Option<&str>) = ("lsys_ternary_props", None);
@@ -122,9 +122,11 @@ pub(crate) fn species_for(genus: Option<&str>) -> (&'static str, Option<&'static
 }
 
 /// The trees' plan (see the module docs), for `room`, keeping clear of
-/// `kept`, standing on `ground`.
+/// `kept`, standing on `ground` - and the trees `on_square` a visitor arrives
+/// on (#2162), which stand on it wherever that is.
 pub(crate) fn plan(
     trees: &[CoreTree],
+    on_square: &[CoreTree],
     room: &RoomScene,
     kept: &Kept,
     ground: &dyn Fn(f32, f32) -> f32,
@@ -140,10 +142,10 @@ pub(crate) fn plan(
     // Each species looked up once: `None` where the catalogue lacks it.
     let mut by_species: HashMap<(&'static str, Option<&'static str>), Option<usize>> =
         HashMap::new();
-    for tree in trees {
-        if !kept.clear(tree.x, tree.z, TREE_REACH_M) || !kept.clear_of_the_camera(tree.x, tree.z) {
-            continue;
-        }
+    let clear = |tree: &&CoreTree| {
+        kept.clear(tree.x, tree.z, TREE_REACH_M) && kept.clear_of_the_camera(tree.x, tree.z)
+    };
+    for tree in trees.iter().filter(clear).chain(on_square) {
         let species = species_for(tree.genus.as_deref());
         let found = *by_species.entry(species).or_insert_with(|| {
             let entry = crate::catalogue::by_slug(species.0)?;
@@ -165,6 +167,7 @@ pub(crate) fn plan(
             at: Vec3::new(tree.x, ground(tree.x, tree.z), tree.z),
             yaw,
             height: Some(tree.height.unwrap_or(DEFAULT_HEIGHT_M)),
+            alone: false,
         });
     }
     // Nearest the landing first: a cap keeps those.
@@ -209,12 +212,10 @@ mod tests {
     fn the_museumsinsel_trees_stand_as_tall_as_measured() {
         let level = crate::terrain::geo::tests::museum_level();
         // A landing off the core's middle, so its order is not the decode's.
-        let kept = Kept {
-            discs: vec![(-150.0, 150.0, super::super::LANDING_CLEAR_M)],
-            camera: None,
-        };
+        let kept = Kept::of(None, (-150.0, 150.0), None);
         let plan = plan(
             &level.trees,
+            &[],
             &RoomScene::for_did("did:plc:trees"),
             &kept,
             &|_, _| 30.0,

@@ -24,8 +24,10 @@
 //      a storm's gust front, `storm_common.wesl`, #1684), a body's push, its
 //      tussock's height, facing and lean (#1696), and a short near blade
 //      folded into a V, two for one (#1696) - and colours it: root to tip,
-//      a dry share, its tussock's shade, a flower share whose heads
-//      take the room's flower colours, and the ground's own tone fields
+//      a dry share, its tussock's shade, a flower share whose heads take
+//      the colour of the drift they stand in - past the reach of the real
+//      flowers, near which such a blade is a plain one (`grass_common.wesl`,
+//      `flower.wesl`, #2163) - and the ground's own tone fields
 //      (`ground_common.wesl`): drier where the ground drifts lighter, a
 //      little taller or shorter patch by patch. Before its tile turns to
 //      fewer segments a blade, it takes their shape (#1694), so the turn
@@ -57,42 +59,9 @@ import bevy_pbr::render::{
     mesh_view_bindings::{globals, view},
     view_transformations::position_world_to_clip,
 };
-import super::ground_common::{hash21, ground_drift, ground_mottle, ground_vary, snow_settled, puddle_at, scree_at, tufted, grass_density, grass_density_seen, carpet_cover, carpet_colour, carpet_normal, carpet_shade, gust_fineness, grass_gust, grass_lean, BLADE_SKYWARD, SNOW_ALBEDO, WET_DARKEN};
+import super::ground_common::{hash21, ground_drift, ground_mottle, ground_vary, tufted, grass_density, grass_density_seen, carpet_cover, carpet_colour, carpet_normal, carpet_shade, gust_fineness, grass_gust, grass_lean, BLADE_SKYWARD, SNOW_ALBEDO, WET_DARKEN};
+import super::grass_common::{grass, cover_map, cover_sampler, ground_point, hash22, tile_layout, growing_at, weather_at, pressed, handed_over, flower_drift, GIVES_WAY, MORE_NEARER};
 import super::storm_common::storm_gust;
-
-struct GrassUniforms {
-    base: vec4<f32>,
-    tip: vec4<f32>,
-    dry: vec4<f32>,
-    flowers: array<vec4<f32>, 4>,
-    layer_density: vec4<f32>,
-    ground: array<vec4<f32>, 4>,
-    frame: vec4<f32>,
-    wind: vec4<f32>,
-    reach: vec4<f32>,
-    shares: vec4<f32>,
-    // The weather on the ground (#1683): how wet, how much snow lies where
-    // it has settled, the snow line (world Y) and its edge (m).
-    weather: vec4<f32>,
-    // The world's grass's shape (#1702): how much it grows in tussocks and
-    // clumps (x, 1 unset) and how much of the ground it hides (y, the
-    // ground's `carpet_depth`).
-    shape: vec4<f32>,
-};
-
-@group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> grass: GrassUniforms;
-// Each heightmap vertex's height (its bits in r) and the terrain mesh's
-// normal there (x and z as snorms in g): `ground_cover::height`.
-@group(constants::MATERIAL_BIND_GROUP) @binding(101) var height_map: texture_2d<u32>;
-// The ground's weight map, two layers: the weights, then how sheltered the
-// ground is from what falls in the second's red (#1685).
-@group(constants::MATERIAL_BIND_GROUP) @binding(102) var weight_map: texture_2d_array<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(103) var weight_sampler: sampler;
-@group(constants::MATERIAL_BIND_GROUP) @binding(104) var cover_map: texture_2d<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(105) var cover_sampler: sampler;
-// The bodies that part the grass, a texel each, nearest the camera first:
-// middle on XZ, underside on Y, reach in W; 0 past the last.
-@group(constants::MATERIAL_BIND_GROUP) @binding(106) var bender_map: texture_2d<f32>;
 
 // A tile's side (m): `config::grass::TILE_M`. A larger tile's 8 m cells are
 // numbered `i + CELLS_A_ROW * j` along X and Z (`tiles::CELLS_A_ROW`), and a
@@ -175,8 +144,9 @@ struct Vertex {
 
 // A blade, as every vertex of it is drawn from (`blade_point`): its root,
 // its bend and how high its tip stands, the way across it, its width, and
-// whether it is a flower (1 or 0); the eye; how far it has merged into the
-// ground it stands on, and the colour and normal that ground shows
+// how far it is a flower (0, 1, or on the way from a plain blade to one,
+// #2163); the eye; how far it has merged into the ground it stands on, and
+// the colour and normal that ground shows
 // (`ground_common::carpet_normal`); and what colours it -
 // whether it is a dry one, the ground's tone drift where it stands, its own
 // shade, the density of the grass there, a flower's head colour, and the
@@ -208,37 +178,6 @@ struct BladePoint {
     colour: vec3<f32>,
 };
 
-// A heightmap vertex's height and normal from its texel.
-fn ground_vertex(texel: vec4<u32>) -> vec4<f32> {
-    let xz = unpack2x16snorm(texel.g);
-    return vec4<f32>(bitcast<f32>(texel.r), xz.x, sqrt(max(1.0 - dot(xz, xz), 0.0)), xz.y);
-}
-
-// The drawn ground at world `xz`: its height (x) and normal (yzw). The
-// cell's corners, over the mesher's two triangles, split from the (x + 1,
-// z) corner to the (x, z + 1) one - the corners' normals too, as the
-// rasterizer interpolates the terrain mesh's across its triangles, so a
-// blade reads the light the ground beside it has. Past the edge, the
-// edge's.
-fn ground_point(xz: vec2<f32>) -> vec4<f32> {
-    let last = grass.frame.z - 1.0;
-    let g = clamp((xz + vec2<f32>(grass.frame.x)) / grass.frame.y, vec2<f32>(0.0), vec2<f32>(last));
-    let c = min(floor(g), vec2<f32>(last - 1.0));
-    let f = g - c;
-    let i = vec2<i32>(c);
-    let tl = ground_vertex(textureLoad(height_map, i, 0));
-    let tr = ground_vertex(textureLoad(height_map, i + vec2<i32>(1, 0), 0));
-    let bl = ground_vertex(textureLoad(height_map, i + vec2<i32>(0, 1), 0));
-    let br = ground_vertex(textureLoad(height_map, i + vec2<i32>(1, 1), 0));
-    var point: vec4<f32>;
-    if f.x + f.y <= 1.0 {
-        point = tl + (tr - tl) * f.x + (bl - tl) * f.y;
-    } else {
-        point = br + (bl - br) * (1.0 - f.x) + (tr - br) * (1.0 - f.y);
-    }
-    return vec4<f32>(point.x, normalize(point.yzw));
-}
-
 // The share of a near tile's blades kept `distance` metres away: all of
 // them out to `reach.x`, the middle share by `reach.y`, the far share by
 // `reach.z`, and past that falling as the square of the distance. A tile
@@ -262,12 +201,12 @@ fn thinning(distance: f32) -> f32 {
 fn blade_point(blade: Blade, up: f32, side: f32) -> BladePoint {
     // A flower's head is its top: the last pair of its stalk raised and
     // widened into a small cup, under the tip.
-    let head = blade.flower > 0.5 && up > 0.45;
+    let head = select(0.0, blade.flower, up > 0.45);
     var along = up;
     var half_width = 0.5 * blade.width * pow(1.0 - up, 0.8);
-    if head && side != 0.0 {
-        along = mix(up, 1.0, 0.6);
-        half_width = 0.65 * blade.width;
+    if side != 0.0 {
+        along = mix(up, mix(up, 1.0, 0.6), head);
+        half_width = mix(half_width, 0.65 * blade.width, head);
     }
     let centre = blade.root + blade.bend * (along * along) + vec3<f32>(0.0, blade.tip_y * along, 0.0);
     let position = centre + blade.across * side * half_width;
@@ -289,9 +228,7 @@ fn blade_point(blade: Blade, up: f32, side: f32) -> BladePoint {
     }
     colour = mix(colour, grass.dry.rgb, 0.4 * smoothstep(0.55, 0.9, blade.drift) * up);
     colour = colour * blade.shade * mix(1.0 - 0.6 * blade.density, 1.0, up);
-    if head {
-        colour = blade.head_colour;
-    }
+    colour = mix(colour, blade.head_colour, head);
     colour = mix(
         colour * mix(1.0, WET_DARKEN, blade.wet),
         SNOW_ALBEDO,
@@ -332,13 +269,6 @@ fn nothing(instance_index: u32, world_from_local: mat4x4<f32>, root: vec3<f32>) 
     out.visibility_range_dither = mesh_functions::get_visibility_range_dither_level(
         instance_index, world_from_local[3]);
     return out;
-}
-
-// Two numbers in [0, 1) for `p`: David Hoskins' sine-free hash.
-fn hash22(p: vec2<f32>) -> vec2<f32> {
-    var p3 = fract(vec3<f32>(p.x, p.y, p.x) * vec3<f32>(0.1031, 0.1030, 0.0973));
-    p3 = p3 + dot(p3, p3.yzx + 33.33);
-    return fract((p3.xx + p3.yz) * p3.zy);
 }
 
 // The tussock a blade at world `xz` grows in, seen from `distance` metres:
@@ -386,21 +316,6 @@ fn grass_tussock(xz: vec2<f32>, distance: f32) -> Tussock {
     );
 }
 
-// A tile's layout turned and mirrored one of eight ways.
-fn tile_layout(at: vec2<f32>, which: u32) -> vec2<f32> {
-    var p = at;
-    if (which & 1u) != 0u {
-        p.x = TILE_M - p.x;
-    }
-    if (which & 2u) != 0u {
-        p.y = TILE_M - p.y;
-    }
-    if (which & 4u) != 0u {
-        p = p.yx;
-    }
-    return p;
-}
-
 @vertex
 fn vertex(vertex: Vertex) -> VertexOutput {
     var out: VertexOutput;
@@ -416,7 +331,7 @@ fn vertex(vertex: Vertex) -> VertexOutput {
     let which = u32(hash21(floor(corner / TILE_M + 0.5) + 0.37) * 8.0) & 7u;
     // Where the blade was sown, which nothing moves, and where it stands: thin
     // grass is drawn to its tussock's middle (below).
-    let sown = corner + tile_layout(vertex.position.xz, which);
+    let sown = corner + tile_layout(vertex.position.xz, TILE_M, which);
     var at = sown;
     let up = vertex.position.y;
     let side = vertex.blade.x;
@@ -438,16 +353,8 @@ fn vertex(vertex: Vertex) -> VertexOutput {
 
     // How thickly the ground here grows grass: the layers' densities by
     // their weights, sampled where the ground's shader samples them.
-    let uv = (at + vec2<f32>(grass.frame.x)) / (2.0 * grass.frame.x);
-    let inside = select(0.0, 1.0, all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0)));
-    let weights = textureSampleLevel(weight_map, weight_sampler, uv, 0, 0.0);
-    // Under a roof what falls does not reach it (#1685), as on the ground.
-    let open = 1.0 - textureSampleLevel(weight_map, weight_sampler, uv, 1, 0.0).r;
-    let cover = textureSampleLevel(cover_map, cover_sampler, uv, 0.0).r;
-    let weight_sum = max(dot(weights, vec4<f32>(1.0)), 1.0e-3);
-    let ground_density = dot(weights, grass.layer_density) / weight_sum * cover * inside
-        // None among the loose stone of a slope, which the ground paints there.
-        * (1.0 - scree_at(at, ground_normal.y));
+    let here = growing_at(at, ground_normal.y);
+    let ground_density = here.density;
     // Thin ground grows its grass in clumps (`ground_common::grass_density`).
     let density = grass_density(ground_density, at, grass.shape.x);
 
@@ -480,11 +387,11 @@ fn vertex(vertex: Vertex) -> VertexOutput {
         ground_normal = drawn.yzw;
         root = vec3<f32>(at.x, ground, at.y);
         let there = (at + vec2<f32>(grass.frame.x)) / (2.0 * grass.frame.x);
-        stands = min(textureSampleLevel(cover_map, cover_sampler, there, 0.0).r / max(cover, 1.0e-3), 1.0);
+        stands = min(textureSampleLevel(cover_map, cover_sampler, there, 0.0).r / max(here.cover, 1.0e-3), 1.0);
     }
 
-    let ground_colour = (grass.ground[0].rgb * weights.x + grass.ground[1].rgb * weights.y
-        + grass.ground[2].rgb * weights.z + grass.ground[3].rgb * weights.w) / weight_sum;
+    let ground_colour = (grass.ground[0].rgb * here.weights.x + grass.ground[1].rgb * here.weights.y
+        + grass.ground[2].rgb * here.weights.z + grass.ground[3].rgb * here.weights.w) / here.weight_sum;
 
     // The blade's own numbers: from where it was sown, so the repeats of a
     // tile differ, and its seed, so two blades of a tile differ. Never from
@@ -499,6 +406,13 @@ fn vertex(vertex: Vertex) -> VertexOutput {
         grass.flowers[0].w, grass.flowers[1].w, grass.flowers[2].w, grass.flowers[3].w
     ), vec4<f32>(1.0));
     let flower = r3 < grass.frame.w && flower_count > 0.0;
+    // Near by the flowers are plants (`flower.wesl`, #2163) and this blade is
+    // a plain one; further out it takes their place, at a distance of its own.
+    var flowering = select(0.0, 1.0, flower);
+    if flower && grass.shape.z > 0.0 {
+        let nearer = select(MORE_NEARER, 1.0, r3 < GIVES_WAY);
+        flowering = handed_over(fract(r3 * 1013.0), distance * nearer);
+    }
     // What the flowers show from afar (#1700): their colours' mean, at the
     // share that flower - none without a colour to flower in. The ground
     // takes the same (`grass::flower_mean`).
@@ -506,7 +420,7 @@ fn vertex(vertex: Vertex) -> VertexOutput {
         + grass.flowers[1].rgb * grass.flowers[1].w
         + grass.flowers[2].rgb * grass.flowers[2].w
         + grass.flowers[3].rgb * grass.flowers[3].w) / max(flower_count, 1.0);
-    let flowering = select(0.0, grass.frame.w, flower_count > 0.0);
+    let flower_share = select(0.0, grass.frame.w, flower_count > 0.0);
 
     // The ground's tone fields (`ground_common.wesl`, #1676): the grass
     // stands taller where the ground is darker - mostly patch by patch (the
@@ -517,18 +431,13 @@ fn vertex(vertex: Vertex) -> VertexOutput {
     let stand = (1.0 - drift) * 0.4 + (1.0 - mottle) * 0.6;
 
     // The weather on the ground (#1683), as the ground's shader reads it:
-    // snow settled here buries the blades by as much and whitens what
-    // stands out of it; a puddle drowns them; wet blades darken (and
-    // shine: the material).
-    let wet = grass.weather.x * open;
-    let snow = grass.weather.y * open;
-    var settled = 0.0;
-    var puddle = 0.0;
-    if snow > 0.0 || wet > 0.0 {
-        // On the ground's own normal, as its shader reads it.
-        settled = snow_settled(at, ground, ground_normal.y, snow, grass.weather.z, grass.weather.w);
-        puddle = puddle_at(at, ground_normal.y, wet);
-    }
+    // on the ground's own normal: snow settled here buries the blades by as
+    // much and whitens what stands out of it; a puddle drowns them; wet
+    // blades darken (and shine: the material).
+    let weather = weather_at(at, ground, ground_normal.y, here.open);
+    let wet = weather.x;
+    let settled = weather.y;
+    let puddle = weather.z;
 
     // Its tussock: a little taller or shorter than the next, its blades
     // shorter toward its rim.
@@ -538,9 +447,7 @@ fn vertex(vertex: Vertex) -> VertexOutput {
     // How tall it grows before the field thins it or the weather buries it.
     let natural = (0.55 + 0.9 * r1) * mix(0.7, 1.25, stand) * mix(0.55, 1.0, density) * tussock_height;
     var height = grass.base.w * natural * grow * fade * stands * (1.0 - BURIED * settled) * (1.0 - puddle);
-    if flower {
-        height = height * 1.15;
-    }
+    height = height * mix(1.0, 1.15, flowering);
     // Wider where the field is thinned, so a far tile's few blades still
     // cover; and never under about a pixel and a half, or a blade
     // shimmers.
@@ -582,22 +489,9 @@ fn vertex(vertex: Vertex) -> VertexOutput {
     // Out from its tussock's middle, the more the nearer its rim.
     bend = bend + vec3<f32>(tussock.outward.x, 0.0, tussock.outward.y)
         * (TUSSOCK_SPLAY * tussock.shows * smoothstep(0.0, 0.7, tussock.rim) * height);
-    var flatten = 0.0;
-    for (var i = 0; i < i32(textureDimensions(bender_map).x); i = i + 1) {
-        let body = textureLoad(bender_map, vec2<i32>(i, 0), 0);
-        if body.w <= 0.0 {
-            break;
-        }
-        let away = at - body.xz;
-        let gap = length(away);
-        // Flat under most of the body, leaning less toward its reach; and
-        // none under a body whose underside is clear of the blades (a
-        // plane, a jump).
-        let low = 1.0 - smoothstep(0.3, 1.0, body.y - ground);
-        let push = (1.0 - smoothstep(0.7 * body.w, body.w, gap)) * low;
-        bend = bend + vec3<f32>(away.x, 0.0, away.y) / max(gap, 1.0e-3) * push * height;
-        flatten = max(flatten, push);
-    }
+    let press = pressed(at, ground);
+    bend = bend + vec3<f32>(press.x, 0.0, press.y) * height;
+    let flatten = press.z;
     let reach = 0.9 * height;
     let sway = length(bend);
     bend = bend * min(1.0, reach / max(sway, 1.0e-5));
@@ -617,7 +511,7 @@ fn vertex(vertex: Vertex) -> VertexOutput {
         grass.dry.rgb,
         grass.dry.w,
         flower_mean,
-        flowering,
+        flower_share,
         drift,
         density_seen,
         view_facing,
@@ -629,13 +523,21 @@ fn vertex(vertex: Vertex) -> VertexOutput {
         SNOW_ALBEDO,
         settled,
     );
+    // A flower's colour is its drift's (#2163), as the plants' near by are:
+    // a stretch of poppies is still red from the next hill. The drifts share
+    // the field about evenly, so the mean stays `flower_mean`.
+    var head_colour = vec3<f32>(0.0);
+    if flowering > 0.0 {
+        let drifting = flower_drift(at, i32(flower_count), vec2<f32>(r2, fract(r3 * 733.0)));
+        head_colour = grass.flowers[min(u32(drifting.x), 3u)].rgb;
+    }
     let blade = Blade(
         root,
         bend,
         tip_y,
         across,
         width,
-        select(0.0, 1.0, flower),
+        flowering,
         eye,
         smoothstep(grass.reach.x, grass.reach.w, distance),
         far_ground,
@@ -644,7 +546,7 @@ fn vertex(vertex: Vertex) -> VertexOutput {
         drift,
         (0.82 + 0.36 * r1) * (1.0 + TUSSOCK_TINT * tussock.shows * (2.0 * tussock.shade - 1.0)),
         density,
-        grass.flowers[min(u32(r2 * flower_count), 3u)].rgb,
+        head_colour,
         wet,
         settled,
     );
@@ -682,7 +584,7 @@ fn vertex(vertex: Vertex) -> VertexOutput {
     // as the rest takes the second arm's shape, the first segment shrinking
     // to nothing at the root; then the root pair rises into the first arm's
     // tip. No flower folds.
-    let fold = select(0.0, 1.0, near_mesh && natural < FOLD_SHORT && !flower)
+    let fold = select(0.0, 1.0 - flowering, near_mesh && natural < FOLD_SHORT)
         * (1.0 - smoothstep(MORPH_FROM * grass.reach.y, grass.reach.y, distance));
     if fold > 0.0 {
         let second = up > 0.3;

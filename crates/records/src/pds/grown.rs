@@ -7,12 +7,18 @@
 //! keeps ([`GrownFrom::added`], and [`GrownFrom::more_copies`] of a set), from
 //! what it replaces. The marks say nothing else: a thing the owner moved,
 //! turned or painted is still the roll's.
+//!
+//! A seeding may move the arrival of a roll: on real Berlin to a square of
+//! the city's (#2162). Where it all stood is kept with the marks
+//! ([`MovedArrival`]), so that the next seeding starts from the roll again,
+//! and a world that leaves Berlin has its arrival back.
 
 use serde::{Deserialize, Serialize};
 
 use super::geo_source::is_seeded_generator;
-use super::types::{ScatterBounds, to_wire};
-use super::{Placement, TransformData};
+use super::sanitize::Sanitize;
+use super::types::{Fp2, ScatterBounds, to_wire};
+use super::{DefaultLanding, Placement, TransformData};
 use crate::seeded::recipe::MAX_LINE;
 use crate::seeded::{Blueprint, fnv1a_64, fnv1a_64_continue};
 
@@ -36,6 +42,62 @@ pub struct GrownFrom {
     /// the order they stood in.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub things: String,
+    /// What a seeding moved, while it is elsewhere.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arrival: Option<Box<MovedArrival>>,
+}
+
+/// An arrival that a seeding has moved (#2162).
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct MovedArrival {
+    /// The middle of the square it went to.
+    pub square: Fp2,
+    /// Where the roll has a visitor land, and where the seeding does.
+    pub landing: DefaultLanding,
+    pub to: DefaultLanding,
+    /// What went with the landing, as the roll stood it.
+    pub things: Vec<MovedThing>,
+}
+
+/// One thing of a [`MovedArrival`]: what it is a copy of, and where the roll
+/// stood it.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct MovedThing {
+    pub of: String,
+    pub at: TransformData,
+}
+
+/// The most things an arrival has: a gate, a monument, a banner, and those
+/// who live about it.
+const MOST_MOVED: usize = 32;
+
+/// The longest name of theirs, in bytes: many times a roll's own.
+const LONGEST_NAME: usize = 256;
+
+impl MovedArrival {
+    /// Put back within what a landing and a placement may hold. Whether it
+    /// may stay.
+    fn sanitize(&mut self) -> bool {
+        for along in &mut self.square.0 {
+            *along = if along.is_finite() {
+                along.clamp(-10_000.0, 10_000.0)
+            } else {
+                0.0
+            };
+        }
+        self.landing.sanitize();
+        self.to.sanitize();
+        for thing in &mut self.things {
+            thing.at.sanitize();
+        }
+        self.things.len() <= MOST_MOVED
+            && self
+                .things
+                .iter()
+                .all(|thing| thing.of.len() <= LONGEST_NAME)
+    }
 }
 
 /// A thing's mark: the name of what it is a copy of, and where it stands.
@@ -132,6 +194,7 @@ impl GrownFrom {
         let mut grown = Self {
             recipe: blueprint.line(),
             things: String::with_capacity(MARK * placements.len()),
+            arrival: None,
         };
         for placement in placements {
             grown.mark(placement);
@@ -149,6 +212,11 @@ impl GrownFrom {
         }
     }
 
+    /// Whether `placement` stands where the roll set it down.
+    pub fn stands(&self, placement: &Placement) -> bool {
+        Mark::of(placement).is_some_and(|mark| self.marks().any(|one| one == mark))
+    }
+
     /// Take one thing's mark away with the thing: a sound that makes room
     /// for a new one.
     pub fn unmark(&mut self, placement: &Placement) {
@@ -158,6 +226,21 @@ impl GrownFrom {
         let at = self.marks().position(|one| one == mark);
         if let Some(at) = at {
             self.things.replace_range(MARK * at..MARK * (at + 1), "");
+        }
+    }
+
+    /// `was`, one of the roll's things, now stands as `is`: marked there, in
+    /// its old mark's place, so that one moved there and back leaves no trace.
+    pub fn remark(&mut self, was: &Placement, is: &Placement) {
+        let (Some(was), Some(is)) = (Mark::of(was), Mark::of(is)) else {
+            return;
+        };
+        let at = self.marks().position(|one| one == was);
+        if let Some(at) = at {
+            let letters = is.of.iter().chain(&is.at);
+            let letters: String = letters.map(|&letter| letter as char).collect();
+            self.things
+                .replace_range(MARK * at..MARK * (at + 1), &letters);
         }
     }
 
@@ -247,6 +330,9 @@ impl GrownFrom {
         {
             self.things = String::new();
         }
+        if !self.arrival.as_mut().is_none_or(|moved| moved.sanitize()) {
+            self.arrival = None;
+        }
         !self.recipe.is_empty() && self.recipe.len() <= MAX_LINE && self.recipe.is_ascii()
     }
 }
@@ -293,6 +379,41 @@ mod tests {
         things.push(at("lamp", 5.0, 5.0));
         things.insert(0, at("bench", 0.0, 0.0));
         assert_eq!(grown.added(&things), vec![0, 4]);
+    }
+
+    /// A thing a seeding moves is the roll's where it stands then, and one
+    /// moved back leaves the marks as they were. Where it stood is kept
+    /// within bounds, and a list no roll wrote is not.
+    #[test]
+    fn a_moved_arrival_keeps_its_marks_and_its_bounds() {
+        let (grown, things) = rolled();
+        let (gate, there) = (&things[0], at("gate", 90.0, 4.0));
+        let mut moved = grown.clone();
+        moved.remark(gate, &there);
+        assert!(moved.stands(&there) && !moved.stands(gate));
+        moved.remark(&there, gate);
+        assert_eq!(moved, grown);
+
+        let thing = MovedThing {
+            of: "gate".into(),
+            at: TransformData {
+                translation: Fp3([1e9, f32::NAN, 2.0]),
+                ..Default::default()
+            },
+        };
+        moved.arrival = Some(Box::new(MovedArrival {
+            square: Fp2([f32::INFINITY, -1e9]),
+            things: vec![thing; MOST_MOVED],
+            ..Default::default()
+        }));
+        assert!(moved.sanitize());
+        let kept = moved.arrival.as_ref().expect("kept");
+        assert_eq!(kept.square, Fp2([0.0, -10_000.0]));
+        assert_eq!(kept.things[0].at.translation, Fp3([10_000.0, 0.0, 2.0]));
+        let more = moved.arrival.as_mut().unwrap();
+        more.things.push(MovedThing::default());
+        assert!(moved.sanitize());
+        assert_eq!(moved.arrival, None);
     }
 
     /// A house more in a street, and one less: the street is the roll's, the

@@ -523,13 +523,14 @@ fn hierarchy(entries: &[&'static dyn CatalogueEntry]) -> Vec<CatNode> {
 /// the Buildings category, plus a leading "Cross-theme" group for the
 /// all-theme civic props.
 fn building_theme_dirs(in_cat: &[&'static dyn CatalogueEntry], cat_id: &str) -> Vec<CatNode> {
-    const ROLES: [StructureRole; 6] = [
+    const ROLES: [StructureRole; 7] = [
         StructureRole::Landmark,
         StructureRole::Secondary,
         StructureRole::Prop,
         StructureRole::Gateway,
         StructureRole::Monument,
         StructureRole::Port,
+        StructureRole::Yard,
     ];
     let role_dirs = |scope: &[&'static dyn CatalogueEntry], parent: &str| -> Vec<CatNode> {
         ROLES
@@ -618,13 +619,14 @@ fn by_theme(entries: &[&'static dyn CatalogueEntry]) -> Vec<CatNode> {
 }
 
 fn by_role(entries: &[&'static dyn CatalogueEntry]) -> Vec<CatNode> {
-    const ROLES: [StructureRole; 11] = [
+    const ROLES: [StructureRole; 12] = [
         StructureRole::Landmark,
         StructureRole::Secondary,
         StructureRole::Prop,
         StructureRole::Gateway,
         StructureRole::Monument,
         StructureRole::Port,
+        StructureRole::Yard,
         StructureRole::Plant,
         StructureRole::Pattern,
         StructureRole::Tool,

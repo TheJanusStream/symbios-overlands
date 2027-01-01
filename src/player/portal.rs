@@ -863,6 +863,10 @@ impl UnderWay<'_> {
     }
 }
 
+/// How far off its landing's facing an arrival may look and be left as it is
+/// (radians): the rounding of a turn read back.
+const FACING_ALREADY: f32 = 0.002;
+
 /// Release the arrival gate once the destination actually exists (#1231
 /// f20).
 ///
@@ -945,27 +949,38 @@ pub(super) fn release_travel_on_arrival(
         return;
     }
     if let Ok((mut pos, mut lin, mut ang, lift, (throttle, flight), rot)) = players.single_mut() {
-        // An arrival at the destination's landing - no baked target - comes
-        // ashore on Berlin's ground, as a spawn there does (#1589): the
-        // landing was taken before the ground it lands on existed.
+        // An arrival at the destination's landing - no baked target - is set
+        // down where a spawn there is (#1589): the landing was taken before
+        // the ground it lands on existed. On Berlin's it is walked ashore,
+        // and what was seeded since may have moved it to a square of its own
+        // (#2162), whose paving its height stands on.
         if traveling.target_pos.is_none()
             && let Some(room) = room.as_deref()
         {
-            let (x, z) =
-                crate::world_builder::compile::landing_ashore(&room.0, heightmap, (pos.x, pos.z));
+            let landed = crate::world_builder::compile::landing_on(&room.0, heightmap);
+            let (x, z) = match &landed {
+                Some(landed) => (landed.pos.0[0], landed.pos.0[1]),
+                None => crate::world_builder::compile::landing_ashore(
+                    &room.0,
+                    heightmap,
+                    (pos.x, pos.z),
+                ),
+            };
             if (x, z) != (pos.x, pos.z) {
-                pos.x = x;
-                pos.z = z;
+                // Its height too, which was the ground's where it was: the
+                // landing's own, or the lowest there is, for the snap below.
+                let y = landed.and_then(|landed| landed.y).map_or(0.0, |y| y.0);
+                pos.0 = Vec3::new(x, y, z);
             }
-            // And it turns to what its landing faces where that stands, as
-            // a spawn there does: a walked Berlin landing to its gate, a
-            // seeded viewpoint to its landmark (#1777).
-            if let (Some(given), Some(mut rot)) = (room.0.default_landing, rot)
-                && let Some(landed) = crate::world_builder::compile::landing_on(&room.0, heightmap)
-                && (landed.yaw_deg, landed.pitch_deg) != (given.yaw_deg, given.pitch_deg)
-            {
-                rot.0 = Quat::from_rotation_y(landed.yaw_deg.0.to_radians());
-                commands.write_message(super::FacingSet::at(rot.0, &landed));
+            // And it turns to what its landing faces, as a spawn there does:
+            // a walked Berlin landing to its gate, a seeded viewpoint to its
+            // landmark where that stands (#1777).
+            if let (Some(landed), Some(mut rot)) = (landed, rot) {
+                let facing = Quat::from_rotation_y(landed.yaw_deg.0.to_radians());
+                if rot.0.angle_between(facing) > FACING_ALREADY {
+                    rot.0 = facing;
+                    commands.write_message(super::FacingSet::at(rot.0, &landed));
+                }
             }
         }
         let clearance = live
@@ -1273,6 +1288,47 @@ mod tests {
             y >= 10.0 + clearance - 1e-4,
             "set down at y={y} with the ground at 10 m and a clearance of {clearance}"
         );
+    }
+
+    /// #2162: what is seeded into Berlin once its street level lands moves the
+    /// landing onto a square, after the record a traveller came with was read:
+    /// they are set down on the square all the same, on its paving and facing
+    /// over it.
+    #[test]
+    fn an_arrival_is_set_down_where_its_landing_has_moved_to() {
+        use crate::pds::{DefaultLanding, Fp, Fp2};
+        let mut world = arriving(0.0, true, true);
+        let mut record = crate::worlds::build_room_for_did("did:test:arrival");
+        record.default_landing = Some(DefaultLanding {
+            pos: Fp2([12.0, -7.0]),
+            y: Some(Fp(13.5)),
+            yaw_deg: Fp(90.0),
+            ..Default::default()
+        });
+        world.insert_resource(LiveRoomRecord(record));
+        world.init_resource::<Messages<super::super::FacingSet>>();
+        let player = world
+            .query_filtered::<Entity, With<LocalPlayer>>()
+            .single(&world)
+            .expect("the player");
+        // Where the landing was before, raised to the ground there.
+        world.entity_mut(player).insert((
+            Position(Vec3::new(1.0, 40.0, 2.0)),
+            Rotation(Quat::IDENTITY),
+        ));
+        run_gate(&mut world);
+        let at = world.entity(player);
+        assert_eq!(
+            at.get::<Position>().expect("a position").0,
+            Vec3::new(12.0, 13.5, -7.0)
+        );
+        let facing = Quat::from_rotation_y(90f32.to_radians());
+        assert_eq!(at.get::<Rotation>().expect("a turn").0, facing);
+        let told = world
+            .resource_mut::<Messages<super::super::FacingSet>>()
+            .drain()
+            .count();
+        assert_eq!(told, 1, "the camera turns with them");
     }
 
     /// #1777: an arrival at a seeded world's viewpoint turns, once the world

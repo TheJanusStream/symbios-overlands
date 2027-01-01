@@ -600,6 +600,7 @@ mod tests {
             maxima: None,
             cover: add(),
             mask: CoverMask::open(frame.cover_texels as usize, texel, origin),
+            built: CoverMask::open(frame.cover_texels as usize, texel, origin),
             shelter: add(),
             shelter_map: ShelterMap::open(frame.cover_texels as usize, texel, origin),
             weight_layer: None,

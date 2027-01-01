@@ -548,6 +548,13 @@ const COLOURED: Mesh = Mesh {
     colors: true,
     ..PLAIN
 };
+/// What the flowers' tiles are laid as (`src/grass/flowers.rs`): a position
+/// and a colour, and no more.
+const STROKES: Mesh = Mesh {
+    normals: false,
+    uv0: false,
+    ..COLOURED
+};
 const FULL: Mesh = Mesh {
     normals: true,
     uv0: true,
@@ -762,6 +769,10 @@ fn uses() -> Vec<Use> {
                 pipeline("tunnel", Forward(GAME_CAMERA), TUNNEL, Opaque),
                 pipeline("tunnel-bare", Forward(BARE_CAMERA), TUNNEL, Opaque),
                 pipeline("tunnel-deferred", Pre(Deferred), TUNNEL, Opaque).on(NOT_WEBGL2),
+                // The rock on a cliff has both (`terrain::crags`).
+                pipeline("crag", Forward(GAME_CAMERA), FULL, Opaque),
+                pipeline("crag-bare", Forward(BARE_CAMERA), FULL, Opaque),
+                pipeline("crag-deferred", Pre(Deferred), FULL, Opaque).on(NOT_WEBGL2),
             ],
         },
         // src/weathered.rs: Bevy's PBR fragment, weathered where the
@@ -844,6 +855,15 @@ fn uses() -> Vec<Use> {
                 )
                 .visibility_range(),
                 pipeline("forward-bare", Forward(BARE_CAMERA), COLOURED, Opaque),
+            ],
+        },
+        // src/grass/flowers.rs: the flowers' vertex, main pass only.
+        Use {
+            shader: "flower",
+            stages: VERTEX,
+            pipelines: vec![
+                pipeline("forward", Forward(GAME_CAMERA), STROKES, Opaque),
+                pipeline("forward-bare", Forward(BARE_CAMERA), STROKES, Opaque),
             ],
         },
         // src/weather/precipitation.rs: a `Material`, both stages, blended,
@@ -1552,7 +1572,7 @@ fn every_shader_the_game_loads_has_a_row_in_the_matrix() {
         );
     }
     let rows: BTreeSet<String> = uses().iter().map(|u| u.shader.to_owned()).collect();
-    assert_eq!(rows.len(), 12, "the twelve entry shaders: {rows:?}");
+    assert_eq!(rows.len(), 13, "the thirteen entry shaders: {rows:?}");
     assert_eq!(
         loaded, rows,
         "the shaders src/ loads, and the matrix's rows"

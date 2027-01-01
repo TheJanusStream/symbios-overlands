@@ -143,8 +143,8 @@ fn rough(terrain_cfg: &SovereignTerrainConfig, water_y: f32, grid: u32) -> Rough
 }
 
 /// The terrain of a world of `scene`, painted - a composed `land` written into
-/// it, its place's streets paved - with the grass that grows on it and the
-/// ground layer that paves.
+/// it, its place's streets paved, and without one Berlin's - with the grass
+/// that grows on it and the ground layer that paves.
 pub(super) fn terrain(
     seeds: Seeds,
     scene: &SceneCharacter,
@@ -180,6 +180,8 @@ pub(super) fn terrain(
             (land.quiet.sea + crate::room::town::paving::BARE_ICE) / terrain_cfg.bands_over().0;
         paving =
             crate::room::town::paving::lay(style, scene.biome, shore, &mut terrain_cfg.material);
+    } else {
+        crate::room::town::paving::lay_in_berlin(scene.theme, &mut terrain_cfg.material);
     }
     (terrain_cfg, seeded_grass, paving)
 }

@@ -334,12 +334,21 @@ pub fn landing_ashore(
 /// A viewpoint's camera is lifted over ground that rises behind it as well
 /// ([`pitch_over_ground`](crate::grounds::view::pitch_over_ground)), and on a
 /// square of Berlin a seeded landing steps forward to where it sees over the
-/// ground ahead ([`step_to_see`](crate::grounds::view::step_to_see)).
+/// ground ahead ([`step_to_see`](crate::grounds::view::step_to_see)). Where
+/// Berlin's seeder has found it a square (#2162), it stands on the paving
+/// there, and is left.
 pub fn landing_on(
     record: &RoomRecord,
     heightmap: &crate::terrain::FinishedHeightMap,
 ) -> Option<crate::pds::DefaultLanding> {
     let given = record.default_landing?;
+    let moved = record
+        .grown
+        .as_ref()
+        .and_then(|grown| grown.arrival.as_ref());
+    if heightmap.ground().is_some() && moved.is_some_and(|moved| moved.to == given) {
+        return Some(given);
+    }
     let mut landing = given;
     let recorded = landing.pos.0;
     let (x, z) = landing_ashore(record, heightmap, (recorded[0], recorded[1]));

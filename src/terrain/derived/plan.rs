@@ -15,6 +15,9 @@ pub(crate) enum Grow {
     /// As the lot layer grows its buildings and props: finished and ruined
     /// by the room's prosperity and escalation, drawn at its scale.
     Built,
+    /// As [`Self::Built`], in another colour: one street's parked cars are
+    /// not all of a colour (#2162).
+    Painted { paint: Paint },
     /// A street building (#1598) at `fit`, the fit its footprint gives it:
     /// its kind's one generator drawn at the fit's grammar values (#1646,
     /// [`crate::catalogue::Street::fit_values`]), with
@@ -31,6 +34,34 @@ pub(crate) enum Grow {
     Plant { variant: Option<&'static str> },
 }
 
+/// A coat of paint over an entry's own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Paint {
+    /// What its set is called after.
+    pub name: &'static str,
+    /// The colour its entry wears, and the one it is painted over with.
+    pub over: [f32; 3],
+    pub with: [f32; 3],
+}
+
+impl Paint {
+    /// `generator` with every surface of the one colour painted in the other.
+    pub(crate) fn on(&self, mut generator: Generator) -> Generator {
+        fn paint(node: &mut Generator, of: &Paint) {
+            for material in crate::pds::material_finish::node_materials_mut(&mut node.kind) {
+                if material.base_color.0 == of.over {
+                    material.base_color.0 = of.with;
+                }
+            }
+            for child in &mut node.children {
+                paint(child, of);
+            }
+        }
+        paint(&mut generator, self);
+        generator
+    }
+}
+
 /// What a walker meets of a building's copies: its set's solid
 /// ([`crate::pds::InstanceSolid`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -41,6 +72,8 @@ pub(crate) enum Solid {
     Box,
     /// Its trunk, under a crown a walker passes through: a tree's.
     Trunk,
+    /// Nothing: a walker goes through it.
+    None,
 }
 
 /// One distinct building of a plan: a catalogue entry at a drawn scale.
@@ -58,7 +91,27 @@ impl PlannedBuilding {
     pub(crate) fn reach(&self) -> f32 {
         match self.grow {
             Grow::Street { fit, .. } => fit.reach_m() * self.scale,
-            Grow::Built | Grow::Plant { .. } => super::fit::radius(self.entry) * self.scale,
+            Grow::Built | Grow::Painted { .. } | Grow::Plant { .. } => {
+                super::fit::radius(self.entry) * self.scale
+            }
+        }
+    }
+
+    /// Half the lot of a house's copies, across its front and down its depth
+    /// (m).
+    pub(crate) fn half(&self) -> (f32, f32) {
+        match self.grow {
+            Grow::Street { fit, .. } => (
+                fit.frontage_m() * self.scale / 2.0,
+                fit.depth_m() * self.scale / 2.0,
+            ),
+            Grow::Built | Grow::Painted { .. } | Grow::Plant { .. } => {
+                let half = self
+                    .entry
+                    .lot_half_width()
+                    .min(super::fit::radius(self.entry));
+                (half * self.scale, half * self.scale)
+            }
         }
     }
 
@@ -92,6 +145,10 @@ pub(crate) struct PlannedCopy {
     /// The height it is drawn at (m), its building scaled to it; `None`
     /// draws it as grown.
     pub height: Option<f32>,
+    /// Whether it is a placement of its own (#2162) rather than a copy in its
+    /// building's set: then what moves in it moves, its lamps shine and its
+    /// own solids stop a walker.
+    pub alone: bool,
 }
 
 impl PlannedCopy {

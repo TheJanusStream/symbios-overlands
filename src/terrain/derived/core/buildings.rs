@@ -28,9 +28,13 @@
 //! mixed; the depth its kind's deepest that fits the row, the copy's front
 //! on the row's own edge as a Berlin house stands on its street line; and
 //! frontages down the row's length, a smaller kind's in a tail its own
-//! leaves. A theme without them fills its rows as before ([`fill`]): its
-//! secondary buildings set side by side, each fitted to its row's depth,
-//! bigger where Berlin's building stands taller.
+//! leaves. Houses too narrow for the theme's own, five metres each in their
+//! terrace, are one long footprint ([`super::footprints::terraces`], #2162),
+//! and a footprint of wings has houses on one after the other, the widest
+//! first, until half of it is built on ([`super::footprints::wing`]). A
+//! theme without them fills its rows as before ([`fill`]): its secondary
+//! buildings set side by side, each fitted to its row's depth, bigger where
+//! Berlin's building stands taller.
 //!
 //! How its block is built up (#1600, [`Development`]) places a building
 //! further. In a block of houses or of garden plots, a building of up to
@@ -83,7 +87,7 @@ pub(crate) const MAX_CORE_LANDMARKS: usize = 6;
 pub(crate) const LANDMARK_SPACING_M: f32 = 150.0;
 
 /// The smallest footprint that takes a building (m2).
-pub(crate) const MIN_AREA_M2: f32 = 30.0;
+pub(crate) const MIN_AREA_M2: f32 = crate::terrain::geo::street_level::MIN_HOUSE_M2;
 
 /// The depth one row of a footprint's buildings takes (m): a deeper
 /// footprint takes rows side by side across it.
@@ -120,6 +124,11 @@ const LAND_SHARE: f32 = 0.75;
 /// where they land, before they are drawn rather than its rows (#1600): an
 /// L-shaped works or a comb of wings takes no hall at all.
 const COVER_SHARE: f32 = 0.5;
+
+/// How many wings of a footprint are given houses after its rows, while less
+/// than [`FULL_SHARE`] of it is built on (#2162).
+const MAX_WINGS: usize = 4;
+const FULL_SHARE: f32 = 0.7;
 
 /// How many points a lot is sampled at along each side to measure how much
 /// of it lies on its footprint.
@@ -401,6 +410,20 @@ impl Slot {
             None => radius(self.entry) * self.scale,
         }
     }
+
+    /// Half the lot it stands on, across its front and down its depth (m).
+    pub(crate) fn half(&self) -> (f32, f32) {
+        match self.street {
+            Some((fit, _)) => (
+                fit.frontage_m() * self.scale / 2.0,
+                fit.depth_m() * self.scale / 2.0,
+            ),
+            None => {
+                let half = self.entry.lot_half_width().min(radius(self.entry)) * self.scale;
+                (half, half)
+            }
+        }
+    }
 }
 
 /// The stretches of a box `half_length` either side of its middle that its
@@ -533,6 +556,17 @@ pub(crate) fn fill_street(
     }
     let rows = by_storeys(building);
     fill_rows(building, streets, rows, f32::INFINITY, rng, spared)
+}
+
+/// The ground `slots` stand on (m2).
+fn built_on(slots: &[Slot]) -> f32 {
+    slots
+        .iter()
+        .map(|slot| {
+            let (across, down) = slot.half();
+            4.0 * across * down
+        })
+        .sum()
 }
 
 /// `slots` that land on `building`'s footprint (#1600): each with
@@ -697,7 +731,7 @@ fn street_row(
             // than turn into a low building. A tail takes the kind below.
             let first = f32::from(k.frontages()[0]);
             let smaller_scale = fitted_scale(left / first, SCALE_MIN, scale);
-            if picks.is_empty() && k != StreetKind::Low && first * smaller_scale <= left + 1e-3 {
+            if picks.is_empty() && first * smaller_scale <= left + 1e-3 {
                 let fit = StreetFit::new(k.frontages()[0], depth, storeys, trade).snapped(k);
                 picks.push((streets.entry(k), fit, smaller_scale, first * smaller_scale));
                 left -= first * smaller_scale;
@@ -767,6 +801,8 @@ pub(crate) fn plan(
     kept: &Kept,
     ground: &dyn Fn(f32, f32) -> f32,
 ) -> Plan {
+    // A row of houses too narrow for the theme's is one long building.
+    let buildings = &super::footprints::terraces(buildings);
     let (theme, character) = room.theme();
     let landmarks = sized_pool(theme, StructureRole::Landmark, character);
     let mut secondaries = sized_pool(theme, StructureRole::Secondary, character);
@@ -843,13 +879,27 @@ pub(crate) fn plan(
         // The rows either side of a landmark, or across the whole box.
         let alone = standing[i];
         let spared = alone.map_or(0.0, |slot| slot.reach());
-        let rows = match &streets {
+        let mut fill_it = |building: &CoreBuilding, spared: f32| match &streets {
             Some(streets) => fill_street(building, streets, &mut rng, spared),
             None => fill(building, &secondaries, rank[i], &mut rng, spared),
         };
-        for slot in alone.into_iter().chain(rows) {
+        let mut slots: Vec<Slot> = alone.into_iter().collect();
+        slots.extend(fill_it(building, spared));
+        // One of wings has houses on its widest after that, and the next.
+        for _ in 0..MAX_WINGS {
+            if built_on(&slots) >= FULL_SHARE * building.area {
+                break;
+            }
+            let more = super::footprints::wing(building, &slots)
+                .map_or(Vec::new(), |wing| fill_it(&wing, 0.0));
+            if more.is_empty() {
+                break;
+            }
+            slots.extend(more);
+        }
+        for slot in slots {
             let (mut x, mut z) = slot.at;
-            if !kept.clear(x, z, slot.reach()) {
+            if !kept.clear_lot((x, z), slot.yaw, slot.half()) {
                 continue;
             }
             let slug = slot.entry.slug();
@@ -897,6 +947,7 @@ pub(crate) fn plan(
                 at: Vec3::new(x, y, z),
                 yaw: slot.yaw,
                 height: None,
+                alone: false,
             });
         }
     }
@@ -988,6 +1039,83 @@ mod tests {
         let mut pool = sized_pool(theme, StructureRole::Secondary, character);
         pool.retain(|entry| entry.street().is_none());
         pool
+    }
+
+    /// A garage and a house of one storey narrower than any low building is
+    /// drawn at its size have one drawn smaller (#2162), and an L whose rows
+    /// all miss it has houses on its widest wing: none lies as bare paving.
+    #[test]
+    fn small_and_winged_footprints_are_built_on() {
+        let l = vec![
+            (0.0, 0.0),
+            (26.0, 0.0),
+            (26.0, 8.0),
+            (7.0, 8.0),
+            (7.0, 26.0),
+            (0.0, 26.0),
+            (0.0, 0.0),
+        ];
+        for (what, outline, storeys) in [
+            ("garage", rectangle((0.0, 0.0), 5.4, 6.3, 0.0), 1),
+            ("small house", rectangle((9.0, 3.0), 7.4, 9.5, 0.3), 2),
+            ("row house", rectangle((9.0, 3.0), 5.1, 12.3, 0.3), 3),
+            ("corner", l, 5),
+        ] {
+            let mut house = building(what, outline, (1.0, 1.0));
+            house.storeys = Some(storeys);
+            house.peak_storeys = Some(storeys);
+            let room = RoomScene::for_did(&did_of(ThemeArchetype::ModernCity));
+            let kept = Kept::of(None, (-90.0, -90.0), None);
+            let plan = plan(&[house.clone()], &room, &kept, &|_, _| 0.0);
+            assert!(!plan.copies.is_empty(), "nothing for the {what}");
+            for copy in &plan.copies {
+                assert!(contains(&house.outline, (copy.at.x, copy.at.z)), "{what}");
+            }
+        }
+    }
+
+    /// A building of four wings has houses on each: the rows along its front
+    /// and its back reach two of them, and the others lie between the rows.
+    #[test]
+    fn every_wing_of_a_building_has_its_houses() {
+        let (out, half) = (34.0, 6.0);
+        let cross = vec![
+            (-half, -out),
+            (half, -out),
+            (half, -half),
+            (out, -half),
+            (out, half),
+            (half, half),
+            (half, out),
+            (-half, out),
+            (-half, half),
+            (-out, half),
+            (-out, -half),
+            (-half, -half),
+            (-half, -out),
+        ];
+        let mut house = building("cross", cross.clone(), (0.0, -1.0));
+        house.storeys = Some(5);
+        house.peak_storeys = Some(5);
+        let room = RoomScene::for_did(&did_of(ThemeArchetype::ModernCity));
+        let kept = Kept::of(None, (-90.0, -90.0), None);
+        let plan = plan(&[house], &room, &kept, &|_, _| 0.0);
+        let at: Vec<(f32, f32)> = plan.copies.iter().map(|c| (c.at.x, c.at.z)).collect();
+        for (wing, there) in [
+            ("front", at.iter().any(|p| p.1 < -half)),
+            ("back", at.iter().any(|p| p.1 > half)),
+            ("left", at.iter().any(|p| p.0 < -half)),
+            ("right", at.iter().any(|p| p.0 > half)),
+        ] {
+            assert!(there, "nothing on the {wing} wing: {at:?}");
+        }
+        for (i, a) in at.iter().enumerate() {
+            assert!(contains(&cross, *a), "{a:?} beside it");
+            for b in &at[..i] {
+                let apart = libm::hypotf(a.0 - b.0, a.1 - b.1);
+                assert!(apart > 6.0, "{a:?} in {b:?}");
+            }
+        }
     }
 
     /// The modern city's street buildings.
@@ -1497,10 +1625,7 @@ mod tests {
         let did = did_of(ThemeArchetype::ModernCity);
         // Landing on the square's southern edge, clear of the cathedral.
         let landing = (0.0, 280.0);
-        let kept = Kept {
-            discs: vec![(landing.0, landing.1, super::super::LANDING_CLEAR_M)],
-            camera: None,
-        };
+        let kept = Kept::of(None, landing, None);
         let plan = plan(
             &level.buildings,
             &RoomScene::for_did(&did),
@@ -1542,7 +1667,7 @@ mod tests {
             .filter(|b| matches!(b.grow, Grow::Street { .. }))
             .count();
         assert!(
-            (1..=MAX_STREET_TEMPLATES).contains(&templates),
+            (1..=MAX_STREET_TEMPLATES + streets::SPARE_TEMPLATES).contains(&templates),
             "{templates} street templates"
         );
         assert!(
@@ -1660,8 +1785,20 @@ mod tests {
         for copy in on_it {
             let planned = &plan.buildings[copy.building];
             assert_eq!(planned.entry.role(), StructureRole::Secondary);
-            let (x, z) = (copy.at.x, copy.at.z);
-            assert!(x.hypot(z) >= super::super::LANDING_CLEAR_M + planned.reach());
+            let Grow::Street { fit, .. } = planned.grow else {
+                panic!("a street building");
+            };
+            // No place of its lot reaches the landing.
+            let (sin, cos) = copy.yaw.sin_cos();
+            let steps = || (-10..=10).map(|k| k as f32 / 20.0);
+            for (u, v) in steps().flat_map(|u| steps().map(move |v| (u, v))) {
+                let across = u * fit.frontage_m() * planned.scale;
+                let down = v * fit.depth_m() * planned.scale;
+                let x = copy.at.x + across * cos + down * sin;
+                let z = copy.at.z - across * sin + down * cos;
+                let from = x.hypot(z);
+                assert!(from >= super::super::LANDING_CLEAR_M - 0.01, "{from} m");
+            }
         }
     }
 }

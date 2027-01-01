@@ -8,7 +8,10 @@
 //! ([`super::core`]): the theme's buildings on Berlin's footprints, the
 //! catalogue's species as tall as Berlin's trees, the theme's props on its
 //! surveyed furniture, every one of them clear of the record's own places -
-//! its landing, its absolute placements. Each generator the plans grow
+//! its landing, its absolute placements. Before anything is planned the
+//! arrival a roll set down is moved onto a square of the city's own, where
+//! there is room for one ([`super::core::receive`], #2162). Each generator
+//! the plans grow
 //! becomes one set of its copies ([`kiez_of`]), its generator named
 //! [`PREFIX`] and its slug, anchored at the origin, snapped, and standing on
 //! what the plan says a walker meets there:
@@ -24,9 +27,14 @@
 //!
 //! A copy is its pose: centimetres along X and Z, its turn clockwise in
 //! tenths of a degree, its lift above the ground under it, and its size.
+//! What moves or shines - a swing, a kiosk's lamp - does neither in a set,
+//! so the nearest of those stand as placements of their own
+//! ([`super::plan::PlannedCopy::alone`], #2162).
 //! Every copy is seeded (decision 9): only the record's own caps bound
-//! what is written ([`plant`]), the sets in order buildings, trees,
-//! furniture, so a cap cuts furniture first.
+//! what is written ([`plant`]), the sets in order buildings, trees, the
+//! square's things, yards, walks, what is parked, and last the surveyed
+//! furniture, so a cap cuts that first. A piece that several of them stand
+//! is one set, where the first has it.
 //!
 //! A record carries the [`mark`] of what it was seeded for
 //! ([`crate::pds::GeoSource::seeded`]): the dataset, the square and the
@@ -50,12 +58,15 @@ pub(crate) use crate::pds::geo_source::{SEEDED_PREFIX as PREFIX, is_seeded_gener
 use crate::pds::instances::{COPY_SCALE_ONE, centimetres, tenths_of_degree};
 use crate::pds::sanitize::limits;
 use crate::pds::{
-    Generator, InstanceCopy, InstanceSolid, InstanceVariant, Placement, RoomRecord, TransformData,
+    Fp, Fp3, Fp4, Generator, InstanceCopy, InstanceSolid, InstanceVariant, Placement, RoomRecord,
+    TransformData,
 };
 use crate::seeded::fnv1a_64;
+use crate::seeded::names::PLATZ;
 use crate::terrain::FinishedHeightMap;
 use crate::terrain::geo::street_level::StreetLevel;
 
+use super::core::platz::Platz;
 use super::fit::RoomScene;
 use super::plan::{Grow, Plan, PlannedBuilding, Solid};
 
@@ -86,7 +97,8 @@ pub fn wanted_mark(record: &RoomRecord, did: &str) -> Option<u64> {
 }
 
 /// What a seeding writes: each generator by name, and the sets of them, in
-/// the order they are written.
+/// the order they are written - the paving of its square, which is no set,
+/// before them all.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Kiez {
     pub generators: Vec<(String, Generator)>,
@@ -106,26 +118,38 @@ struct Gathered {
 pub(crate) fn kiez_of(plans: &[Plan], ground: &dyn Fn(f32, f32) -> f32) -> Kiez {
     let mut generators: Vec<(String, Generator)> = Vec::new();
     let mut gathered: Vec<Gathered> = Vec::new();
+    // Those that stand by themselves are written first.
+    let mut sets: Vec<Placement> = Vec::new();
+    // What is grown already, and the sets of it: two plans that grow a piece
+    // alike, from one seed, stand copies of the same one.
+    type Kind<'a> = (u64, &'a str, Option<&'a str>, bool);
+    let mut of_kind: HashMap<Kind, String> = HashMap::new();
+    let mut of_set: HashMap<(Kind, Solid), usize> = HashMap::new();
     for plan in plans {
         // Each of the plan's buildings: its set and its variant there.
-        let mut of_set: HashMap<(&str, Option<&str>, bool, Solid), usize> = HashMap::new();
         let mut placed: Vec<(usize, u32)> = Vec::with_capacity(plan.buildings.len());
         for building in &plan.buildings {
             let slug = building.entry.slug();
             let key = match building.grow {
-                Grow::Built => (slug, None, false, building.solid),
-                Grow::Street { .. } => (slug, None, true, building.solid),
-                Grow::Plant { variant } => (slug, variant, false, building.solid),
+                Grow::Built => (plan.seed, slug, None, false),
+                Grow::Painted { paint } => (plan.seed, slug, Some(paint.name), false),
+                Grow::Street { .. } => (plan.seed, slug, None, true),
+                Grow::Plant { variant } => (plan.seed, slug, variant, false),
             };
-            let set = *of_set.entry(key).or_insert_with(|| {
-                let name = unique_name(&generators, slug, key.1);
-                generators.push((name.clone(), grown(plan, building)));
+            let set = *of_set.entry((key, building.solid)).or_insert_with(|| {
+                let name = of_kind.entry(key).or_insert_with(|| {
+                    let name = unique_name(&generators, slug, key.2);
+                    generators.push((name.clone(), grown(plan, building)));
+                    name
+                });
+                let name = name.clone();
                 gathered.push(Gathered {
                     name,
                     solid: match building.solid {
                         Solid::Shell => InstanceSolid::Shell,
                         Solid::Box => InstanceSolid::Box,
                         Solid::Trunk => InstanceSolid::Trunk,
+                        Solid::None => InstanceSolid::None,
                     },
                     variants: Vec::new(),
                     copies: Vec::new(),
@@ -164,15 +188,14 @@ pub(crate) fn kiez_of(plans: &[Plan], ground: &dyn Fn(f32, f32) -> f32) -> Kiez 
                     (height / grown).clamp(HEIGHT_SCALE_RANGE.0, HEIGHT_SCALE_RANGE.1)
                 })
             });
-            gathered[set].copies.push(copy_at(
-                (copy.at, copy.yaw),
-                variant,
-                building.scale * tall,
-                ground,
-            ));
+            let copy_of = copy_at((copy.at, copy.yaw), variant, building.scale * tall, ground);
+            if copy.alone {
+                sets.push(by_itself(&gathered[set].name, &copy_of));
+            } else {
+                gathered[set].copies.push(copy_of);
+            }
         }
     }
-    let mut sets = Vec::new();
     for gathered in gathered {
         // A set past what one may hold goes on in another of its generator.
         for copies in gathered.copies.chunks(limits::MAX_INSTANCE_COPIES) {
@@ -204,6 +227,13 @@ fn grown(plan: &Plan, building: &PlannedBuilding) -> Generator {
         Grow::Built => {
             crate::grown::grow_generator(building.entry, &plan.did, entry_seed, plan.character, 1.0)
         }
+        Grow::Painted { paint } => crate::grown::grow_built(
+            building.entry,
+            paint.on(building.entry.build(&plan.did)),
+            entry_seed,
+            plan.character,
+            1.0,
+        ),
         Grow::Street { .. } => crate::grown::grow_flush(
             building.entry,
             building
@@ -262,6 +292,29 @@ fn copy_at(
     }
 }
 
+/// `copy` of the generator `name` as a placement of its own (#2162): where a
+/// set would stand it, and as big.
+fn by_itself(name: &str, copy: &InstanceCopy) -> Placement {
+    // A copy's turn runs clockwise, a rotation's the other way.
+    let half = -(copy.yaw_ddeg as f32 / 10.0).to_radians() * 0.5;
+    let turned = [0.0, libm::sinf(half), 0.0, libm::cosf(half)];
+    let size = copy.scale_pm as f32 / COPY_SCALE_ONE as f32;
+    Placement::Absolute {
+        generator_ref: name.to_owned(),
+        transform: TransformData {
+            translation: Fp3(copy.position()).on_wire(),
+            rotation: Fp4(turned.map(|v| Fp(v).on_wire().0)),
+            scale: Fp3([size; 3]).on_wire(),
+        },
+        snap_to_terrain: true,
+        avoid_water: false,
+        avoid_water_clearance: Fp(0.0),
+        seed: None,
+        params: Default::default(),
+        size: Default::default(),
+    }
+}
+
 /// Take out of `record` everything a seeding wrote: every generator named
 /// [`PREFIX`], its traits and the placements of it. Whether there was any.
 pub(crate) fn unplant(record: &mut RoomRecord) -> bool {
@@ -284,6 +337,17 @@ pub(crate) fn unplant(record: &mut RoomRecord) -> bool {
     )
 }
 
+/// Take out of `record` all a seeding did to it: what it wrote ([`unplant`]),
+/// and its arrival back from the square it was moved to (#2162,
+/// [`super::core::platz::send_home`]). A world that leaves Berlin stands as
+/// it was rolled again, and a new seeding starts from there.
+pub(crate) fn take_out(record: &mut RoomRecord) {
+    super::core::platz::send_home(record);
+    unplant(record);
+}
+
+pub(crate) use super::core::platz::step_off;
+
 /// Write `kiez` into `record` as its seeded content, marked `mark`: any
 /// seeded before it taken out first ([`unplant`]).
 ///
@@ -300,11 +364,16 @@ pub(crate) fn plant(record: &mut RoomRecord, kiez: &Kiez, mark: u64) {
     let mut copies_left =
         limits::MAX_ROOM_INSTANCE_COPIES.saturating_sub(crate::pds::instances::room_copies(record));
     for set in &kiez.sets {
-        let (Some(name), Placement::Instances { copies, .. }) = (set.generator_ref(), set) else {
+        let Some(name) = set.generator_ref() else {
             continue;
         };
+        let wanted = match set {
+            Placement::Instances { copies, .. } => copies.len(),
+            // The square's paving, which is no set.
+            _ => 0,
+        };
         let new_item = !record.generators.contains_key(name);
-        if copies_left == 0
+        if (wanted > 0 && copies_left == 0)
             || record.placements.len() >= limits::MAX_PLACEMENTS
             || (new_item && record.generators.len() >= limits::MAX_GENERATORS)
         {
@@ -320,7 +389,7 @@ pub(crate) fn plant(record: &mut RoomRecord, kiez: &Kiez, mark: u64) {
         if let Placement::Instances { copies: kept, .. } = &mut set {
             kept.truncate(copies_left);
         }
-        copies_left -= copies.len().min(copies_left);
+        copies_left -= wanted.min(copies_left);
         record.placements.push(set);
     }
     if let Some(source) = record.geo_source.as_mut() {
@@ -342,27 +411,50 @@ pub(crate) fn seed(record: &mut RoomRecord, did: &str, heightmap: &FinishedHeigh
     else {
         return false;
     };
-    let kiez = kiez_for(record, did, level, heightmap);
+    take_out(record);
+    // Its visitors' square first (#2162): what the record keeps, the plans
+    // keep clear of.
+    let platz = super::core::receive(record, level, heightmap);
+    if let Some(platz) = &platz
+        && let Some(terrain) = crate::pds::find_terrain_config_mut(record)
+    {
+        let left = limits::MAX_TRACKS.saturating_sub(terrain.paths.tracks.len());
+        let ways = platz.ways(level.city());
+        terrain.paths.tracks.extend(ways.into_iter().take(left));
+    }
+    let kiez = kiez_for(record, did, level, heightmap, platz);
     plant(record, &kiez, mark);
     true
 }
 
 /// The content the street level `level` seeds `record` with, standing on
-/// `heightmap`: the plans drawn clear of the record's own places.
+/// `heightmap`: the plans drawn clear of the record's own places and of
+/// `platz`, the square it receives its visitors on, whose paving is laid
+/// with them.
 pub(crate) fn kiez_for(
     record: &RoomRecord,
     did: &str,
     level: &StreetLevel,
     heightmap: &FinishedHeightMap,
+    platz: Option<Platz>,
 ) -> Kiez {
     let scene = RoomScene::of(did, Some(record));
-    let kept = super::core::kept_for(Some(record), heightmap);
-    let plans = super::core::draw_core(level, &scene, &kept, &|x, z| {
-        heightmap.world_height_at(x, z)
-    });
-    kiez_of(&plans, &|x, z| {
+    let kept = super::core::kept_for(Some(record), heightmap, platz);
+    let plans = super::core::draw_core(
+        level,
+        &scene,
+        &kept,
+        &|x, z| heightmap.world_height_at(x, z),
+        &|x, z| heightmap.ground().and_then(|ground| ground.cover_at(x, z)),
+    );
+    let mut kiez = kiez_of(&plans, &|x, z| {
         crate::world_builder::snapped_ground_y(&heightmap.0, x, z, None)
-    })
+    });
+    if let Some((paving, stands)) = platz.and_then(|platz| platz.paving(&scene)) {
+        kiez.generators.insert(0, (PLATZ.to_owned(), paving));
+        kiez.sets.insert(0, stands);
+    }
+    kiez
 }
 
 #[cfg(test)]
@@ -485,8 +577,9 @@ pub(super) mod tests {
         let plans = super::super::core::draw_core(
             &level,
             &RoomScene::of(&did, Some(&record)),
-            &super::super::core::kept_for(Some(&record), &heightmap),
+            &super::super::core::kept_for(Some(&record), &heightmap, None),
             &|x, z| heightmap.world_height_at(x, z),
+            &|_, _| None,
         );
         assert!(seed(&mut record, &did, &heightmap), "seeded");
         assert_eq!(wanted_mark(&record, &did), None, "marked");
@@ -677,6 +770,88 @@ pub(super) mod tests {
         let seeded = sets(&room);
         assert!(!seeded.is_empty() && seeded.len() < seeded_sets);
         assert!(seeded.iter().all(|(name, _, _)| *name == seeded[0].0));
+    }
+
+    /// #2162: a city's seeding receives its visitors on a square - its
+    /// paving laid, its walks painted, the landing on it and left there by
+    /// whoever reads the ground - and furnishes its yards, the nearest things
+    /// each a placement of its own. A new seeding does it over and doubles
+    /// nothing, and a peer's sanitiser keeps every bit of it.
+    #[test]
+    fn a_city_is_seeded_with_a_square_and_furnished_yards() {
+        use super::super::core::city_tests::{Town, rolled};
+        let heightmap = Town::new(geodata::berlin::Development::Perimeter).heightmap();
+        let (did, mut record) = rolled();
+        let before = record.clone();
+        let was = record.default_landing.expect("a landing");
+        assert!(seed(&mut record, &did, &heightmap), "seeded");
+        let count = |record: &RoomRecord| {
+            let terrain = crate::pds::find_terrain_config(record).expect("a terrain");
+            let paved = |placement: &&Placement| placement.generator_ref() == Some(PLATZ);
+            let alone = |placement: &&Placement| {
+                matches!(placement, Placement::Absolute { .. })
+                    && placement.generator_ref().is_some_and(is_seeded_generator)
+            };
+            (
+                record.placements.iter().filter(paved).count(),
+                record.placements.iter().filter(alone).count(),
+                terrain.paths.tracks.len(),
+                record.placements.len(),
+                record.generators.len(),
+            )
+        };
+        let first = count(&record);
+        assert_eq!(first.0, 1, "one paving");
+        assert!((20..=80).contains(&first.1), "{} by themselves", first.1);
+        assert!(first.2 >= 2, "{} tracks", first.2);
+        // A piece of the yards that stands on the walks too is held once.
+        let mut held: Vec<String> = record
+            .generators
+            .iter()
+            .filter(|(name, _)| is_seeded_generator(name))
+            .map(|(_, generator)| serde_json::to_string(generator).unwrap())
+            .collect();
+        let all = held.len();
+        held.sort();
+        held.dedup();
+        assert_eq!(held.len(), all, "a piece held twice");
+        let landing = record.default_landing.expect("a landing");
+        assert_ne!(landing.pos, was.pos);
+        assert!(landing.y.is_some_and(|y| y.0 > 30.0));
+        let landed = crate::world_builder::compile::landing_on(&record, &heightmap);
+        assert_eq!(landed, Some(landing), "left where it is");
+
+        let mut peers = record.clone();
+        peers.sanitize();
+        let value = |record: &RoomRecord| serde_json::to_value(record).unwrap();
+        assert_eq!(value(&peers), value(&record), "what a peer keeps");
+
+        // The square of Berlin moved, to where a city has one and to where
+        // none has room for it, and back: the same world again, every bit.
+        let lawn = heightmap_with(street_level());
+        for elsewhere in [&heightmap, &lawn] {
+            let mut moved = record.clone();
+            for (by, ground) in [(1_000, elsewhere), (-1_000, &heightmap)] {
+                if let Some(source) = moved.geo_source.as_mut() {
+                    source.min_e += by;
+                }
+                assert!(seed(&mut moved, &did, ground), "seeded again");
+            }
+            assert!(value(&moved) == value(&record), "not as it was");
+        }
+        let mut bare = record.clone();
+        if let Some(source) = bare.geo_source.as_mut() {
+            source.min_e += 1_000;
+        }
+        assert!(seed(&mut bare, &did, &lawn));
+        assert_eq!(bare.default_landing, before.default_landing, "home");
+
+        // And a world that leaves Berlin is as it was rolled.
+        take_out(&mut record);
+        if let Some(source) = record.geo_source.as_mut() {
+            source.seeded = None;
+        }
+        assert!(value(&record) == value(&before), "not as it was rolled");
     }
 
     /// A street level that left a layer out is not seeded: the hole would

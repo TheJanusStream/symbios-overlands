@@ -352,6 +352,19 @@ fn past_the_edge(uv: vec2<f32>) -> f32 {
 // What is left of the sky's light where no day gets: enough to see that there
 // is a wall (`terrain::tunnels::INSIDE`).
 const INSIDE: f32 = 0.26;
+// The rock on a cliff (`terrain::crags`) has its beds and its stones itself:
+// none are painted on it. And the shades of its stone, the darkest bed's and
+// the lightest's.
+@if(VERTEX_COLORS && VERTEX_UVS_B)
+const PAINTED_STONE: f32 = 0.0;
+@else
+const PAINTED_STONE: f32 = 1.0;
+// And how much of the grass that would cover its ledges is seen on them.
+const LEDGE_GREEN: f32 = 0.35;
+// How much of the rock's own bumps is taken off it.
+const STONE_FLAT: f32 = 0.55;
+const STONE_DARK: f32 = 0.58;
+const STONE_LIGHT: f32 = 1.24;
 // How far from the eye the web of sunlight on the bottom is drawn (m).
 const SUN_WEB_ENDS: f32 = 60.0;
 // From this far (m) the sun's shadow ends and would shine on walls deep in
@@ -371,7 +384,9 @@ fn fragment(
     // the StandardMaterial uniform; no textures are set on the base so N is
     // the interpolated vertex normal and base_color is the uniform value).
     var pbr_input = pbr_input_from_standard_material(in, is_front);
-    // The far land's vertex colours are its layers' shares, no tint.
+    // The far land's vertex colours are its layers' shares, no tint, and so
+    // are those of the rock on a cliff (`terrain::crags`), which has a second
+    // UV as well: how much of the sky it sees, and how light its stone is.
     @if(VERTEX_COLORS)
     pbr_input.material.base_color = vec4<f32>(vec3<f32>(0.35), 1.0);
 
@@ -386,19 +401,19 @@ fn fragment(
     var open = 1.0 - textureSample(splat_weight_map, splat_weight_sampler, in.uv, 1).r;
     // The far land takes what the edge's last texels say for its first
     // metres only: they would streak outward for kilometres.
-    @if(VERTEX_COLORS)
+    @if(VERTEX_COLORS && !VERTEX_UVS_B)
     let past = past_the_edge(in.uv);
-    @if(VERTEX_COLORS)
+    @if(VERTEX_COLORS && !VERTEX_UVS_B)
     let seam = 1.0 - smoothstep(0.0, max(splat_uniforms.far_look.x, 1.0), past);
-    @if(VERTEX_COLORS)
+    @if(VERTEX_COLORS && !VERTEX_UVS_B)
     open = mix(1.0, open, seam);
     // Nothing falls into a tunnel past its mouth: no rain, no snow, and no
     // sea or lake wets the walls of one that runs under it.
-    @if(VERTEX_UVS_B)
+    @if(VERTEX_UVS_B && !VERTEX_COLORS)
     let day = clamp(in.uv_b.x, 0.0, 1.0);
-    @if(VERTEX_UVS_B)
+    @if(VERTEX_UVS_B && !VERTEX_COLORS)
     let outside = smoothstep(0.5, 1.0, day);
-    @if(VERTEX_UVS_B)
+    @if(VERTEX_UVS_B && !VERTEX_COLORS)
     open = open * outside;
     // A lake stands at its own level (#1727), which the ground round it reads
     // from the same layer: in its green how far the level stands over the
@@ -415,15 +430,22 @@ fn fragment(
         let at_vertex = (in.uv * (texels - 1.0) + 0.5) / texels;
         let lake = textureSample(splat_weight_map, splat_weight_sampler, at_vertex, 1);
         lake_shore = lake.b;
-        @if(VERTEX_COLORS)
+        @if(VERTEX_COLORS && !VERTEX_UVS_B)
         lake_shore = lake_shore * seam;
-        @if(VERTEX_UVS_B)
+        @if(VERTEX_UVS_B && !VERTEX_COLORS)
         lake_shore = lake_shore * outside;
         lake_y = in.world_position.y + (lake.g - 0.5) * splat_uniforms.lakes.y;
     }
     let wetness = splat_uniforms.wetness * open;
     let snow = splat_uniforms.snow * open;
-    let ground_up = normalize(in.world_normal).y;
+    var ground_up = normalize(in.world_normal).y;
+    // A broken side is flat, but never smooth: snow holds on here and there.
+    @if(VERTEX_COLORS && VERTEX_UVS_B)
+    ground_up = clamp(
+        ground_up + 0.22 * (value_noise(in.world_position.xz * 2.7 + in.world_position.y) - 0.5),
+        0.0,
+        1.0,
+    );
     var puddle = 0.0;
     var settled = 0.0;
     if splat_uniforms.wetness > 0.0 || splat_uniforms.snow > 0.0 {
@@ -454,8 +476,26 @@ fn fragment(
     if splat_uniforms.enabled != 0u {
         // Sample splat weights from the terrain-space UV ([0, 1] → full mesh).
         var raw_weights = textureSample(splat_weight_map, splat_weight_sampler, in.uv, 0);
-        @if(VERTEX_COLORS)
+        @if(VERTEX_COLORS && !VERTEX_UVS_B)
         raw_weights = mix(in.color, raw_weights, seam);
+        // What the rock does not say is as the ground it comes out of.
+        // What lies on a ledge lies there in tufts and crumbs.
+        @if(VERTEX_COLORS && VERTEX_UVS_B) {
+            // A sliver of stone is shaded a little outside itself (MSAA),
+            // where its shares go below none.
+            let shares = clamp(in.color, vec4<f32>(0.0), vec4<f32>(1.0));
+            let own = dot(shares, vec4<f32>(1.0));
+            let lies = (own - shares.b) / max(own, 0.001);
+            let crumbs = 0.6 * value_noise(in.world_position.xz * 2.3)
+                + 0.4 * value_noise(in.world_position.xz * 8.1 + in.world_position.y);
+            // Thin stuff on stone: the stone is never far under it.
+            let thin = mix(0.25, 0.8, value_noise(in.world_position.xz * 21.0 + in.world_position.y * 9.0));
+            let frayed = thin * smoothstep(0.38, 0.72, lies + 1.5 * (crumbs - 0.5));
+            let level = vec4<f32>(shares.rg, 0.0, shares.a) / max(own * lies, 0.001);
+            let stone = vec4<f32>(0.0, 0.0, 1.0, 0.0);
+            raw_weights = raw_weights * clamp(1.0 - own, 0.0, 1.0)
+                + mix(stone, level, frayed) * own;
+        }
 
         // Normalise weights so they always sum to exactly 1.  SplatMapper rules
         // can overlap or leave gaps, causing the raw sum to differ from 1.  A
@@ -475,7 +515,7 @@ fn fragment(
         var covered = select(raw_weights / safe_sum, vec4<f32>(0.0, 0.0, 1.0, 0.0), no_coverage);
         // A tunnel's floor is the ground's, its paths running on into it; but
         // no grass and no snow lies in the dark. Its walls are rock.
-        @if(VERTEX_UVS_B) {
+        @if(VERTEX_UVS_B && !VERTEX_COLORS) {
             let bare = vec4<f32>(0.0, covered.r + covered.g + covered.a, covered.b, 0.0);
             covered = mix(mix(bare, covered, outside), vec4<f32>(0.0, 0.0, 1.0, 0.0), clamp(in.uv_b.y, 0.0, 1.0));
         }
@@ -483,7 +523,7 @@ fn fragment(
         let weights = mix(
             covered,
             vec4<f32>(0.0, 0.0, 1.0, 0.0),
-            scree_at(in.world_position.xz, ground_up) * (1.0 - settled),
+            scree_at(in.world_position.xz, ground_up) * (1.0 - settled) * PAINTED_STONE,
         );
 
         // Tiled UV - sampler Repeat mode handles wrapping, preserving GPU derivatives.
@@ -604,6 +644,7 @@ fn fragment(
         // Gone where they would be finer than a few pixels.
         let bedded = weights.b * (1.0 - settled) * smoothstep(BEDS_FROM, BEDS_FULL, 1.0 - ground_up)
             * (1.0 - fineness(BED_M, distance(view.world_position, world_pos), 0.7))
+            * PAINTED_STONE
             // Some stretches bare, some worn smooth.
             * mix(0.35, 1.0, smoothstep(0.25, 0.6, value_noise(world_pos.xz / 34.0 + vec2<f32>(9.1, -3.3))));
         var ledge = 0.0;
@@ -613,6 +654,18 @@ fn fragment(
             ledge = (rock_bed(y + 0.12) - bed) * bedded;
             pbr_input.material.base_color = vec4<f32>(
                 pbr_input.material.base_color.rgb * mix(1.0, mix(BED_DARK, BED_LIGHT, bed), bedded),
+                pbr_input.material.base_color.a,
+            );
+        }
+
+        // The rock on a cliff has its beds: each its own shade of stone.
+        @if(VERTEX_COLORS && VERTEX_UVS_B) {
+            // Darker where it is seldom dry and never rained clean.
+            let bed_tone = mix(STONE_DARK, STONE_LIGHT, clamp(in.uv_b.y, 0.0, 1.0));
+            let clean = mix(0.5, 1.0, smoothstep(0.3, 0.9, in.uv_b.x));
+            let shade = mix(1.0, bed_tone, weights.b) * clean;
+            pbr_input.material.base_color = vec4<f32>(
+                pbr_input.material.base_color.rgb * mix(shade, 1.0, settled),
                 pbr_input.material.base_color.a,
             );
         }
@@ -664,6 +717,11 @@ fn fragment(
             );
         }
 
+        // What is rough about a cliff is its blocks: their sides are broken
+        // flat, and the stone's own grain on them is fine.
+        @if(VERTEX_COLORS && VERTEX_UVS_B)
+        pbr_input.N = normalize(mix(pbr_input.N, normalize(in.world_normal), STONE_FLAT));
+
         // --- The grass on the ground (#1695) --------------------------------
         // Where grass grows - as thickly as the grass's shader grows it, by
         // the layers' densities and its clumps on thin ground - the ground
@@ -701,6 +759,10 @@ fn fragment(
             carpet = splat_uniforms.grass_carpet
                 * carpet_cover(density, facing, splat_uniforms.grass_shape.y)
                 * (1.0 - puddle);
+            // No blades stand on a ledge: what grows there is moss and a
+            // tuft in a crack.
+            @if(VERTEX_COLORS && VERTEX_UVS_B)
+            carpet = carpet * LEDGE_GREEN;
             let wind_dir = normalize(splat_uniforms.wind.xy + vec2<f32>(1.0e-5, 0.0));
             let speed = splat_uniforms.wind.z;
             let t = globals.time;
@@ -748,7 +810,7 @@ fn fragment(
     // Nothing is planted out there, and a hill bare of trees reads as a lawn
     // however far it is: where the world's own ground is a wood's or a
     // meadow's, the far green stands in patches of darker, rougher green.
-    @if(VERTEX_COLORS)
+    @if(VERTEX_COLORS && !VERTEX_UVS_B)
     {
         let green = clamp(in.color.r + 0.6 * in.color.g, 0.0, 1.0);
         let at = in.world_position.xz / WOODS_M;
@@ -835,7 +897,7 @@ fn fragment(
             in.world_position.y - lake_y,
         ));
         var damp = max(sea_damp, lake_damp);
-        @if(VERTEX_UVS_B)
+        @if(VERTEX_UVS_B && !VERTEX_COLORS)
         damp = damp * outside;
         let f = 1.0 - splat_uniforms.moisture_strength * damp;
         pbr_input.material.base_color = vec4<f32>(
@@ -875,9 +937,16 @@ fn fragment(
 
     // The sky lights a tunnel through its mouths alone. The sun is kept out by
     // the hill's own shadow, and what somebody hangs there lights it.
-    @if(VERTEX_UVS_B) {
+    @if(VERTEX_UVS_B && !VERTEX_COLORS) {
         pbr_input.diffuse_occlusion = pbr_input.diffuse_occlusion * mix(INSIDE, 1.0, day);
         pbr_input.specular_occlusion = pbr_input.specular_occlusion * mix(0.5 * INSIDE, 1.0, day * day);
+    }
+
+    // Under a ledge and in a joint little of the sky is seen.
+    @if(VERTEX_COLORS && VERTEX_UVS_B) {
+        let sky = clamp(in.uv_b.x, 0.0, 1.0);
+        pbr_input.diffuse_occlusion = pbr_input.diffuse_occlusion * sky;
+        pbr_input.specular_occlusion = pbr_input.specular_occlusion * sky * sky;
     }
 
     @if(PREPASS_PIPELINE)
@@ -913,7 +982,7 @@ fn fragment(
             );
         }
     }
-    @if(VERTEX_UVS_B) {
+    @if(VERTEX_UVS_B && !VERTEX_COLORS) {
         @if(!PREPASS_PIPELINE) {
             let far = smoothstep(SUN_SHADOW_ENDS.x, SUN_SHADOW_ENDS.y, distance(view.world_position, in.world_position.xyz));
             out.color = vec4<f32>(out.color.rgb * mix(1.0, mix(INSIDE, 1.0, day), far), out.color.a);

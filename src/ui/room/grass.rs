@@ -99,7 +99,7 @@ pub(super) fn draw_grass_section(
     setting(
         ui,
         "Flowers",
-        "How many of the blades are flowers, from none to all.",
+        "How much of the grass is flowers, from none to all. Near you they are plants in drifts.",
         FROM_FLOWERS,
         &mut grass.flower_share,
         &Fp(derived.flower_share),
@@ -110,7 +110,7 @@ pub(super) fn draw_grass_section(
     setting(
         ui,
         "Flower colours",
-        "The colours the flowers take, up to four. Each flower takes one of them.",
+        "The colours the flowers take, up to four. In each world every colour has a kind of flower of its own.",
         FROM_FLOWERS,
         &mut grass.flower_colors,
         &flowers,

@@ -8,10 +8,11 @@
 //! transit stop both shelters. The room's own props and secondary
 //! buildings are searched, by its prosperity and escalation as the lot
 //! layer's are - a calm room's benches, a rich room's fountains - and each
-//! match is drawn no bigger than its kind's reach ([`reach_of`]). A kind
-//! the theme has no prop for is left out: a medieval room has no bike
-//! racks. Each item takes one of its kind's matches by its own survey id,
-//! so it is the same prop on every visit.
+//! match is drawn no bigger than its kind's reach ([`reach_of`]). Where the
+//! theme has none, a bench, an advertising column, a bike rack and a
+//! fountain are Berlin's own ([`berlins_own`], #2162), as its squares' are;
+//! any other kind is left out. Each item takes one of its kind's matches by
+//! its own survey id, so it is the same prop on every visit.
 //!
 //! Every item is seeded (#1636, decision 9), each turned to its street as
 //! the street level reads it, the nearest the landing first, so a cap on
@@ -34,9 +35,6 @@ use crate::terrain::lots::scale_e4;
 use super::super::fit::{RoomScene, fitted, footing, radius, sized_pool};
 use super::super::plan::{Grow, Plan, PlannedBuilding, PlannedCopy, Solid};
 use super::Kept;
-
-/// The salt of the furniture's own picks.
-const STREAM_SALT: u64 = 0xF0A7_5EA7_B011_D1E5;
 
 /// The props whose working side is local +X, not the catalogue's -Z front:
 /// the street lamp's arm, which reaches over the road. Each is turned a
@@ -91,6 +89,18 @@ pub(crate) const fn reach_of(kind: FurnitureKind) -> f32 {
     }
 }
 
+/// What a surveyed item of `kind` is where the theme has nothing of its kind:
+/// a piece of the city itself, which wears the room's colours.
+pub(crate) const fn berlins_own(kind: FurnitureKind) -> Option<&'static str> {
+    match kind {
+        FurnitureKind::Bench => Some("bench"),
+        FurnitureKind::Column => Some("square_advertising_column"),
+        FurnitureKind::BikeRack => Some("square_bicycles"),
+        FurnitureKind::Fountain => Some("square_pump"),
+        _ => None,
+    }
+}
+
 /// What a walker meets of an item of `kind`: a pole's post, the rest's
 /// boxes.
 const fn solid_of(kind: FurnitureKind) -> Solid {
@@ -102,7 +112,7 @@ const fn solid_of(kind: FurnitureKind) -> Solid {
 
 /// Each kind's matches among the room's props and secondary buildings, each
 /// at the scale it is drawn at - never a street building (#1598), which is
-/// a row's house, not a street's furniture.
+/// a row's house, not a street's furniture - or the city's own piece.
 pub(crate) fn matches_for(
     room: &RoomScene,
 ) -> HashMap<FurnitureKind, Vec<(&'static dyn CatalogueEntry, f32)>> {
@@ -115,11 +125,21 @@ pub(crate) fn matches_for(
     FurnitureKind::ALL
         .into_iter()
         .map(|kind| {
-            let found = pool
+            let at_scale = |entry: &'static dyn CatalogueEntry| {
+                fitted(entry, reach_of(kind)).map(|scale| (entry, scale))
+            };
+            let mut found: Vec<_> = pool
                 .iter()
                 .filter(|entry| matches(kind, entry.slug()))
-                .filter_map(|&entry| fitted(entry, reach_of(kind)).map(|scale| (entry, scale)))
+                .filter_map(|&entry| at_scale(entry))
                 .collect();
+            if found.is_empty() {
+                found.extend(
+                    berlins_own(kind)
+                        .and_then(crate::catalogue::by_slug)
+                        .and_then(at_scale),
+                );
+            }
             (kind, found)
         })
         .collect()
@@ -140,7 +160,7 @@ pub(crate) fn plan(
         copies: Vec::new(),
         did: room.did.clone(),
         character,
-        seed: room.seed ^ STREAM_SALT,
+        seed: room.seed ^ super::pieces::GROWN_SALT,
     };
     // A prop's copies of one size and one solid share a building: a set
     // has one solid.
@@ -178,6 +198,7 @@ pub(crate) fn plan(
             at: Vec3::new(item.x, y, item.z),
             yaw: item.yaw + turn,
             height: None,
+            alone: false,
         });
     }
     plan
@@ -248,10 +269,7 @@ mod tests {
         let level = crate::terrain::geo::tests::museum_level();
         let did = lit_city();
         // A landing off the core's middle, so its order is not the decode's.
-        let kept = Kept {
-            discs: vec![(150.0, -150.0, super::super::LANDING_CLEAR_M)],
-            camera: None,
-        };
+        let kept = Kept::of(None, (150.0, -150.0), None);
         let plan = plan(
             &level.furniture,
             &RoomScene::for_did(&did),
@@ -277,7 +295,8 @@ mod tests {
             let item = item_of(copy);
             let planned = &plan.buildings[copy.building];
             assert!(
-                matches(item.kind, planned.entry.slug()),
+                matches(item.kind, planned.entry.slug())
+                    || berlins_own(item.kind) == Some(planned.entry.slug()),
                 "{}",
                 planned.entry.slug()
             );
@@ -300,7 +319,7 @@ mod tests {
             }
         }
         assert!(lamps > 100, "{lamps} street lamps");
-        // A kind the theme has no prop for is left out, not drawn as another;
+        // A kind nobody has a prop for is left out, not drawn as another;
         // every other item clear of the landing is drawn, however many
         // (decision 9 on #1636).
         let found = matches_for(&RoomScene::for_did(&did));

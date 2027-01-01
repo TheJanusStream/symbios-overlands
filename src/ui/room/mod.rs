@@ -1896,6 +1896,7 @@ pub fn room_admin_ui(
                                             }),
                                     };
                                     let mut new_sound = false;
+                                    let landed = record_mut.default_landing;
                                     environment::draw_environment_tab(
                                         ui,
                                         &mut record_mut.environment,
@@ -1916,6 +1917,15 @@ pub fn room_admin_ui(
                                         audio_editor,
                                         &mut asset_panel,
                                     );
+                                    // Off the square its seeding found it,
+                                    // a landing is on the ground (#2162).
+                                    if record_mut.default_landing != landed {
+                                        crate::terrain::derived::seed::step_off(
+                                            record_mut,
+                                            landed,
+                                            player_pose.is_some_and(|pose| pose.inside),
+                                        );
+                                    }
                                     // It reaches past the environment, so
                                     // it is done with the whole record in
                                     // hand.
@@ -1929,9 +1939,10 @@ pub fn room_admin_ui(
                                     // Real Berlin unchecked: what its square
                                     // seeded goes with it, in the same edit
                                     // (#1647), rather than stand on the
-                                    // procedural ground that replaces it.
+                                    // procedural ground that replaces it, and
+                                    // the arrival it moved comes home.
                                     if was_berlin && record_mut.geo_source.is_none() {
-                                        crate::terrain::derived::seed::unplant(record_mut);
+                                        crate::terrain::derived::seed::take_out(record_mut);
                                     }
                                 }
                                 EditorTab::Raw => {

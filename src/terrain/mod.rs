@@ -40,6 +40,8 @@
 //!   network's enclosed lots at load time.
 //! * [`far`] - the land and the sea behind the world's edge, drawn only
 //!   (#2091).
+//! * [`crags`] - the rock on steep ground: ledges, blocks and the rubble at
+//!   their feet, drawn only (#2163).
 //! * [`lifecycle`] - logout cleanup and the in-place regenerate trigger
 //!   that watches the live record's terrain config fingerprint.
 //! * [`ahead`] - the ground of the region behind a door, built before one
@@ -55,6 +57,7 @@
 //! every sub-module touches some subset of them.
 
 mod ahead;
+pub mod crags;
 pub(crate) use ahead::{GroundAhead, GroundToShow, LayersAhead};
 pub(crate) use splat::WornLayers;
 pub mod derived;
@@ -775,6 +778,7 @@ pub fn register_headless_terrain(app: &mut App) {
         app.add_plugins(crate::geodata::GeodataPlugin);
     }
     far::register(app);
+    crags::register(app);
     app.add_plugins(MaterialPlugin::<SplatTerrainMaterial>::default())
         .init_resource::<TerrainSplatState>()
         .init_resource::<referenced::ReferencedLayerStatus>()
@@ -925,6 +929,7 @@ fn mark_splat_applied(mut commands: Commands, state: Res<TerrainSplatState>) {
 impl Plugin for TerrainPlugin {
     fn build(&self, app: &mut App) {
         far::register(app);
+        crags::register(app);
         app.add_plugins(SymbiosTexturePlugin::default())
             .add_plugins(MaterialPlugin::<SplatTerrainMaterial>::default())
             .init_resource::<TerrainSplatState>()

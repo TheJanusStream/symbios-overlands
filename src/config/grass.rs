@@ -104,6 +104,40 @@ pub const DEFAULT_FLOWERS: [[f32; 3]; 4] = [
     [0.64, 0.16, 0.31],
 ];
 
+/// The flowers that are plants (`crate::grass::flowers`, #2163): the side of
+/// their tiles (m), and the plants a tile has places for, a square metre -
+/// what the thickest middle of a drift can hold.
+pub const FLOWER_TILE_M: f32 = 3.0;
+pub const FLOWERS_PER_M2: f32 = 14.0;
+/// How many plants a flowering blade is worth - a plant is larger than one, so
+/// fewer show as much - and the most a square metre has on average, however
+/// many of a world's blades flower.
+pub const PLANTS_PER_BLADE: f32 = 1.5;
+pub const MOST_FLOWERS_PER_M2: f32 = 4.5;
+/// How many steps the share of a tile's plants its mesh holds goes by: a mesh
+/// for each step and detail, and no more vertices than a step too many.
+pub const FLOWER_SHARES: usize = 16;
+/// The drifts (`grass_common.wesl`'s `flower_drift`, its constants pinned to
+/// these): how far from one thick place to the next (m) and to the smaller
+/// patches in them, between which heights of their noise flowers go from thin
+/// to thick, and how thin.
+pub const DRIFT_M: f32 = 6.5;
+pub const DRIFT_FINE_M: f32 = 2.3;
+pub const DRIFT_FROM: f32 = 0.46;
+pub const DRIFT_FULL: f32 = 0.74;
+pub const DRIFT_THIN: f32 = 0.16;
+
+/// How one quality setting draws the plants: how far they reach (m) before
+/// blades with coloured tips stand for them, from where on with fewer corners
+/// and with the fewest, and the share of them that grows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FlowerField {
+    pub reach: f32,
+    pub middle: f32,
+    pub far: f32,
+    pub density: f32,
+}
+
 /// One quality setting's field: how far it reaches (m), the share of
 /// [`BLADES_PER_M2`] its tiles carry, and how far (m) it keeps every
 /// blade before it thins - past the player at the game camera's 12 m,
@@ -114,6 +148,8 @@ pub struct Field {
     pub reach: f32,
     pub density: f32,
     pub full: f32,
+    /// Its flowers near by.
+    pub flowers: FlowerField,
 }
 impl Field {
     /// Its blades' width at the root (m) in a world whose blades are
@@ -130,14 +166,32 @@ pub const LOW: Field = Field {
     reach: 48.0,
     density: 0.5,
     full: 10.0,
+    flowers: FlowerField {
+        reach: 15.0,
+        middle: 3.5,
+        far: 7.0,
+        density: 0.75,
+    },
 };
 pub const MEDIUM: Field = Field {
     reach: 80.0,
     density: 0.7,
     full: 14.0,
+    flowers: FlowerField {
+        reach: 21.0,
+        middle: 4.5,
+        far: 9.0,
+        density: 0.9,
+    },
 };
 pub const HIGH: Field = Field {
     reach: 128.0,
     density: 1.0,
     full: 16.0,
+    flowers: FlowerField {
+        reach: 27.0,
+        middle: 5.0,
+        far: 11.0,
+        density: 1.0,
+    },
 };

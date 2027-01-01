@@ -11,6 +11,7 @@ use crate::room::gateway::gateway_entry;
 use crate::room::layout::{Court, Layout};
 use crate::room::monument::monument_entry;
 use crate::room::viewpoint::Viewpoint;
+use crate::seeded::names::{BANNER, GATEWAY, MONUMENT};
 use crate::{GatewaySpot, MonumentSpot};
 
 type Entry = &'static dyn CatalogueEntry;
@@ -89,12 +90,12 @@ impl World<'_> {
     /// Stands what receives a visitor, and says where they land.
     pub(super) fn stand_arrival(&mut self, arrival: Arrival) -> Option<DefaultLanding> {
         let (gate, spot) = arrival.gate?;
-        self.stand_at_arrival("social_gateway", gate, spot.offset, spot.yaw_rad);
+        self.stand_at_arrival(GATEWAY, gate, spot.offset, spot.yaw_rad);
         if let Some((entry, spot)) = arrival.monument {
-            self.stand_at_arrival("owner_monument", entry, spot.offset, spot.yaw_rad);
+            self.stand_at_arrival(MONUMENT, entry, spot.offset, spot.yaw_rad);
         }
         if let Some((entry, spot)) = arrival.banner {
-            self.stand_at_arrival("world_banner", entry, spot.offset, spot.yaw_rad);
+            self.stand_at_arrival(BANNER, entry, spot.offset, spot.yaw_rad);
         }
         // A viewpoint's landing carries the pitch its landmark fits the
         // first frame at, and walks off water and steep ground the probe

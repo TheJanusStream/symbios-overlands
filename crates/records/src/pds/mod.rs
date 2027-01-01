@@ -267,7 +267,7 @@ pub use generator::{
 };
 pub use geo_source::GeoSource;
 pub use grass::SovereignGrassConfig;
-pub use grown::GrownFrom;
+pub use grown::{GrownFrom, MovedArrival, MovedThing};
 pub use half::{FarAnswer, Half, PlacedHalf, half_named, halves_of};
 pub use identity::{BannerDivision, BannerMark, WorldBanner, WorldIdentity};
 pub use instances::{GrammarParams, InstanceCopy, InstanceSolid, InstanceVariant};
@@ -287,7 +287,7 @@ pub use prim::PropMeshType;
 pub use room::{
     DefaultLanding, Environment, Indoors, MAX_ROAD_NETWORKS, RoomRecord, TimeOfDay, Weather,
     WeatherKind, delete_room_record, fetch_room_record, find_road_config, find_road_configs,
-    find_terrain_config, publish_room_record, reset_room_record,
+    find_terrain_config, find_terrain_config_mut, publish_room_record, reset_room_record,
 };
 pub use rules::{
     AreaParts, CourseParts, EnterMode, EnteredParts, GameParts, GateParts, HuntParts, LeftParts,

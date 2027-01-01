@@ -183,7 +183,8 @@ impl FarWorld {
                 .is_some_and(CompileJob::is_running)
     }
 
-    /// Whether nothing it wears is still being baked.
+    /// Whether nothing it wears is still being baked, and the rock is on its
+    /// cliffs.
     pub(crate) fn is_dressed(&mut self) -> bool {
         let mut baking = self
             .world
@@ -193,6 +194,10 @@ impl FarWorld {
                 .world
                 .get_resource::<PendingSurfaceBakes>()
                 .is_none_or(PendingSurfaceBakes::is_idle)
+            && self
+                .world
+                .get_resource::<crate::terrain::crags::Crags>()
+                .is_none_or(crate::terrain::crags::Crags::stand)
     }
 
     /// How much work it has been so far, over how many ticks, and the longest.

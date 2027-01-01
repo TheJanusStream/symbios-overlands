@@ -449,6 +449,7 @@ mod tests {
             StructureRole::Monument,
             StructureRole::Port,
             StructureRole::Dweller,
+            StructureRole::Yard,
         ];
         let mut pooled = 0;
         for theme in ThemeArchetype::ALL {

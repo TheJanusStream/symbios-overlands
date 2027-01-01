@@ -51,6 +51,9 @@ pub mod message_board;
 pub mod note;
 pub mod signpost;
 mod words;
+// What a square of Berlin's is furnished with (#2162), themeless as well.
+pub mod squares;
+pub mod yards;
 // Prosperity Poor.
 pub mod barrel_fire;
 pub mod laundry_line;

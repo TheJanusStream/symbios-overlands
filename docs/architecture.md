@@ -882,7 +882,15 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   and the grass share their large-scale variation, a tone drift over tens of
   metres and a mottle over a few (`assets/shaders/ground_common.wesl`,
   #1676): the splat's tone follows them, and the grass is drier where the
-  ground drifts lighter and taller where it is darker.
+  ground drifts lighter and taller where it is darker. Near the camera the
+  flowers among the blades are plants (#2163, `src/grass/flowers.rs`): a kind
+  for each of the world's flower colours, picked by its terrain seed, standing
+  in drifts on 3 m tiles of their own; the blades' coloured tips take over
+  past them. What a kind looks like is modelled in
+  `src/grass/flowers/shapes.rs` and reaches `assets/shaders/flower.wesl` in
+  a uniform block, so that the same few meshes serve every world; the two
+  vertex shaders share the ground, the weather, the bodies and the drifts in
+  `assets/shaders/grass_common.wesl`.
 - [`src/sky.rs`](../src/sky.rs), [`src/sky_light.rs`](../src/sky_light.rs) -
   the sky (#1671): a shader on the sky cuboid drawing the room's sky colour
   overhead, hazed toward its horizon as the fog hazes the world
@@ -944,7 +952,15 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   ([`src/terrain/far.rs`](../src/terrain/far.rs), #2091: drawn only, from the
   record alone, with the ground's and the sea's own materials; past
   `config::terrain::far::AIR_FROM` both lie in `sky_common.wesl`'s `far_air`
-  in place of the fog), the lit cloud deck and the shade it casts, the
+  in place of the fog), the rock on steep ground
+  ([`src/terrain/crags/`](../src/terrain/crags/), #2163: beds of stone cut
+  into blocks, with the stones that fell from them; drawn only, over a
+  collider and heights that stay as they were, from the record alone, with the
+  ground's own material - a mesh with both vertex colours and second UVs is
+  rock to `splat.wesl` - laid by squares near the eye, kept off gateways,
+  paths, tunnel mouths and whatever is built larger than
+  `config::terrain::crags::BUILT_M`, and with a ceiling for what a record may
+  ask for), the lit cloud deck and the shade it casts, the
   vegetation wind-sway material extension (leaf buckets and ground-cover
   cards only, attached a frame after spawn so it inherits the
   asynchronously-baked procedural textures, and batched per source material

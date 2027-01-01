@@ -40,6 +40,7 @@
 //! the fallback says that instead; so it does where only the streets or the
 //! street level cannot be had.
 
+pub(crate) mod city;
 mod ground;
 pub(crate) mod street_level;
 pub(crate) mod streets;

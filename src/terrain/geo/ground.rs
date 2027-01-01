@@ -14,7 +14,9 @@
 //! | 2, stone | street space, city squares, rail and airfields |
 //!
 //! So the theme dresses Berlin: its grass, sand or moss on the green, its
-//! earth on the blocks, its rock on the streets.
+//! earth on the blocks, its paving on the streets. Once its houses are known
+//! a block is told apart (#2162, [`super::city`]): paved along its walls,
+//! green in the middle of its yards.
 //!
 //! A scatter's biome filter names natural ground, and Berlin's built-up
 //! blocks, streets, squares, rail, sport grounds, construction sites and
@@ -53,6 +55,9 @@ pub struct GeoGround {
     /// data runs: the land use drawn there, `None` for street space and for
     /// a fill the legend does not name.
     cover: Vec<Option<LandUse>>,
+    /// Per cell, the splat layer it is drawn with where its houses say more
+    /// than its land use does (#2162).
+    paint: Option<Arc<Vec<u8>>>,
     /// The core's water, each body at its own level (#1724) and drawn over
     /// its own cells; none for a dry core. Its cells are shared, so the
     /// clones the contact classifier keeps do not copy them.
@@ -150,8 +155,10 @@ impl GeoGround {
         self.street_level.as_ref()
     }
 
-    /// Give the ground its street level.
+    /// Give the ground its street level, and the paint its houses say.
     pub(super) fn set_street_level(&mut self, level: StreetLevel) {
+        let city = level.city();
+        self.paint = (!city.is_empty()).then(|| Arc::new(city.paint(&self.cover)));
         self.street_level = Some(Arc::new(level));
     }
 
@@ -167,17 +174,51 @@ impl GeoGround {
         water_mask(&self.cover, self.grid as usize, self.cell, bridges)
     }
 
+    /// The layer cell `i` is drawn with.
+    fn painted(&self, i: usize) -> usize {
+        match &self.paint {
+            Some(paint) => usize::from(paint[i]),
+            None => layer(self.cover[i]),
+        }
+    }
+
     /// The splat weight map: one texel per cell, all of it on the cell's
     /// layer.
     pub(crate) fn weight_map(&self) -> WeightMap {
-        one_hot_weights(&self.cover, self.grid as usize)
+        let side = self.grid as usize;
+        WeightMap {
+            data: (0..side * side)
+                .map(|i| {
+                    let mut texel = [0; 4];
+                    texel[self.painted(i)] = 255;
+                    texel
+                })
+                .collect(),
+            width: side,
+            height: side,
+        }
     }
 
     /// The four layers' weights at heightmap-local `(lx, lz)` metres,
     /// interpolated between the cells around it as the GPU samples the
     /// weight map. Clamped to the core's edge.
     pub fn weights_at_local(&self, lx: f32, lz: f32) -> [f32; 4] {
-        weights_between(&self.cover, self.grid as usize, self.cell, lx, lz)
+        let last = self.grid.saturating_sub(1) as usize;
+        let place = |l: f32| (l / self.cell).clamp(0.0, last as f32);
+        let (gx, gz) = (place(lx), place(lz));
+        let (x0, z0) = (gx.floor() as usize, gz.floor() as usize);
+        let (x1, z1) = ((x0 + 1).min(last), (z0 + 1).min(last));
+        let (fx, fz) = (gx - x0 as f32, gz - z0 as f32);
+        let mut weights = [0.0; 4];
+        for (x, z, share) in [
+            (x0, z0, (1.0 - fx) * (1.0 - fz)),
+            (x1, z0, fx * (1.0 - fz)),
+            (x0, z1, (1.0 - fx) * fz),
+            (x1, z1, fx * fz),
+        ] {
+            weights[self.painted(z * (last + 1) + x)] += share;
+        }
+        weights
     }
 
     /// The splat layer a scatter's biome filter sees at world `(x, z)`: the
@@ -217,6 +258,7 @@ impl GeoGround {
             grid,
             cell,
             cover,
+            paint: None,
             water,
             streets: None,
             street_level: None,
@@ -278,37 +320,6 @@ impl GeoGround {
         self.set_street_level(level);
         self
     }
-}
-
-/// The four layers' weights at local `(lx, lz)` metres over `cover` - `grid`
-/// x `grid` points `cell` metres apart, row-major from the north-west - as
-/// the GPU samples a one-hot weight map of it: interpolated between the
-/// points round it, clamped to its edge.
-pub(super) fn weights_between(
-    cover: &[Option<LandUse>],
-    grid: usize,
-    cell: f32,
-    lx: f32,
-    lz: f32,
-) -> [f32; 4] {
-    let last = grid.saturating_sub(1);
-    let (gx, gz) = (
-        (lx / cell).clamp(0.0, last as f32),
-        (lz / cell).clamp(0.0, last as f32),
-    );
-    let (x0, z0) = (gx.floor() as usize, gz.floor() as usize);
-    let (x1, z1) = ((x0 + 1).min(last), (z0 + 1).min(last));
-    let (fx, fz) = (gx - x0 as f32, gz - z0 as f32);
-    let mut weights = [0.0; 4];
-    for (x, z, share) in [
-        (x0, z0, (1.0 - fx) * (1.0 - fz)),
-        (x1, z0, fx * (1.0 - fz)),
-        (x0, z1, (1.0 - fx) * fz),
-        (x1, z1, fx * fz),
-    ] {
-        weights[layer(cover[z * (last + 1) + x])] += share;
-    }
-    weights
 }
 
 /// The splat layer a land-use class is drawn with (see the module docs).
@@ -384,6 +395,7 @@ pub(crate) fn decode_ground(
         grid,
         cell,
         cover,
+        paint: None,
         water: water_bodies(heights, grid, cell, &settled),
         streets: None,
         street_level: None,
@@ -510,22 +522,6 @@ pub(super) fn water_mask(
         }
     }
     wet
-}
-
-/// A one-texel-per-cell weight map, all of each texel on its cell's layer.
-pub(super) fn one_hot_weights(cover: &[Option<LandUse>], side: usize) -> WeightMap {
-    WeightMap {
-        data: cover
-            .iter()
-            .map(|&cover| {
-                let mut texel = [0; 4];
-                texel[layer(cover)] = 255;
-                texel
-            })
-            .collect(),
-        width: side,
-        height: side,
-    }
 }
 
 #[cfg(test)]

@@ -14,15 +14,21 @@
 //! a plan draws, a fit, a seed and a scale each, are held to a budget
 //! ([`template`]): past half of it a copy takes its fit's
 //! first seed, and past all of it, the template of the same building that
-//! comes nearest without outgrowing its slot - or, where none fits, it is
-//! left out. A plan takes its buildings nearest the landing first, so the
-//! budget goes to what a visitor sees first.
+//! comes nearest without outgrowing its slot - or, where none fits, one of
+//! the [`SPARE_TEMPLATES`] kept for that, or it is left out. A plan takes its
+//! buildings nearest the landing first, so the budget goes to what a visitor
+//! sees first.
 
 use crate::catalogue::CatalogueEntry;
 use crate::catalogue::{StreetFit, StreetKind};
 use crate::terrain::lots::fitted_scale;
 
 use super::fit::SCALE_MIN;
+
+/// How many templates a plan may grow past its budget, for a slot that none
+/// it has would fit: the towers of a quarter whose houses took the budget
+/// stand all the same (#2162).
+pub(crate) const SPARE_TEMPLATES: usize = 24;
 
 /// The seeds each street building's fit is drawn with (#1598).
 pub(crate) const STREET_VARIANTS: u8 = 2;
@@ -135,7 +141,8 @@ pub(crate) type StreetKey = (&'static str, StreetFit, u8, i64);
 /// and depth first, so its row keeps its spacing, then its trade, then the
 /// storeys nearest its own. A shallower one stands back to keep its front
 /// on the street line (the planner's to do), a narrower one in the middle
-/// of its slot. `None` where none fits: the copy is left out.
+/// of its slot. Where none fits it is grown after all, while there are
+/// [`SPARE_TEMPLATES`], and past those the copy is left out: `None`.
 pub(crate) fn template(grown: &[StreetKey], budget: usize, want: StreetKey) -> Option<StreetKey> {
     let has = |key: &StreetKey| grown.contains(key);
     if has(&want) || grown.len() < budget / 2 {
@@ -162,6 +169,7 @@ pub(crate) fn template(grown: &[StreetKey], budget: usize, want: StreetKey) -> O
             )
         })
         .copied()
+        .or_else(|| (grown.len() < budget + SPARE_TEMPLATES).then_some(first))
 }
 
 #[cfg(test)]
@@ -217,7 +225,7 @@ mod tests {
 
     /// Under half the budget a copy takes its own template; past it, its
     /// fit's first seed; past all of it, the nearest grown at its size on
-    /// the ground, or none.
+    /// the ground, or one of the spare, or none.
     #[test]
     fn the_templates_keep_to_their_budget() {
         let fit = |storeys: u8, trade: bool| StreetFit::new(16, 14, storeys, trade);
@@ -239,7 +247,12 @@ mod tests {
             Some(("house", fit(7, true), 1, 10_000)),
             "its trade before its storeys, at its frontage, depth and scale"
         );
-        assert_eq!(template(&full, 4, ("block", fit(5, true), 0, 10_000)), None);
+        // A tower where there are houses alone: grown, until the spare are.
+        let tower = ("block", fit(5, true), 0, 10_000);
+        let of_another = (tower.0, tower.1, 1, tower.3);
+        assert_eq!(template(&full, 4, of_another), Some(tower));
+        let spent = [full.clone(), vec![full[0]; SPARE_TEMPLATES]].concat();
+        assert_eq!(template(&spent, 4, tower), None);
         assert_eq!(template(&full, 4, full[2]), Some(full[2]), "its own");
         // Nothing at its frontage: the widest narrower one, never a wider.
         let wide = ("house", StreetFit::new(20, 14, 5, true), 0, 10_000);
@@ -248,6 +261,6 @@ mod tests {
             Some(("house", fit(7, true), 1, 10_000))
         );
         let narrow = ("house", StreetFit::new(10, 14, 5, true), 0, 10_000);
-        assert_eq!(template(&full, 4, narrow), None, "none fits its slot");
+        assert_eq!(template(&spent, 4, narrow), None, "none fits its slot");
     }
 }

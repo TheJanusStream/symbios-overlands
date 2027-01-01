@@ -239,7 +239,9 @@ fn seeded_room_bytes_are_pinned() {
 /// the other, where they had looked down at the gate's threshold and the
 /// grass: placements and landings moved, and there is one generator more, the
 /// banner; #2124 goes on to a seed's next square while there are no houses
-/// round the middle of this one, and only such squares moved (seed 12's).
+/// round the middle of this one, and only such squares moved (seed 12's);
+/// #2162 gives the ground its third layer, what the theme walks on, for the
+/// walks and squares between the houses, and only the generator hashes moved.
 #[test]
 fn seeded_berlin_room_bytes_are_pinned() {
     use symbios_overlands::seeded::{RegionSource, SourceKind, fnv1a_64};

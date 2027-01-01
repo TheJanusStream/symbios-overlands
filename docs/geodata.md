@@ -302,12 +302,26 @@ together and go together.
   | Layer | Classes |
   | --- | --- |
   | 0, green | forest, park, meadow, cemetery, allotments, weekend cottages, sport, tree nursery, the two vegetated fallows |
-  | 1, earth | farmland, bare fallow, construction sites, water beds, and the built-up blocks until buildings stand on them |
-  | 2, stone | street space, city squares, rail and airfields |
+  | 1, earth | farmland, bare fallow, construction sites, water beds, and the built-up blocks until the street level lands |
+  | 2, paving | street space, city squares |
 
   The theme dresses Berlin: a meadow world's grass in the parks, a volcanic
-  world's lava. The contact classifier reads the same weights, so dust and
-  footstep sounds match the ground drawn.
+  world's lava. Its third layer, a rock nothing of Berlin shows, is what the
+  theme walks on (#2162, `crates/worlds/src/room/town/paving.rs`,
+  `lay_in_berlin`): slabs, cobbles, tiles, raked gravel, no brighter than a
+  third in linear light, as a whole city of a town street's white limewash
+  reads as snow from above. The contact classifier reads the same weights, so
+  dust and footstep sounds match the ground drawn.
+- **Between the houses** (#2162, `src/terrain/geo/city.rs`). Once the street
+  level has landed, every cell knows how far the nearest wall and the nearest
+  kerb lie (`CityGround`, to a decimetre, as far as 25.5 m) and how its block
+  is built up, and a built-up block is painted by that: paved along its walls
+  (3.2 m in a courtyard of flats, 5.5 m where shops share it, 9 m on
+  commercial ground, a path of 1.8 m round whatever stands in gardens, an
+  estate's lawns or a park), with a trodden edge of bare earth, and green in
+  its middle; a works' yard stays earth, and so does a railway's land. It is
+  paint alone: a saved Berlin region gets it too, as nothing of it is in the
+  record.
 - **Scatters.** A biome filter names natural ground. Built-up blocks,
   streets, squares, rail, sport grounds, construction sites and water count
   as no layer at all, so a seeded stand of trees grows in the parks, woods
@@ -470,8 +484,11 @@ furniture, each Berlin's own place and the region's own catalogue item.
   catalogue items they grow and the copies of them, nearest the landing
   first, which the seeder writes into the record (#1647, below). The
   record's own content comes first: nothing planned stands within 12 m of
-  the landing, nor within 2 m of an absolute placement's ground reach (a
-  placement of a seeded generator, which a seeding replaces, excepted).
+  the landing, nor within 2 m of an absolute placement's ground reach. A
+  placement of a seeded generator, which a seeding replaces, keeps nothing,
+  and neither does one that stands on no ground: the land itself, motes in
+  the air, a game's rules, the range of people and animals (#2162; they used
+  to leave a gap in the houses).
 - **Buildings.** A church, a cultural or public building of 1,200 m2 or
   more, or a building of 12 storeys takes one of the theme's landmarks - at
   most 6, no two within 150 m, places of worship first, each counted only
@@ -499,10 +516,16 @@ furniture, each Berlin's own place and the region's own catalogue item.
   hall's rows, and an estate's, run along the box along the footprint's
   longest edge instead, as an estate's slabs turn their long sides to their
   lawns. A row too shallow for a kind's shallowest step, or too short for
-  its narrowest, draws it smaller, in quarter-octaves down to half. A theme
-  without its street buildings fills a box along its longest edge with its
-  secondaries, each fitted to its row's depth, bigger where Berlin's stands
-  taller. A landmark stands at the middle of the box along the longest edge,
+  its narrowest, draws it smaller, in quarter-octaves down to half. Two
+  shapes the rows would miss are seen to first (#2162,
+  `derived/core/footprints.rs`; one house in seven of a garden suburb was
+  missing before): homes narrower than 8 m that stand wall to wall in one
+  line and are as high as each other are one footprint, a terrace; and while
+  less than 0.7 of a footprint is built on, the widest of its wings that is
+  still bare, at least 5 m wide, is filled as a footprint of its own, four of
+  them at most. A theme without its street buildings fills a box along its
+  longest edge with its secondaries, each fitted to its row's depth, bigger
+  where Berlin's stands taller. A landmark stands at the middle of the box along the longest edge,
   with rows either side of it; one that fits nowhere, whose box's middle is
   off the footprint (a courtyard), or that would reach the landing gives way
   to rows. A building's picks are seeded by its uuid. A walker meets every
@@ -523,13 +546,52 @@ furniture, each Berlin's own place and the region's own catalogue item.
   lamp, a gas lamp and a stone lantern are lamps), searched among the
   room's props and secondaries by its prosperity and escalation, each drawn
   no bigger than its kind's reach. A kind the theme has no prop for is left
-  out; most themes have a few. A Modern City room at prosperity 0.71 and
+  out, but for a bench, an advertising column, a bike rack and a fountain,
+  which are the city's own pieces there (#2162: `bench`,
+  `square_advertising_column`, `square_bicycles`, `square_pump`); most themes
+  have a few. A Modern City room at prosperity 0.71 and
   escalation 0.14 draws lamps, benches, bins (its dumpster), shelters (its
   transit stop) and fountains, a medieval one lanterns and benches. An item
   takes one of its kind's matches by its own id. Every item is seeded
   (decision 9 on #1636); a street lamp is turned so its arm reaches over
   the carriageway. A walker meets a pole as its post, the rest as their
   boxes.
+- **The square** (#2162; `core/platz.rs`, `core/platz_things.rs`). A rolled
+  arrival stands about the middle of a square kilometre its roll knew nothing
+  of: on a lawn, in a yard, between two streets. The seeder looks for a real
+  place for it within 230 m of the middle, in steps of 4 m: 22 m of open, dry
+  ground that falls no more than 0.9 m, clear of walls, kerbs and whatever
+  the record keeps, by a street, a city square or a park before a lawn - and
+  with houses across the view at 24 to 50 m. There it lays a paved terrace
+  (`kiez_square_paving`), moves the landing, the gate, the owner's monument,
+  the banner and whoever lives about the arrival onto it in one piece, and
+  paints a round of paving about it and a walk to the nearest street or two
+  (`terrain.paths`). Two trees stand in its far openings with a bench round
+  each, flowers in the near two, a lamp of the theme's at each corner, and
+  what makes it one of six squares: a café's kiosk and tables, a market, a
+  fountain with benches, stones for children, garden beds with a pump, tables
+  for chess and tennis. Only an arrival that stands as it was rolled is
+  moved: an owner's own landing, or a gate they have set elsewhere, stays
+  where it is. The roll turns its gate, monument and banner to the landing,
+  so a landing one of them looks past has been moved. The landing names the
+  paving's height, and is not walked off it; moved in the World Editor, it is
+  on the ground again.
+- **The yards** (#2162; `core/yards.rs`). No survey says what stands in a
+  yard, so one is furnished as such a yard is, by how its block is built up:
+  a courtyard with a sandpit, a washing green, a table for tennis or a
+  chestnut with a bench round it; an estate's lawns with a climbing tower and
+  birches; a garden with vegetables, a hut and apple trees; a school's
+  grounds; a works' yard with the theme's own props. Each has its middle
+  where its walls are farthest off, one thing in it and a few about that, and
+  its bins or bicycles by the wall. At most 700 pieces, the nearest the
+  landing first; one in five is the theme's own.
+- **The walks** (#2162; `core/kerb.rs`, `core/parked.rs`). Before the houses
+  stand a café's tables where the ground floor trades and the walk is wide
+  enough, bicycles, benches and tubs of flowers, at most 420; along the
+  streets of houses in gardens hedges with gaps for their gates, at most 320
+  lengths of 4 m; and by the kerb, between the trees, what the theme's people
+  park, at most 110: cars in six coats of paint in the cities of today,
+  elsewhere a handcart, a tractor, a rover or a wreck.
 - **Seen** (#1647). Hermannplatz's kilometre, seed 518's Modern City room,
   seeds 4,086 copies in 22 sets: 1,054 building copies, 2,423 trees and
   609 items of furniture, exactly what the derived stage drew; Frohnau,
@@ -568,7 +630,8 @@ a seeded room comes to be a Berlin region, and how an owner keeps one.
   Berlin's buildings, in the room's theme, stand where they would have
   been. The gateway and the owner's monument stand near the square's
   middle, on the bearing the landmark would have stood on, the landing in
-  front of the gate facing it. The seeded stands of trees and rocks and the
+  front of the gate facing it, until the seeder has found them a square
+  (#2162, below "The square"). The seeded stands of trees and rocks and the
   ground cover stay, and keep to Berlin's parks and woods.
 - **Open ground.** The record cannot know where Berlin's water and streets
   run, so where the gate, the monument or the landing would stand on them,
@@ -617,8 +680,12 @@ record was migrated: no saved Berlin region existed (decision 8 on #1636).
   is named `kiez_<slug>` (a re-skin's `kiez_<slug>_<re-skin>`), anchored at
   the origin, snapped, its solid as its plan says (shell, box, trunk). A
   copy is its pose: centimetres along X and Z, its turn clockwise in tenths
-  of a degree, its lift above the ground under it, and its size. The sets
-  are written buildings, trees, furniture, and no further than the record
+  of a degree, its lift above the ground under it, and its size. The square's
+  things and the nearest 40 of the yards and walks are placements of their
+  own (#2162): in a set nothing moves or shines, by itself a swing swings and
+  a lamp is lit. All is written the square's paving first, then buildings,
+  trees, the square's things, yards, walks, what is parked and last the
+  surveyed furniture, and no further than the record
   may hold - its copies, placements and items, its own counted first - so
   a cap cuts furniture first, the owner's record holds just what every
   peer keeps of it, and no item of the owner's makes way; a set past 8,192
@@ -641,6 +708,14 @@ record was migrated: no saved Berlin region existed (decision 8 on #1636).
   The seeding folds into the undo step that caused it. A street level that
   left a layer out seeds nothing - the hole would be saved - and the
   fallback toast says so.
+- **The arrival** is the one thing of the roll's own a seeding moves (#2162),
+  each thing in it marked again where it now stands, so a roll still knows it
+  for its own. The record keeps where the roll had it all
+  (`GrownFrom::arrival`), and every seeding first puts it back and lifts the
+  paint from the old square to its streets (`platz::send_home`): a square of
+  Berlin moved away and back gives the same world, bit for bit, and a world
+  that leaves Berlin has its own arrival again. What the owner has set
+  elsewhere meanwhile stays there, on the ground.
 - **Visitors** seed the live record too: the seeding is a pure function of
   the record and the street level, the same on every client - everything
   it writes goes through `libm` (#1132), never a platform's maths. The
@@ -736,9 +811,11 @@ their lit windows - and a plan grows at most 96 templates: past half of
 them a copy takes its fit's first seed, and past
 all of them the nearest grown of its building that does not outgrow its
 slot - a shallower one standing back to keep its front on the street line
-- or, where none fits, it is left out. A plan takes its buildings nearest
-the landing first, so the budget goes to what a visitor sees first. A kilometre round Hermannplatz drew 946 copies from 98
-distinct buildings, landmarks included, all of them near.
+- or, where none fits, a template past the budget, of which there are 24
+(#2162: an estate's last towers were missing). A plan takes its buildings
+nearest the landing first, so the budget goes to what a visitor sees first.
+A kilometre round Hermannplatz drew 946 copies from 98 distinct buildings,
+landmarks included, all of them near.
 
 - **The conventions** every street grammar keeps, and the check that holds
   it to them, are in `crates/catalogue/src/items/street/` (`mod.rs`'s docs and

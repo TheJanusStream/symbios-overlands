@@ -111,6 +111,11 @@ pub enum StructureRole {
     /// A herd, an animal or people who live where they are set down (#2160). Never
     /// part of a seeded settlement's pools: a seeded world settles its own.
     Dweller,
+    /// What stands in a city's yards and on its squares (#2162) - a sandpit, a
+    /// washing green, a pump, a kiosk - that a square of Berlin's is furnished
+    /// with by slug. Themeless, and never part of the settlement Landmark/
+    /// Secondary/Prop pools.
+    Yard,
 }
 
 impl StructureRole {
@@ -128,6 +133,7 @@ impl StructureRole {
             Self::Port => "Place for a craft",
             Self::Attachment => "Wearable",
             Self::Dweller => "Animals and people",
+            Self::Yard => "Squares and yards",
         }
     }
 
@@ -140,7 +146,8 @@ impl StructureRole {
             | Self::Prop
             | Self::Gateway
             | Self::Monument
-            | Self::Port => CatalogueCategory::Buildings,
+            | Self::Port
+            | Self::Yard => CatalogueCategory::Buildings,
             Self::Attachment => CatalogueCategory::Attachments,
             Self::Plant => CatalogueCategory::Plants,
             Self::Pattern => CatalogueCategory::Patterns,
