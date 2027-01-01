@@ -111,6 +111,7 @@ impl Sanitize for SovereignTerrainConfig {
         self.paths.sanitize_within(reach);
         // What was shaped into it by hand.
         crate::pds::land_shapes::sanitize(&mut self.shapes);
+        self.shore_slope = Fp(clamp_finite(self.shore_slope.0, 0.0, 1.0, 0.0));
     }
 }
 

@@ -497,9 +497,12 @@ fn faults(record: &RoomRecord) -> Vec<String> {
 /// every kind in each).
 #[test]
 fn every_game_can_be_played_to_its_end() {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
     let kinds = std::env::var("GAMES_KINDS").is_ok();
-    let mut wrong = Vec::new();
-    for seed in 0..many("GAMES_WORLDS", 12) as u64 {
+    let worlds = many("GAMES_WORLDS", 12) as u64;
+    let of_world = |seed: u64| {
+        let mut wrong = Vec::new();
         for (k, &game) in Game::ALL[1..].iter().enumerate() {
             if !kinds && k != seed as usize % 6 {
                 continue;
@@ -513,7 +516,24 @@ fn every_game_can_be_played_to_its_end() {
                 wrong.push(format!("{seed} {game:?} {:?}: {fault}", title(&record)));
             }
         }
-    }
+        wrong
+    };
+    let next = AtomicU64::new(0);
+    let mut wrong: Vec<String> = std::thread::scope(|scope| {
+        let hands: Vec<_> = (0..8)
+            .map(|_| {
+                scope.spawn(|| {
+                    std::iter::from_fn(|| Some(next.fetch_add(1, Ordering::Relaxed)))
+                        .take_while(|&seed| seed < worlds)
+                        .flat_map(of_world)
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        let found = hands.into_iter().map(|hand| hand.join().expect("no panic"));
+        found.flatten().collect()
+    });
+    wrong.sort();
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 

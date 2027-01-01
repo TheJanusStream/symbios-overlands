@@ -222,3 +222,29 @@ fn a_harbour_front_is_one_on_every_shore() {
         wrong
     });
 }
+
+/// No world lies level with its sea (#2165): what is within a hand's breadth
+/// of the water is the shore, not a plain that flickers through it from afar.
+#[test]
+fn no_land_lies_level_with_its_sea() {
+    const STEPS: usize = 120;
+    over(
+        (0..64).map(|seed| (seed, String::new())).collect(),
+        |laid| {
+            let probe = &laid.probe;
+            let at = |n: usize| ((n as f32 + 0.5) / STEPS as f32 * 2.0 - 1.0) * probe.half_extent();
+            let level = (0..STEPS * STEPS)
+                .filter(|n| {
+                    let ground = probe.height_between([at(n % STEPS), at(n / STEPS)]);
+                    (ground - probe.water_y()).abs() < 0.25
+                })
+                .count();
+            let share = level as f32 / (STEPS * STEPS) as f32;
+            if share < 0.045 {
+                Vec::new()
+            } else {
+                vec![format!("{:.1} % of it", share * 100.0)]
+            }
+        },
+    );
+}

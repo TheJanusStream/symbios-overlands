@@ -151,6 +151,12 @@ pub struct SovereignTerrainConfig {
     /// it: laid over the generated land after its rain, see
     /// [`land_shapes`](crate::pds::land_shapes).
     pub shapes: Vec<crate::pds::LandShape>,
+
+    /// How steeply the land goes into the sea at least (m a metre, #2165):
+    /// along its shore it rises and falls so until no wave reaches it
+    /// (`gen_jobs::shore`). Nought, as in every world made before, leaves it
+    /// as level as it is.
+    pub shore_slope: Fp,
 }
 
 crate::pds::serde_util::impl_default_eliding_serialize!(SovereignTerrainConfig {
@@ -181,6 +187,7 @@ crate::pds::serde_util::impl_default_eliding_serialize!(SovereignTerrainConfig {
     grass,
     paths,
     shapes,
+    shore_slope,
 });
 
 impl SovereignTerrainConfig {
@@ -236,6 +243,7 @@ impl SovereignTerrainConfig {
     pub fn unshaped(&self) -> SovereignTerrainConfig {
         SovereignTerrainConfig {
             shapes: Vec::new(),
+            shore_slope: Fp(0.0),
             ..self.clone()
         }
     }
@@ -308,6 +316,7 @@ impl Default for SovereignTerrainConfig {
             paths: crate::pds::SovereignPathsConfig::default(),
 
             shapes: Vec::new(),
+            shore_slope: Fp(0.0),
         }
     }
 }

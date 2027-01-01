@@ -78,6 +78,13 @@ pub(super) fn draw_terrain_forge(
                      measured over the whole land and not over its height scale.",
                 );
             }
+            if !berlin {
+                fp_slider(ui, "Beach slope", &mut cfg.shore_slope, 0.0, 0.5, dirty).on_hover_text(
+                    "How steeply the land goes into the sea at least, in metres a metre. At 0 it \
+                     stays as level as it is: where that is almost level with the water, the two \
+                     flicker through each other from afar.",
+                );
+            }
         });
 
     egui::CollapsingHeader::new("Algorithm")

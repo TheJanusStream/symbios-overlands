@@ -232,6 +232,8 @@ pub(super) fn land(
                         home: home.clone(),
                         who: who.clone(),
                         dress: dress.clone(),
+                        piece: dwelling.params.seed,
+
                         seed: enrolled.seed,
                         member,
                         kind,

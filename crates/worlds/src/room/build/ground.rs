@@ -123,7 +123,8 @@ fn shaped(done: gen_jobs::GenResult, water_y: f32) -> crate::TerrainProbe {
 
 /// The ground of `terrain_cfg`, a composed land's at `grid` cells to a side.
 fn rough(terrain_cfg: &SovereignTerrainConfig, water_y: f32, grid: u32) -> Rough {
-    if terrain_cfg.shapes.is_empty() {
+    let slope = terrain_cfg.shore_slope.on_wire().0;
+    if terrain_cfg.shapes.is_empty() && slope <= 0.0 {
         let params = crate::pds::terrain::heightmap_params_as_derived(terrain_cfg);
         let ground = gen_jobs::run_heightmap_proxy(&params, SETTLEMENT_PROXY_GRID);
         return Rough::Bare(ground);
@@ -135,10 +136,11 @@ fn rough(terrain_cfg: &SovereignTerrainConfig, water_y: f32, grid: u32) -> Rough
     for shape in &mut shapes {
         shape.move_by([half, half]);
     }
-    Rough::ToShape(Box::new(gen_jobs::GenJob::ShapeLand {
+    Rough::ToShape(Box::new(gen_jobs::GenJob::ShapeCoast {
         land: ground,
         shapes,
-        sea: Some(water_y),
+        sea: water_y,
+        slope,
     }))
 }
 

@@ -24,6 +24,7 @@ mod wings;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
 
+use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 use bevy_symbios_avatar::{AvatarBody, AvatarDriver, AvatarPose, AvatarSystems, BodyReach};
 use symbios_avatar::anim::ground::Ground;
@@ -32,6 +33,7 @@ use crate::drawn_environment::DrawnEnvironment;
 use crate::pds::avatar::RiggedKind;
 use crate::pds::life::{InhabitantsParams, Temper};
 use crate::pds::sanitize::limits;
+use crate::pds::{Generator, GeneratorKind, RoomRecord};
 use crate::state::{CurrentRoomDid, LiveRoomRecord, LocalPlayer, RemotePeer};
 use crate::world_builder::compile::{CompileJob, SpawnCtx};
 use crate::world_builder::instances::InstanceBuilds;
@@ -116,6 +118,8 @@ struct Dweller {
     who: Arc<str>,
     /// What their clothes were chosen from.
     dress: Arc<str>,
+    /// The seed of their piece in the record, and their own copy's of it.
+    piece: u64,
     seed: u64,
     member: usize,
     kind: RiggedKind,
@@ -188,6 +192,7 @@ pub fn register(app: &mut App) {
         .add_systems(
             Update,
             (
+                clear_out,
                 enrol,
                 seats::gather,
                 survey,
@@ -472,6 +477,78 @@ fn temper(habit: &mut Habit, temper: Temper) {
             habit.wary = habit.wary.max(12.0);
             habit.greets = false;
         }
+    }
+}
+
+/// What [`clear_out`] reads off a record.
+#[derive(Default)]
+struct Named {
+    /// Its pieces of inhabitants: the seed of each, and who they are.
+    pieces: HashSet<(u64, Arc<str>)>,
+    /// What it was rolled from, if it was.
+    recipe: Option<String>,
+}
+
+impl Named {
+    fn of(record: &RoomRecord) -> Self {
+        fn gather(node: &Generator, found: &mut HashSet<(u64, Arc<str>)>) {
+            if let GeneratorKind::Inhabitants(params) = &node.kind {
+                found.insert((params.seed, params.who.as_str().into()));
+            }
+            for child in &node.children {
+                gather(child, found);
+            }
+        }
+        let mut pieces = HashSet::default();
+        for generator in record.generators.values() {
+            gather(generator, &mut pieces);
+        }
+        let recipe = record.grown.as_ref().map(|grown| grown.recipe.clone());
+        Self { pieces, recipe }
+    }
+}
+
+/// Whose piece the record has dropped goes at once, and when a world is rolled anew
+/// everybody does (#2166): there is no heir for them to wait for, and while the world
+/// is built nobody of the last one walks about in the air. Their houses stand until
+/// their turn comes and ask for nobody any more.
+fn clear_out(
+    mut commands: Commands,
+    mut living: ResMut<Living>,
+    record: Option<Res<LiveRoomRecord>>,
+    mut named: Local<Named>,
+    mut dwellings: Query<&mut Dwelling>,
+    dwellers: Query<(Entity, &Dweller)>,
+) {
+    let Some(record) = record.filter(|record| record.is_changed()) else {
+        return;
+    };
+    let now = Named::of(&record.0);
+    let rolled = now.recipe != named.recipe;
+    let old = std::mem::replace(&mut *named, now);
+    let is_gone = |seed: u64, who: &str| {
+        let piece = (seed, Arc::from(who));
+        rolled || (old.pieces.contains(&piece) && !named.pieces.contains(&piece))
+    };
+    for mut dwelling in &mut dwellings {
+        if is_gone(dwelling.params.seed, &dwelling.params.who) {
+            dwelling.enrolled = None;
+            dwelling.survey = None;
+            dwelling.home = None;
+            dwelling.bodies = bodies::Bodies::default();
+        }
+    }
+    for (entity, dweller) in &dwellers {
+        if is_gone(dweller.piece, &dweller.who) {
+            commands.entity(entity).despawn();
+        }
+    }
+    if rolled {
+        // Whoever stays is counted again, once the new world stands.
+        living.read = None;
+        living.stands = 0;
+        living.surveyed = false;
+        living.settled = false;
     }
 }
 
@@ -932,6 +1009,7 @@ mod tests {
             home,
             who: "cow".into(),
             dress: "".into(),
+            piece: seed,
             seed,
             member,
             kind: RiggedKind::Person,
@@ -999,5 +1077,80 @@ mod tests {
         (living.surveyed, living.elsewhere) = (false, true);
         pass(&mut app, 2.0);
         assert!(app.world().get_entity(left).is_err(), "in the next world");
+    }
+
+    /// #2166: in a world rolled anew nobody of the last one waits for an heir, however
+    /// long it takes to stand, and a house that is left of it asks for nobody. After
+    /// an edit who is still named waits, every copy of a herd alike.
+    #[test]
+    fn nobody_of_a_rolled_over_world_walks_on_in_the_air() {
+        use crate::state::EditableRecord;
+
+        let herd = |seed: u64| {
+            let mut record = RoomRecord::default_for_did("did:plc:rolled");
+            let piece = Generator::from_kind(GeneratorKind::Inhabitants(InhabitantsParams {
+                who: "cow".into(),
+                count: 1,
+                seed,
+                ..Default::default()
+            }));
+            let mut house = Generator::default_cuboid();
+            house.children.push(piece);
+            record.generators.insert("house".into(), house);
+            record
+        };
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .init_resource::<Living>()
+            .insert_resource(LiveRoomRecord(herd(7)))
+            .add_systems(Update, (clear_out, adopt).chain());
+        // A record is read before anybody lives in its world.
+        app.update();
+        let gone = app.world_mut().spawn_empty().id();
+        app.world_mut().despawn(gone);
+        let both = |app: &mut App| {
+            let (one, mut copy) = (
+                cow(gone, home(7, 1, 1.0), 7, 0),
+                cow(gone, home(7, 1, 1.0), 7, 0),
+            );
+            copy.0.seed = draw(7, [9, 1, 0]);
+            [
+                app.world_mut().spawn(one).id(),
+                app.world_mut().spawn(copy).id(),
+            ]
+        };
+        let is_there = |app: &App, who: [Entity; 2]| who.map(|e| app.world().get_entity(e).is_ok());
+
+        let herds = both(&mut app);
+        let mut edited = herd(7);
+        edited
+            .generators
+            .insert("another".into(), Generator::default_cuboid());
+        app.world_mut().resource_mut::<LiveRoomRecord>().0 = edited;
+        pass(&mut app, 8.0);
+        assert_eq!(is_there(&app, herds), [true; 2], "their piece is named");
+
+        // The same dice in another dress name them again, but not for these.
+        let old = dwelling(7, 1, Some(home(7, 1, 1.0)));
+        let old = app.world_mut().spawn(old).id();
+        let mut dressed = herd(7);
+        dressed.grown = Some(crate::pds::GrownFrom {
+            recipe: "another".into(),
+            ..Default::default()
+        });
+        app.world_mut().resource_mut::<LiveRoomRecord>().0 = dressed.clone();
+        app.update();
+        assert_eq!(is_there(&app, herds), [false; 2], "still there");
+        let old = app.world().get::<Dwelling>(old).expect("it stands");
+        assert!(old.home.is_none() && old.enrolled.is_none());
+
+        // A piece that is taken out of a world takes its herd with it.
+        let herds = both(&mut app);
+        app.update();
+        assert_eq!(is_there(&app, herds), [true; 2], "of the world as it is");
+        dressed.generators.remove("house");
+        app.world_mut().resource_mut::<LiveRoomRecord>().0 = dressed;
+        app.update();
+        assert_eq!(is_there(&app, herds), [false; 2], "nobody names them");
     }
 }

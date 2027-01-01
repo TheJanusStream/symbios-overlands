@@ -37,16 +37,23 @@ pub(crate) struct Shaping {
     tunnels: Vec<crate::pds::ShapedPiece>,
     /// The sea a bay is sunk under, in a world with one.
     sea: Option<f32>,
+    /// How steeply the land goes into that sea at least, where it is told to
+    /// (#2165).
+    shore: Option<f32>,
 }
 
 impl Shaping {
     pub(crate) fn of(record: &RoomRecord) -> Option<Self> {
         let terrain = find_terrain_config(record)?;
         let (shapes, tunnels) = (terrain.engine_shapes(), terrain.tunnels());
-        (!shapes.is_empty() || !tunnels.is_empty()).then(|| Self {
+        let sea = sea(record);
+        let slope = terrain.shore_slope.on_wire().0;
+        let shore = (sea.is_some() && slope > 0.0).then_some(slope);
+        (!shapes.is_empty() || !tunnels.is_empty() || shore.is_some()).then_some(Self {
             shapes,
             tunnels,
-            sea: sea(record),
+            sea,
+            shore,
         })
     }
 
@@ -57,7 +64,7 @@ impl Shaping {
 
     /// Whether anything of it lifts the land: a tunnel alone moves no height.
     pub(super) fn moves_the_land(&self) -> bool {
-        !self.shapes.is_empty()
+        !self.shapes.is_empty() || self.shore.is_some()
     }
 
     /// `land` with the shapes on it, worked out here and now.
@@ -72,15 +79,21 @@ impl Shaping {
     }
 
     fn job(&self, land: &HeightMap) -> GenJob {
-        GenJob::ShapeLand {
-            land: gen_jobs::HeightmapData {
-                width: land.width() as u32,
-                height: land.height() as u32,
-                scale: land.scale(),
-                data: land.data().to_vec(),
+        let shapes = in_corner_frame(&self.shapes, half(land));
+        let land = gen_jobs::HeightmapData {
+            width: land.width() as u32,
+            height: land.height() as u32,
+            scale: land.scale(),
+            data: land.data().to_vec(),
+        };
+        match (self.sea, self.shore) {
+            (Some(sea), Some(slope)) => GenJob::ShapeCoast {
+                land,
+                shapes,
+                sea,
+                slope,
             },
-            shapes: in_corner_frame(&self.shapes, half(land)),
-            sea: self.sea,
+            (sea, _) => GenJob::ShapeLand { land, shapes, sea },
         }
     }
 
@@ -131,17 +144,18 @@ pub fn sea(record: &RoomRecord) -> Option<f32> {
 }
 
 /// What of the record beside the terrain moves its shaped ground, for its
-/// key: the sea where a bay reaches for it or a tunnel must stay out of it, and
-/// nothing else.
+/// key: the sea where a bay reaches for it, a tunnel must stay out of it or the
+/// land is set off from it, and nothing else.
 pub(super) fn key_of_sea(
     cfg: &crate::pds::SovereignTerrainConfig,
     record: &RoomRecord,
 ) -> Option<String> {
-    cfg.shapes
+    let reached_for = cfg
+        .shapes
         .iter()
         .filter_map(crate::pds::LandShape::piece)
-        .any(|piece| matches!(piece.kind, LandShapeKind::Bay | LandShapeKind::Tunnel))
-        .then(|| format!("|sea={:?}", sea(record)))
+        .any(|piece| matches!(piece.kind, LandShapeKind::Bay | LandShapeKind::Tunnel));
+    (reached_for || cfg.shore_slope.0 > 0.0).then(|| format!("|sea={:?}", sea(record)))
 }
 
 /// The land under a shaped ground, as it was generated, with what a Berlin
@@ -447,6 +461,47 @@ mod tests {
             assert!(height(60.0, -80.0) > 12.0, "{cells} by {scale}");
             assert_eq!(height(-60.0, 80.0), 0.0, "{cells} by {scale}");
         }
+    }
+
+    /// A land told to go into its sea at a slope does so, shapes on it or
+    /// not, and anew where the sea rises; one that is told nothing, or has no
+    /// sea, lies as it was generated (#2165).
+    #[test]
+    fn a_land_is_set_off_from_its_sea() {
+        let mut record = crate::worlds::build_room_with_source(10, "did:plc:shore", None);
+        let level = sea(&record).expect("a seeded world has a sea");
+        let terrain = |record: &mut RoomRecord, slope: f32| {
+            let terrain = crate::pds::find_terrain_config_mut(record).expect("a terrain");
+            terrain.shapes.clear();
+            terrain.shore_slope = crate::pds::Fp(slope);
+        };
+        terrain(&mut record, 0.0);
+        assert!(Shaping::of(&record).is_none());
+        let told_nothing = super::super::TerrainKeys::of(&record).expect("a key");
+
+        terrain(&mut record, 0.1);
+        let told = super::super::TerrainKeys::of(&record).expect("a key");
+        assert_ne!(told.ground, told_nothing.ground);
+        assert_eq!(told.generated, told_nothing.generated);
+        assert!(told.ground.ends_with(&format!("|sea={:?}", Some(level))));
+        let shaping = Shaping::of(&record).expect("it is told to");
+        assert!(shaping.moves_the_land());
+
+        // A plain that rises a centimetre a metre, across its shore.
+        let mut plain = flat(129);
+        for z in 0..129 {
+            for x in 0..129 {
+                plain.set(x, z, level + (x as f32 - 64.3) * 0.02);
+            }
+        }
+        let laid = shaping.lay(&plain);
+        let over = |x: f32| super::super::ground_height(&laid, x, 0.0) - level;
+        assert!(over(6.0) > 0.6 && over(-24.0) < -0.6, "on either side");
+
+        for generator in record.generators.values_mut() {
+            generator.children.clear();
+        }
+        assert!(sea(&record).is_none() && Shaping::of(&record).is_none());
     }
 
     #[test]

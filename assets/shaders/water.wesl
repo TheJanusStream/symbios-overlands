@@ -531,8 +531,11 @@ fn surf_phase(rest: vec2<f32>, clock: f32, sea: vec4<f32>) -> f32 {
 // The breakers at `rest`: how high the water stands in them (m), and in y how
 // much foam is on it. A steep front, a long back; the foam tumbles down the
 // front with a ragged edge and thins out behind it. Each stands along some of
-// the shore and not all of it.
-fn surf_at(rest: vec2<f32>, clock: f32, sea: vec4<f32>) -> vec2<f32> {
+// the shore and not all of it. `pixel` is how much of it one pixel covers: of
+// the water (m), and in y of the way from one breaker to the next. What is
+// finer than that is drawn as it is on the whole, or it would jump from pixel
+// to pixel as the eye moves (#2165).
+fn surf_at(rest: vec2<f32>, clock: f32, sea: vec4<f32>, pixel: vec2<f32>) -> vec2<f32> {
     let strength = surf_strength(sea);
     if strength <= 0.01 || sea.y > SURF_FROM || sea.x < -0.4 {
         return vec2<f32>(0.0);
@@ -543,19 +546,25 @@ fn surf_at(rest: vec2<f32>, clock: f32, sea: vec4<f32>) -> vec2<f32> {
     // the trough between them.
     let which = floor(phase + 0.5);
     let along = gradient_noise(rest * 0.045 + vec2<f32>(which * 7.31, which * 3.17));
-    let stands = smoothstep(0.36, 0.62, along) * strength
+    let full = strength
         * smoothstep(SURF_FROM, SURF_FROM * 0.45, sea.y)
         * smoothstep(-0.1, 0.35, sea.x);
+    let stands = smoothstep(0.36, 0.62, along) * full;
     let back = exp(-on * on * 45.0);
     let front = exp(-(1.0 - on) * (1.0 - on) * 170.0);
-    let height = min(SURF_HEIGHT, max(sea.x, 0.0) * 0.6) * stands * max(back, front);
+    let height = min(SURF_HEIGHT, max(sea.x, 0.0) * 0.6) * stands * max(back, front)
+        * (1.0 - smoothstep(0.06, 0.25, pixel.y));
     // How far before the crest (or, under 0, behind it), and that with teeth.
     let before = select(-on, 1.0 - on, on > 0.5)
         + 0.07 * (gradient_noise(rest * 0.75 + vec2<f32>(which * 3.1, 0.0)) - 0.5)
-        + 0.03 * (gradient_noise(rest * 2.3 + vec2<f32>(0.0, which * 5.3)) - 0.5);
+            * (1.0 - smoothstep(0.6, 2.0, pixel.x))
+        + 0.03 * (gradient_noise(rest * 2.3 + vec2<f32>(0.0, which * 5.3)) - 0.5)
+            * (1.0 - smoothstep(0.2, 0.7, pixel.x));
     let tumbles = smoothstep(0.12, 0.05, before) * smoothstep(-0.14, -0.02, before);
     let behind = 0.62 * smoothstep(0.02, -0.03, before) * exp(-on * 4.2);
-    return vec2<f32>(height, clamp(stands * max(tumbles, behind), 0.0, 1.0));
+    let foam = clamp(stands * max(tumbles, behind), 0.0, 1.0);
+    // So much everywhere is as white as all the breakers are together.
+    return vec2<f32>(height, mix(foam, 0.31 * full, smoothstep(0.12, 0.4, pixel.y)));
 }
 
 // How far the water's edge stands over its level or under it at `rest` (m):
@@ -571,10 +580,17 @@ fn swash_at(rest: vec2<f32>, clock: f32, sea: vec4<f32>) -> f32 {
 }
 
 // Foam as it lies on water: a web that thins out as there is less of it.
-// `amount` 0 to 1; the answer how white the water is.
-fn foam_web(xz: vec2<f32>, clock: f32, amount: f32) -> f32 {
+// `amount` 0 to 1; the answer how white the water is. Where a pixel covers
+// more of it (`pixel`, m) than its threads are wide, as white as the web is on
+// the whole.
+fn foam_web(xz: vec2<f32>, clock: f32, amount: f32, pixel: f32) -> f32 {
     if amount <= 0.003 {
         return 0.0;
+    }
+    let on_the_whole = smoothstep(0.12, 1.25, amount);
+    let lost = smoothstep(0.3, 1.0, pixel);
+    if lost >= 1.0 {
+        return on_the_whole;
     }
     let sway = 0.25 * vec2<f32>(
         gradient_noise(xz * 0.7 + vec2<f32>(clock * 0.21, 3.7)),
@@ -583,9 +599,10 @@ fn foam_web(xz: vec2<f32>, clock: f32, amount: f32) -> f32 {
     let p = xz + sway;
     let wide = 1.0 - abs(2.0 * gradient_noise(p * 1.5) - 1.0) * 1.5;
     let fine = 1.0 - abs(2.0 * gradient_noise(p * 4.3 + vec2<f32>(5.1, 9.7)) - 1.0) * 1.5;
-    let web = clamp(0.62 * wide + 0.38 * fine, 0.0, 1.0);
+    let web = clamp(0.62 * wide + 0.38 * mix(fine, 0.465, smoothstep(0.1, 0.35, pixel)), 0.0, 1.0);
     let least = 1.0 - amount;
-    return smoothstep(least, least + 0.35, web) * smoothstep(0.0, 0.25, amount);
+    let drawn = smoothstep(least, least + 0.35, web) * smoothstep(0.0, 0.25, amount);
+    return mix(drawn, on_the_whole, lost);
 }
 
 // ---------------------------------------------------------------------------
@@ -849,7 +866,8 @@ fn vertex(vertex_no_morph: Vertex) -> VertexOutput {
             let near = 1.0 - smoothstep(0.8, 2.2, apart);
             var lift = 0.0;
             if near > 0.0 {
-                lift = (surf_at(rest, clock, sea).x + swash_at(rest, clock, sea)) * near;
+                lift = (surf_at(rest, clock, sea, vec2<f32>(0.0)).x + swash_at(rest, clock, sea))
+                    * near;
             }
             let fine = 1.0 - smoothstep(0.3, 0.9, apart);
             if fine > 0.0 {
@@ -1052,19 +1070,22 @@ fn fragment(
     let world_footprint = length(fwidth(xz));
     let waves = waves_at(xz, clock, sea, world_footprint);
     // The breakers, and how they lean: read a hand further along x and z.
-    let breaker = surf_at(xz, clock, sea);
+    let pixel = vec2<f32>(world_footprint, fwidth(sea.y) / SURF_APART);
+    let breaker = surf_at(xz, clock, sea, pixel);
     var breaker_slope = vec2<f32>(0.0);
     if breaker.y > 0.0 || breaker.x > 0.0 {
         let hand = 0.3;
         let on_x = xz + vec2<f32>(hand, 0.0);
         let on_z = xz + vec2<f32>(0.0, hand);
         breaker_slope = vec2<f32>(
-            surf_at(on_x, clock, sounding(on_x)).x - breaker.x,
-            surf_at(on_z, clock, sounding(on_z)).x - breaker.x,
+            surf_at(on_x, clock, sounding(on_x), pixel).x - breaker.x,
+            surf_at(on_z, clock, sounding(on_z), pixel).x - breaker.x,
         ) / hand;
     }
     // How deep the water is here and now (m): none where it has run back.
     let column = sea.x + waves.moved.y + breaker.x + swash_at(xz, clock, sea);
+    // And how much that is another from one pixel to the next.
+    let column_step = fwidth(column);
 
     // The surface's normal in the *local* (t, n, b) frame, from how the waves
     // move the water along x and along z; then rotated to the world's.
@@ -1145,7 +1166,10 @@ fn fragment(
     if !is_front {
         // No sun on it, no sky over it: its own colours, in the water between.
         let white = clamp(
-            max(foam_web(pos.xz, clock, breaker.y), foam_web(pos.xz * 2.0, clock, wake.foam)),
+            max(
+                foam_web(pos.xz, clock, breaker.y, world_footprint),
+                foam_web(pos.xz * 2.0, clock, wake.foam, world_footprint * 2.0),
+            ),
             0.0,
             1.0,
         );
@@ -1184,7 +1208,7 @@ fn fragment(
         deepness = 1.0 - exp(-through * mix(0.12, 1.3, water_uniforms.shallow_color.a));
         base_alpha = deepness * max(water_uniforms.deep_color.a, 0.9);
         // Its edge is thin.
-        edge = smoothstep(0.0, 0.05, column);
+        edge = smoothstep(0.0, 0.05 + column_step, column);
     }
     // Water with air beaten into it is pale, and one does not see through it.
     // So, a little, are a wake's crests, and its troughs are dark: seen from
@@ -1220,8 +1244,11 @@ fn fragment(
     if charted {
         let strength = surf_strength(sea);
         foam = max(foam, breaker.y);
-        // The edge: a hand wide on a pond, wide in the surf.
-        let rim = 1.0 - smoothstep(0.0, 0.05 + 0.22 * strength, column);
+        // The edge: a hand wide on a pond, wide in the surf. Where it is
+        // narrower than a pixel it is as wide as one, and has less in it.
+        let wide = 0.05 + 0.22 * strength;
+        let rim = (1.0 - smoothstep(0.0, wide + column_step, column))
+            * sqrt(wide / (wide + column_step));
         foam = max(foam, rim * clamp(0.35 * water_uniforms.foam_amount + strength, 0.0, 0.95));
     }
 
@@ -1299,12 +1326,13 @@ fn fragment(
     // as the sand beside it is, in the shade under a tree, dark at night.
     var white = foam;
     if charted {
-        white = 0.92 * foam_web(xz + waves.moved.xz, clock, 0.9 * foam) * edge;
+        white = 0.92 * foam_web(xz + waves.moved.xz, clock, 0.9 * foam, world_footprint) * edge;
     }
     // A wake's is a froth: a finer web with a haze of bubbles between it.
     let fine = 1.65 / sqrt(wake.half_width);
     // Never a white sheet: holes stay in it where it is thickest.
-    let froth = 0.62 * foam_web(pos.xz * fine, clock, 0.74 * wake.foam) + 0.24 * wake.foam;
+    let froth = 0.62 * foam_web(pos.xz * fine, clock, 0.74 * wake.foam, world_footprint * fine)
+        + 0.24 * wake.foam;
     white = max(white, froth * edge);
     // Only the share Fresnel does not reflect comes up out of the water:
     // the body's own colour is the transmitted (1 - F), the sky below takes

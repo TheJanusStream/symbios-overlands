@@ -25,6 +25,7 @@ use symbios_ground::{
 use symbios_texture::generator::{TextureGenerator, TextureMap};
 
 mod head;
+pub mod shore;
 pub use head::{HatLine, hat_line, reads_a_persons_head};
 
 /// The land and the shapes laid on it, for the app: one crate names the
@@ -503,6 +504,14 @@ pub enum GenJob {
         /// without one, whose bays are sunk under its lowest ground.
         sea: Option<f32>,
     },
+    /// The same, and the land then [set off](shore::set_off) from the sea at
+    /// `slope`. Its own job for the same reason.
+    ShapeCoast {
+        land: HeightmapData,
+        shapes: Vec<symbios_ground::Shape>,
+        sea: f32,
+        slope: f32,
+    },
     /// Procedural audio bake (patch or sequence) → WAV bytes.
     AudioBake(AudioBakeJob),
     /// Procedural texture bake at `width`×`height` → RGBA pixel buffers.
@@ -658,7 +667,9 @@ impl GenJob {
     /// it does itself where no worker answers is [`run_land`](Self::run_land).
     pub fn run(self) -> GenResult {
         match self {
-            GenJob::Heightmap(_) | GenJob::ShapeLand { .. } => self.run_land(),
+            GenJob::Heightmap(_) | GenJob::ShapeLand { .. } | GenJob::ShapeCoast { .. } => {
+                self.run_land()
+            }
             GenJob::AudioBake(j) => GenResult::Audio(j.run()),
             GenJob::TextureBake { job, width, height } => {
                 GenResult::Texture(job.generate(width, height))
@@ -716,6 +727,17 @@ impl GenJob {
             GenJob::Heightmap(p) => GenResult::Heightmap(run_heightmap(p)),
             GenJob::ShapeLand { land, shapes, sea } => {
                 GenResult::Heightmap(shape_land(land, &shapes, sea))
+            }
+            GenJob::ShapeCoast {
+                land,
+                shapes,
+                sea,
+                slope,
+            } => {
+                let mut land = shape_land(land, &shapes, Some(sea));
+                let (width, scale) = (land.width as usize, land.scale);
+                shore::set_off(&mut land.data, width, scale, sea, slope);
+                GenResult::Heightmap(land)
             }
             _ => GenResult::Unanswered,
         }

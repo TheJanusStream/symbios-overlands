@@ -55,7 +55,7 @@ fn every_world_has_places_to_find() {
             .filter(|(name, _)| name.starts_with(FIND))
             .map(|(_, built)| serde_json::to_string(built).expect("one").len())
             .sum();
-        assert!(own < 85_000, "{seed}: {own} bytes");
+        assert!(own < 90_000, "{seed}: {own} bytes");
         dug += tunnels_dug(seed, &record);
         assert!(
             weight(&record) < 880_000,

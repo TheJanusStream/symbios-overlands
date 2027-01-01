@@ -52,6 +52,11 @@ pub use shore::{FALL, Hamlet, Mole, MoleFor, Shore};
 /// some 480 m off, and what ends there is cut.
 pub const REACH: f32 = 470.0;
 
+/// How steeply a land goes into its sea at least (m a metre, #2165): a beach
+/// one walks down. Its quiet ground is almost level, and may lie a hand's
+/// breadth over the water for hundreds of metres.
+const SHORE_SLOPE: f32 = 0.09;
+
 /// The dice of one part of a world.
 #[derive(Clone)]
 pub struct Roll(ChaCha8Rng);
@@ -616,6 +621,7 @@ impl Land {
         terrain.thermal_talus_angle = Fp(0.08);
         terrain.band_height = Some(Fp(self.relief));
         terrain.shapes = self.shapes.iter().cloned().map(Into::into).collect();
+        terrain.shore_slope = Fp(SHORE_SLOPE);
     }
 
     /// Its perches' and its own ways, world XZ.

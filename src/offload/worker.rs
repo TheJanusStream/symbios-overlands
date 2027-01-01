@@ -98,6 +98,7 @@ fn is_urgent(job: &GenJob) -> bool {
         GenJob::AudioBake(_)
             | GenJob::Heightmap(_)
             | GenJob::ShapeLand { .. }
+            | GenJob::ShapeCoast { .. }
             | GenJob::AvatarBuild { .. }
     )
 }

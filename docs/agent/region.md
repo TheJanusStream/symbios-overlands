@@ -119,7 +119,13 @@ front on a mountain.
 **The ground.** `base_terrain` is a quiet noise, and its `shapes` are the
 land: 20 to 80 of them, each marked `seeded` ("Shaped by hand" below). Take
 one off and its mountain, its river or the level ground under a street is
-gone.
+gone. Its `shore_slope` (0.09 in a seeded world, 0 where it is left out: in
+every world older than 2027-01-01) is how steeply the land goes into the sea at
+least, in metres a metre: from the shoreline it rises to 1.2 m over the water
+and falls to 1.6 m under it, and level ground less than 8 cm under the sea is
+land. Ground that lies almost
+level with the sea flickers through it from afar, so set it when you move the
+water or lay a shore.
 
 **The houses** are instance sets, one for each kind of house the place has:
 `seeded_houses_house`, `_detached`, `_low`, `_hall` and `_block`, and in a

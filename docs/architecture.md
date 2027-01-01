@@ -942,7 +942,9 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   erosion by [`reshape.rs`](../src/terrain/reshape.rs), which keeps the land
   under them: an edit of a shape rains on nothing again, lands in the standing
   ground and builds only what stands on the piece that moved, and streets and
-  lots go on reading the unshaped land), four-layer splat material extension,
+  lots go on reading the unshaped land; after them the land is set off from
+  its sea where the record's `shore_slope` asks for it, as every seeded world's
+  does - [`shore.rs`](../crates/gen-jobs/src/shore.rs), #2165), four-layer splat material extension,
   the room's water at more than one level
   ([`src/water/bodies.rs`](../src/water/bodies.rs), #1594: its sea, and
   bodies - lakes round a terrain water layer's point, Berlin's own - each a
