@@ -1,50 +1,61 @@
-//! The cloud deck (#1673): a sheet of procedural cloud at the room's
-//! `cloud_height`, lit by the scene's own sun and sky, and casting its shade
-//! on everything below it.
+//! The clouds (#1673, #2164): bodies of cloud standing on the room's
+//! `cloud_height`, lit by the scene's own sun and sky, casting their shade on
+//! everything below them, and open to whoever flies round, through or above
+//! them.
 //!
-//! The deck is one horizontal plane drawn through [`CloudMaterial`]. Its
-//! shape is a domain-warped noise field over world XZ, drifting on the
-//! room's wind, cut at the room's cover and feathered by its softness -
-//! `assets/shaders/cloud_common.wesl`, read by both shaders below, so the
-//! shade on the ground is the cloud overhead.
+//! Where they stand and how tall is a field over world XZ, drifting on the
+//! room's wind and cut at the room's cover: [`maps`] makes a picture of it
+//! once, and `assets/shaders/cloud_common.wesl` reads it for both shaders
+//! below, so the shade on the ground is the cloud overhead.
 //!
-//! * **The clouds** (`cloud.wesl`) take the scene's directional light: a
-//!   cloud lit through takes the room's cloud colour, one in the shade of
-//!   the cloud between it and the sun takes its shadow colour, and thin
-//!   cloud toward the sun glows. They haze into the horizon as the sky
-//!   behind them does (`sky_common::sky_toward`), so a warm sun warms them,
-//!   a low one shades their undersides, and a night leaves them dark.
+//! * **The clouds** (`cloud.wesl`) are walked through pixel by pixel. They
+//!   take the scene's directional light: a cloud lit through takes the room's
+//!   cloud colour, one in the shade of the cloud between it and the sun takes
+//!   its shadow colour, and thin cloud toward the sun glows. From below they
+//!   haze into the horizon as the sky behind them does
+//!   (`sky_common::sky_toward`), and from above as the land does.
 //! * **The shade** (`cloud_shadow.wesl`) is drawn into the sun's shadow
 //!   cascades, so the ground, the water, the buildings and the player all
 //!   pass in and out of it as the clouds drift.
 //!
-//! A lightning flash (#1684) lights the deck from within, carried in the
+//! Both are drawn on one mesh ([`dome_and_sheet`]) which goes with the eye and
+//! is put in order among what else one sees through ([`set_back`]). What
+//! stands or flies in the clouds ends the walk where the depth of the picture
+//! can be read; a browser is told of it otherwise ([`among`]).
+//!
+//! A lightning flash (#1684) lights the clouds from within, carried in the
 //! sky's own uniforms (`sky_zenith.w`).
 //!
 //! The room's drawn environment (`crate::drawn_environment`: its record's
 //! at its hour and under its weather) becomes [`CloudUniforms`] in
-//! [`cloud_uniforms`]. One of its fields is read differently from before:
-//! `cloud_cover` is now the share of the sky the clouds cover
-//! ([`threshold`]), as the field always said, where it used to cut the noise
-//! at `1 - cover` - which covered 6% of the sky at 0.3 and all of it from
-//! about 0.75.
+//! [`cloud_uniforms`]. `cloud_cover` is the share of the sky the clouds cover
+//! ([`threshold`]), and `cloud_scale` how wide they are, which says how tall
+//! they stand as well ([`depth`]).
 //!
 //! Designed to run on WebGL2: fragment work and the shadow pass Bevy runs
-//! anyway, no compute, no textures.
+//! anyway, no compute.
 
 use bevy::{
+    asset::RenderAssetUsages,
+    camera::visibility::NoFrustumCulling,
     light::{CascadeShadowConfig, NotShadowCaster},
     math::{Vec2, Vec4},
-    mesh::MeshTag,
-    pbr::{ExtendedMaterial, MaterialExtension},
+    mesh::{Indices, MeshTag, MeshVertexBufferLayoutRef, PrimitiveTopology},
+    pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline},
     prelude::*,
-    render::render_resource::{AsBindGroup, ShaderType},
+    render::render_resource::{
+        AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+    },
     shader::ShaderRef,
 };
 
 use crate::basis::clouds as cfg;
 use crate::pds::Environment;
 use crate::sky::SkyUniforms;
+use crate::water::WATER_BIAS;
+
+mod among;
+pub mod maps;
 
 const CLOUD_SHADER_PATH: &str = "shaders/cloud.wesl";
 const CLOUD_SHADOW_SHADER_PATH: &str = "shaders/cloud_shadow.wesl";
@@ -64,6 +75,12 @@ pub struct CloudUniforms {
     pub sky_zenith: Vec4,
     /// And its [`SkyUniforms::look`].
     pub sky_look: Vec4,
+    /// Where the chart of the world's tops lies ([`among`]): its low corner
+    /// in world XZ, how much of it a metre is, and the highest top (m).
+    pub peaks: Vec4,
+    /// How far off the clouds are parted for who flies in them ([`among`]):
+    /// `x` and `y` metres, 0 for none; the others unused.
+    pub splits: Vec4,
     /// 2D drift direction in world XZ (need not be unit length; the shader
     /// normalises an epsilon-padded copy).
     pub wind_dir: Vec2,
@@ -84,6 +101,12 @@ pub struct CloudUniforms {
     /// How far from the camera the sun's shadow cascades reach, metres; the
     /// shade fades out inside it. Kept by [`follow_shadow_reach`].
     pub shadow_reach: f32,
+    /// The height of the clouds' floor (m).
+    pub height: f32,
+    /// How tall a grown cloud stands on it (m): [`depth`].
+    pub depth: f32,
+    /// The most steps a look through the clouds takes.
+    pub steps: f32,
 }
 
 /// [`MaterialExtension`] that drives `cloud.wesl`, and `cloud_shadow.wesl`
@@ -91,6 +114,10 @@ pub struct CloudUniforms {
 ///
 /// Bind-group slots (group `MATERIAL_BIND_GROUP`, 100 +):
 /// - 100 [`CloudUniforms`] uniform
+/// - 101, 102 the map of the clouds ([`maps`]) and its sampler
+/// - 103, 104 the block of curls and its sampler
+/// - 105, 106 the chart of the world's tops and its sampler ([`among`]), which
+///   only a browser is given
 ///
 /// The deck stays out of the camera's depth prepass: it is transparent, and
 /// a depth written there would hide everything under it from the water's
@@ -99,9 +126,23 @@ pub struct CloudUniforms {
 pub struct CloudExtension {
     #[uniform(100)]
     pub uniforms: CloudUniforms,
+    #[texture(101)]
+    #[sampler(102)]
+    pub map: Handle<Image>,
+    #[texture(103, dimension = "3d")]
+    #[sampler(104)]
+    pub curls: Handle<Image>,
+    #[texture(105)]
+    #[sampler(106)]
+    pub peaks: Option<Handle<Image>>,
 }
 
 impl MaterialExtension for CloudExtension {
+    /// The dome's corners, put where the clouds begin.
+    fn vertex_shader() -> ShaderRef {
+        CLOUD_SHADER_PATH.into()
+    }
+
     fn fragment_shader() -> ShaderRef {
         CLOUD_SHADER_PATH.into()
     }
@@ -126,17 +167,53 @@ impl MaterialExtension for CloudExtension {
     fn enable_shadows() -> bool {
         true
     }
+
+    /// The bias ([`CLOUD_BIAS`]) only says when the clouds are drawn, not
+    /// where they are.
+    fn specialize(
+        _pipeline: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _layout: &MeshVertexBufferLayoutRef,
+        _key: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        if let Some(depth) = descriptor.depth_stencil.as_mut() {
+            depth.bias.constant = 0;
+        }
+        Ok(())
+    }
 }
 
-/// Convenience alias for the full extended-material type used by the cloud
-/// deck plane.
+/// What the clouds are drawn with.
 pub type CloudMaterial = ExtendedMaterial<StandardMaterial, CloudExtension>;
 
-/// Marker component on the single cloud-deck plane spawned in
-/// `setup_lighting`. The world compiler's `apply_environment_state` system
-/// uses this to find the plane each change tick and update its uniform
-/// block plus altitude in place, mirroring how the `SkyBox` marker is used
-/// to repaint the sky's uniforms.
+/// What draws the clouds: in the game, in the drawing tool, and in the world
+/// behind an opening, which is given the game's pictures of them beforehand
+/// ([`maps::CloudMaps::lent`]).
+pub(crate) fn register(app: &mut App) {
+    app.add_plugins(MaterialPlugin::<CloudMaterial>::default())
+        .init_resource::<maps::CloudMaps>()
+        .add_systems(
+            Update,
+            (
+                maps::hang_the_maps,
+                track_cloud_layer_to_camera,
+                hide_cloud_deck,
+                follow_shadow_reach,
+                cast_cloud_shadows,
+                take_fewer_steps,
+            ),
+        );
+    if PARTED {
+        app.add_systems(Update, (among::chart_the_peaks, among::mind_the_flyers));
+    }
+}
+
+/// Whether the clouds have to be told what stands and flies in them, as they
+/// cannot see it for themselves ([`among`]).
+const PARTED: bool = cfg!(webgl2);
+
+/// Marks the one entity the clouds are drawn on ([`deck`]). The world
+/// compiler's `apply_environment_state` finds its material by it.
 #[derive(Component)]
 pub struct CloudLayer;
 
@@ -162,7 +239,66 @@ pub(crate) fn cloud_uniforms(env: &Environment, sky: &SkyUniforms) -> CloudUnifo
         scale: env.cloud_scale.0,
         shadow_strength: shadow_strength(env.cloud_cover.0),
         shadow_reach: crate::shadow_reach::REST.max,
+        height: env.cloud_height.0,
+        depth: depth(env.cloud_scale.0, env.cloud_cover.0, env.cloud_height.0),
+        steps: STEPS,
+        peaks: among::NO_PEAKS,
+        splits: Vec4::ZERO,
     }
+}
+
+impl CloudUniforms {
+    /// These, but for what no record says and others keep in the ones drawn
+    /// `now`: [`follow_shadow_reach`], [`take_fewer_steps`] and [`among`].
+    pub(crate) fn keeping(self, now: &Self) -> Self {
+        Self {
+            shadow_reach: now.shadow_reach,
+            steps: now.steps,
+            peaks: now.peaks,
+            splits: now.splits,
+            ..self
+        }
+    }
+}
+
+/// The most steps a look through the clouds takes on a machine that keeps up.
+const STEPS: f32 = if cfg!(webgl2) {
+    cfg::WEB_STEPS
+} else {
+    cfg::STEPS
+};
+
+/// Has the clouds walked through in fewer steps on a machine that cannot keep
+/// up ([`crate::detail`]).
+fn take_fewer_steps(
+    drawn: crate::detail::Drawn,
+    decks: Query<&MeshMaterial3d<CloudMaterial>, With<CloudLayer>>,
+    mut materials: ResMut<Assets<CloudMaterial>>,
+) {
+    let wanted = (STEPS * drawn.cloud_steps()).round();
+    for deck in &decks {
+        if materials
+            .get(&deck.0)
+            .is_some_and(|m| m.extension.uniforms.steps != wanted)
+            && let Some(mut material) = materials.get_mut(&deck.0)
+        {
+            material.extension.uniforms.steps = wanted;
+        }
+    }
+}
+
+/// How tall a grown cloud is in a room whose clouds are `scale` wide (m) and
+/// cover so much of the sky: a share of their width, and flatter from
+/// [`cfg::OVERCAST_FROM`] on, where they close up to one grey layer. Clouds
+/// hung low, `height` metres up, are thin ones, as the haze over a meadow is:
+/// they would swallow the land else.
+pub(crate) fn depth(scale: f32, cover: f32, height: f32) -> f32 {
+    let closed = ((cover - cfg::OVERCAST_FROM) / (1.0 - cfg::OVERCAST_FROM)).clamp(0.0, 1.0);
+    let tall = scale * cfg::DEPTH_SHARE * (1.0 + (cfg::OVERCAST_DEPTH - 1.0) * closed);
+    // `max` takes the other side for one that is not a number.
+    tall.min(height * cfg::LOW_DEPTH)
+        .max(cfg::DEPTHS.0)
+        .min(cfg::DEPTHS.1)
 }
 
 /// How much of the sun a full-density cloud takes off the ground under a
@@ -221,17 +357,158 @@ const SOFTNESS_FLOOR: f32 = 1.0e-3;
 /// the edge's smoothstep reaches at `threshold - 0.347 * softness`.
 const SHADE_EDGE_REACH: f32 = 0.347;
 
-/// Keep the cloud deck around the active camera every frame: centred on
-/// it, wide enough that its edge stays down at the horizon, and tagged with
-/// the ground's height under it.
+/// What the clouds are drawn on, both times.
 ///
-/// The noise is sampled in world XZ, so moving the plane moves only the
-/// window the clouds are seen through, never the clouds. Its half-width
-/// grows with the deck's height over the camera
-/// ([`cfg::EDGE_ZENITH_TAN`]), so the fade at its edge (`cloud.wesl`) runs
-/// low toward the horizon, deep in the haze, however high the room sets
-/// its clouds - and a camera above the deck sees it reach as far. `.y` is
-/// the room's `cloud_height`, owned by `apply_environment_state`.
+/// The **dome** is every direction round an eye, as corners one metre from it.
+/// `cloud.wesl` puts each where the clouds begin in its direction, whichever
+/// eye it is drawn for, and each pixel walks on from there. Its rings lie
+/// closer toward the horizon, where the clouds' floor runs off.
+///
+/// The **sheet** is four corners outside of the dome, at [`SHEET_Z`]: for the
+/// sun `cloud_shadow.wesl` lays them out at the clouds' floor. Each shader
+/// folds up what is the other's.
+///
+/// Where the clouds are parted for who flies in them ([`among`]) there is a
+/// dome for each part, the farthest first, and its corners' `u` says which.
+///
+/// With the sheet where it is, the middle of the mesh's box is one metre behind
+/// its origin. That is the point what one sees through is put in order by: see
+/// [`set_back`].
+pub(crate) fn dome_and_sheet() -> Mesh {
+    /// The heights of the rings over the horizon, degrees.
+    const RINGS: [f32; 11] = [0.0, 1.0, 2.0, 3.5, 6.0, 10.0, 16.0, 25.0, 40.0, 60.0, 80.0];
+    /// The last ring, all but at the top. The cap on it has corners of its
+    /// own in the same places, whose `v` says which cap they are of.
+    const LAST: f32 = 89.0;
+    const SIDES: u32 = 32;
+    let above = || RINGS.into_iter().chain([LAST]);
+    let heights: Vec<f32> = (above().skip(1).map(|h| -h).collect::<Vec<_>>())
+        .into_iter()
+        .rev()
+        .chain(above())
+        .collect();
+    let corner = |height: f32, side: u32| {
+        let round = side as f32 / SIDES as f32 * std::f32::consts::TAU;
+        let (up, out) = height.to_radians().sin_cos();
+        [round.cos() * out, up, round.sin() * out]
+    };
+    let mut corners = Vec::new();
+    let mut parts = Vec::new();
+    let mut faces = Vec::new();
+    for part in (0..if PARTED { 3 } else { 1 }).rev() {
+        let dome = corners.len() as u32;
+        for (ring, &height) in heights.iter().enumerate() {
+            let ring = dome + ring as u32 * SIDES;
+            for side in 0..SIDES {
+                corners.push(corner(height, side));
+                if ring > dome {
+                    let next = (side + 1) % SIDES;
+                    let (a, b) = (ring, ring - SIDES);
+                    faces.extend([a + side, b + side, b + next, a + side, b + next, a + next]);
+                }
+            }
+        }
+        parts.resize(corners.len(), [part as f32, 0.0]);
+        for cap in [-1.0, 1.0] {
+            let first = corners.len() as u32;
+            corners.extend((0..SIDES).map(|side| corner(cap * LAST, side)));
+            parts.resize(corners.len(), [part as f32, cap]);
+            for side in 1..SIDES - 1 {
+                faces.extend([first, first + side, first + side + 1]);
+            }
+        }
+    }
+    let first = corners.len() as u32;
+    corners
+        .extend([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(|[x, z]| [x as f32, z as f32, SHEET_Z]));
+    parts.resize(corners.len(), [0.0; 2]);
+    faces.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; corners.len()])
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, parts)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, corners)
+    .with_inserted_indices(Indices::U32(faces))
+}
+
+/// Where the sheet's corners are kept, outside of the dome.
+const SHEET_Z: f32 = 3.0;
+
+/// What is nearer to an eye in the clouds than this stays clear of them (m),
+/// and how tall the tallest cloud is, in depths: `cloud.wesl`'s `ROOM` and
+/// `TALLEST`.
+const ROOM: f32 = 24.0;
+const TALLEST: f32 = 1.3;
+
+/// What the clouds of `env` are drawn with.
+pub(crate) fn material(env: &Environment, maps: &maps::CloudMaps) -> CloudMaterial {
+    let [r, g, b] = env.cloud_color.0;
+    CloudMaterial {
+        base: StandardMaterial {
+            // The fragment shaders replace all colour math, so the base
+            // colour only shows to tools that read the material.
+            base_color: Color::srgb(r, g, b),
+            unlit: true,
+            // The dome is seen from inside, the sheet of the shade from above.
+            cull_mode: None,
+            alpha_mode: AlphaMode::Blend,
+            depth_bias: CLOUD_BIAS,
+            ..default()
+        },
+        extension: CloudExtension {
+            uniforms: cloud_uniforms(env, &crate::sky::sky_uniforms(env)),
+            map: maps.map.clone(),
+            curls: maps.curls.clone(),
+            peaks: None,
+        },
+    }
+}
+
+/// The clouds, as they stand in the world: under every eye's sky.
+pub(crate) fn deck(mesh: Handle<Mesh>, material: Handle<CloudMaterial>) -> impl Bundle {
+    (
+        Mesh3d(mesh),
+        MeshMaterial3d(material),
+        Transform::default(),
+        // The ground's height under the camera, for the shadow pass.
+        MeshTag::new(0),
+        // The shaders say where it is.
+        NoFrustumCulling,
+        CloudLayer,
+    )
+}
+
+/// So much farther than they are do the clouds count as being when what one
+/// sees through is put in order (m), farthest first: they are drawn before
+/// all of it, the water too ([`WATER_BIAS`]). From under the clouds that is
+/// right for every eye, whichever way it looks: smoke, rain and glass are
+/// before them.
+const CLOUD_BIAS: f32 = 2.0 * WATER_BIAS;
+
+/// How far behind the eye the clouds are put to take so much of their bias
+/// back ([`CLOUD_BIAS`]), for an eye `over` their floor (m).
+///
+/// From over them they come after the water, and after whatever burns or
+/// blows under them: that is no nearer than their floor. What flies about the
+/// eye comes after them. And in them they begin where the room round the eye
+/// ends.
+pub(crate) fn set_back(over: f32) -> f32 {
+    if over < 0.0 {
+        1.0
+    } else {
+        -CLOUD_BIAS - over.max(ROOM)
+    }
+}
+
+/// Keep the clouds with the camera every frame: at it, turned as it is, so
+/// that they are put in order where [`set_back`] says, and tagged with the
+/// ground's height under it.
+///
+/// Where a cloud is comes from world XZ and the room's `cloud_height` alone,
+/// so moving the entity never moves a cloud. The shade is drawn round the
+/// place the entity stands at.
 ///
 /// The [`MeshTag`] is the height of the ground under the camera, which the
 /// shadow pass (`cloud_shadow.wesl`) takes for the ground a cloud's shade
@@ -242,39 +519,27 @@ const SHADE_EDGE_REACH: f32 = 0.347;
 pub fn track_cloud_layer_to_camera(
     camera: Query<&GlobalTransform, (crate::camera::IsWorldCamera, Without<CloudLayer>)>,
     heightmap: Option<Res<crate::terrain::FinishedHeightMap>>,
-    mut cloud_layer: Query<(&mut Transform, &mut MeshTag), With<CloudLayer>>,
+    materials: Res<Assets<CloudMaterial>>,
+    mut cloud_layer: Query<
+        (&MeshMaterial3d<CloudMaterial>, &mut Transform, &mut MeshTag),
+        With<CloudLayer>,
+    >,
 ) {
-    let Ok(cam_tx) = camera.single() else {
+    let Ok(camera) = camera.single() else {
         return;
     };
-    let cam = cam_tx.translation();
-    let ground = heightmap.map_or(cam.y, |h| h.world_height_at(cam.x, cam.z));
-    for (mut transform, mut tag) in cloud_layer.iter_mut() {
-        let spread = deck_spread(transform.translation.y - cam.y);
-        let wanted = Vec3::new(cam.x, transform.translation.y, cam.z);
-        if transform.translation != wanted {
-            transform.translation = wanted;
-        }
-        let scale = Vec3::new(spread, 1.0, spread);
-        if transform.scale != scale {
-            transform.scale = scale;
-        }
-        let bits = ground.to_bits();
-        if tag.value != bits {
-            tag.value = bits;
-        }
-    }
-}
-
-/// The deck plane's scale for a deck `rise` metres above the camera (below
-/// it if negative): 1 until the plane's half-width would bring its edge up
-/// off the horizon, and wider from there.
-pub(crate) fn deck_spread(rise: f32) -> f32 {
-    let wanted = rise.abs() * cfg::EDGE_ZENITH_TAN / cfg::PLANE_HALF_EXTENT;
-    if wanted.is_finite() {
-        wanted.max(1.0)
-    } else {
-        1.0
+    let eye = camera.translation();
+    let ground = heightmap.map_or(eye.y, |h| h.world_height_at(eye.x, eye.z));
+    for (material, mut transform, mut tag) in cloud_layer.iter_mut() {
+        let back = materials
+            .get(&material.0)
+            .map_or(1.0, |m| set_back(eye.y - m.extension.uniforms.height));
+        transform.set_if_neq(Transform {
+            translation: eye,
+            rotation: camera.rotation(),
+            scale: Vec3::splat(back),
+        });
+        tag.set_if_neq(MeshTag::new(ground.to_bits()));
     }
 }
 
@@ -467,12 +732,19 @@ mod tests {
             scale: _,
             shadow_strength: _,
             shadow_reach: _,
+            height: _,
+            depth: _,
+            steps: _,
+            peaks: _,
+            splits: _,
         } = CloudUniforms::default();
         let expected = [
             ("color", "vec4<f32>"),
             ("shadow_color", "vec4<f32>"),
             ("sky_zenith", "vec4<f32>"),
             ("sky_look", "vec4<f32>"),
+            ("peaks", "vec4<f32>"),
+            ("splits", "vec4<f32>"),
             ("wind_dir", "vec2<f32>"),
             ("threshold", "f32"),
             ("density", "f32"),
@@ -481,6 +753,9 @@ mod tests {
             ("scale", "f32"),
             ("shadow_strength", "f32"),
             ("shadow_reach", "f32"),
+            ("height", "f32"),
+            ("depth", "f32"),
+            ("steps", "f32"),
         ];
         let expected: Vec<(String, String)> = expected
             .iter()
@@ -549,71 +824,12 @@ mod tests {
         assert_eq!(threshold(0.95, soft), cfg::FIELD_THRESHOLDS[18]);
     }
 
-    /// A Rust copy of `cloud_common.wesl`'s field, to measure what share of
-    /// the sky a threshold covers. The table was measured on this field's
-    /// numpy port; this holds the two to each other.
-    mod field {
-        fn fract(x: f32) -> f32 {
-            x - x.floor()
-        }
-
-        fn hash21(x: f32, y: f32) -> f32 {
-            let (mut a, mut b, mut c) = (fract(x * 0.1031), fract(y * 0.1031), fract(x * 0.1031));
-            let d = a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33);
-            a += d;
-            b += d;
-            c += d;
-            fract((a + b) * c)
-        }
-
-        fn value_noise(x: f32, y: f32) -> f32 {
-            let (ix, iy) = (x.floor(), y.floor());
-            let (fx, fy) = (x - ix, y - iy);
-            let ux = fx * fx * (3.0 - 2.0 * fx);
-            let uy = fy * fy * (3.0 - 2.0 * fy);
-            let a = hash21(ix, iy);
-            let b = hash21(ix + 1.0, iy);
-            let c = hash21(ix, iy + 1.0);
-            let d = hash21(ix + 1.0, iy + 1.0);
-            (a + (b - a) * ux) * (1.0 - uy) + (c + (d - c) * ux) * uy
-        }
-
-        fn fbm(mut x: f32, mut y: f32) -> f32 {
-            let (mut amp, mut sum) = (0.5, 0.0);
-            for _ in 0..5 {
-                sum += amp * value_noise(x, y);
-                let (qx, qy) = (x * 2.03, y * 2.03);
-                x = 0.866025 * qx + 0.5 * qy + 13.7;
-                y = -0.5 * qx + 0.866025 * qy + 7.3;
-                amp *= 0.5;
-            }
-            sum / 0.96875
-        }
-
-        /// The field at world `(x, z)` on a 320 m scale, still air.
-        pub(super) fn at(x: f32, z: f32) -> f32 {
-            let (u, v) = (x / 320.0, z / 320.0);
-            let wx = fbm(u * 0.6, v * 0.6);
-            let wy = fbm(u * 0.6 + 31.0, v * 0.6 + 17.0);
-            fbm(u + wx * 0.7, v + wy * 0.7)
-        }
-    }
-
-    /// A cover covers that share of the sky: the share of the field above
-    /// each cover's threshold, over a deck 64 km across, is the cover
-    /// within two points.
+    /// A cover covers that share of the sky: the share of the map above each
+    /// cover's threshold is the cover within two points, and no part of it
+    /// lies outside of the range the thresholds are made for.
     #[test]
     fn a_cover_covers_its_share_of_the_sky() {
-        let mut samples = Vec::with_capacity(160 * 160);
-        for i in 0..160 {
-            for j in 0..160 {
-                // An irrational stride, so no sample shares a noise cell's
-                // phase with its neighbours.
-                let x = -32_000.0 + i as f32 * 400.0 + j as f32 * 0.618_034 * 3.0;
-                let z = -32_000.0 + j as f32 * 400.0 + i as f32 * 0.414_214 * 5.0;
-                samples.push(field::at(x, z));
-            }
-        }
+        let samples = maps::tests::map();
         for cover in [0.1, 0.25, 0.45, 0.6, 0.75, 0.9] {
             let t = threshold(cover, cfg::SOFTNESS);
             let share = samples.iter().filter(|&&n| n > t).count() as f32 / samples.len() as f32;
@@ -638,12 +854,7 @@ mod tests {
             let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
             t * t * (3.0 - 2.0 * t)
         };
-        let samples: Vec<f32> = (0..4_000)
-            .map(|k| {
-                let k = k as f32;
-                field::at(-20_000.0 + k * 9.7, 13_000.0 - k * 6.1)
-            })
-            .collect();
+        let samples = maps::tests::map();
         for soft in [0.001, 0.1, 0.18, 0.28, 0.6, 1.0] {
             let clear = threshold(0.0, soft);
             let whole = threshold(1.0, soft);
@@ -687,48 +898,194 @@ mod tests {
         assert_eq!(shadow_strength(f32::NAN), cfg::SHADOW_STRENGTH);
     }
 
-    /// The plane widens only once its edge would rise off the horizon, and
-    /// as much for a deck below the camera as above it.
+    /// Clouds are as tall as their width says, flatter where they close up,
+    /// thin where they hang low, and never out of bounds.
     #[test]
-    fn the_plane_widens_with_the_decks_height() {
-        assert_eq!(deck_spread(0.0), 1.0);
-        assert_eq!(deck_spread(250.0), 1.0);
-        let high = deck_spread(2_000.0);
-        assert!(
-            (high * cfg::PLANE_HALF_EXTENT - 2_000.0 * cfg::EDGE_ZENITH_TAN).abs() < 1.0,
-            "{high}"
-        );
-        assert_eq!(deck_spread(-2_000.0), high);
-        assert_eq!(deck_spread(f32::NAN), 1.0);
+    fn clouds_are_as_tall_as_they_are_wide() {
+        assert_eq!(depth(300.0, 0.4, 250.0), 300.0 * cfg::DEPTH_SHARE);
+        let closed = 300.0 * cfg::DEPTH_SHARE * cfg::OVERCAST_DEPTH;
+        assert!((depth(300.0, 1.0, 250.0) - closed).abs() < 0.01);
+        assert_eq!(depth(300.0, 0.4, 20.0), 20.0 * cfg::LOW_DEPTH);
+        assert_eq!(depth(1.0, 0.4, 250.0), cfg::DEPTHS.0);
+        assert_eq!(depth(1.0e6, 0.4, 1.0e5), cfg::DEPTHS.1);
+        for odd in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            for tall in [
+                depth(odd, 0.4, 250.0),
+                depth(300.0, 0.4, odd),
+                depth(300.0, odd, 250.0),
+            ] {
+                assert!(
+                    (cfg::DEPTHS.0..=cfg::DEPTHS.1).contains(&tall),
+                    "{odd}: {tall}"
+                );
+            }
+        }
     }
 
-    /// The deck follows the camera, keeps the room's height, and tags itself
-    /// with the ground under the camera - which, over no heightmap, is the
-    /// camera's own height.
+    /// The numbers the shaders and this module both hold are the same.
     #[test]
-    fn the_deck_follows_the_camera_and_tags_the_ground() {
+    fn the_shaders_hold_the_same_numbers() {
+        let shader = |name: &str| {
+            std::fs::read_to_string(format!(
+                "{}/assets/shaders/{name}",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .expect("a tracked asset")
+        };
+        let clouds = shader("cloud.wesl");
+        for (name, value) in [("ROOM", ROOM), ("TALLEST", TALLEST)] {
+            let line = format!("const {name}: f32 = {value:?};");
+            assert!(clouds.contains(&line), "{line}");
+        }
+        let line = format!("const MAP_UNITS: f32 = {:?};", maps::MAP_UNITS as f32);
+        assert!(shader("cloud_common.wesl").contains(&line), "{line}");
+    }
+
+    /// The middle of the mesh's box lies one metre behind its origin: the
+    /// clouds are put in order by it ([`set_back`]). Every corner is one of a
+    /// dome, a metre from the eye, or one of the sheet's four.
+    #[test]
+    fn the_clouds_are_sorted_by_a_point_behind_the_eye() {
+        let mesh = dome_and_sheet();
+        let corners = mesh
+            .attribute(Mesh::ATTRIBUTE_POSITION)
+            .and_then(|corners| corners.as_float3())
+            .expect("corners");
+        let most = |fold: fn(Vec3, Vec3) -> Vec3| {
+            let all = corners.iter().copied().map(Vec3::from_array);
+            all.reduce(fold).expect("a corner")
+        };
+        let middle = (most(Vec3::min) + most(Vec3::max)) * 0.5;
+        assert!((middle - Vec3::Z).length() < 1.0e-5, "{middle}");
+        let (sheet, dome): (Vec<[f32; 3]>, Vec<_>) = corners.iter().partition(|c| c[2] == SHEET_Z);
+        assert_eq!(sheet.len(), 4);
+        for corner in dome {
+            assert!((Vec3::from_array(corner).length() - 1.0).abs() < 1.0e-5);
+        }
+
+        // How far ahead they count as being, in all.
+        let counts = |over: f32| -CLOUD_BIAS - set_back(over);
+        assert!(counts(-1.0) > -WATER_BIAS + 50_000.0, "behind all water");
+        assert!((counts(5.0) - ROOM).abs() < 0.05);
+        assert!((counts(400.0) - 400.0).abs() < 0.05);
+    }
+
+    /// Whichever way one looks there is a face of the dome, once: a gap in it
+    /// would be a hole in an overcast.
+    #[test]
+    fn the_dome_has_no_gap() {
+        let mesh = dome_and_sheet();
+        let corners = mesh
+            .attribute(Mesh::ATTRIBUTE_POSITION)
+            .and_then(|corners| corners.as_float3())
+            .expect("corners");
+        let Some(Indices::U32(faces)) = mesh.indices() else {
+            panic!("faces");
+        };
+        let faces: Vec<[Vec3; 3]> = (faces.as_chunks::<3>().0.iter())
+            .map(|face| face.map(|i| Vec3::from_array(corners[i as usize])))
+            .filter(|face| face[0].z != SHEET_Z)
+            .collect();
+        for height in [
+            -89.9, -89.4, -88.7, -47.0, -0.3, 0.4, 5.0, 33.0, 79.0, 88.9, 89.1, 89.6, 89.9_f32,
+        ] {
+            for turn in [3.0, 94.0, 181.7, 290.3_f32] {
+                let (up, out) = height.to_radians().sin_cos();
+                let (z, x) = turn.to_radians().sin_cos();
+                let way = Vec3::new(x * out, up, z * out);
+                let meets = |[a, b, c]: &[Vec3; 3]| {
+                    let sides = [(a, b), (b, c), (c, a)].map(|(p, q)| p.cross(*q).dot(way));
+                    a.dot(way) > 0.0
+                        && (sides.iter().all(|&s| s >= 0.0) || sides.iter().all(|&s| s <= 0.0))
+                };
+                let met = faces.iter().filter(|face| meets(face)).count();
+                assert_eq!(met, 1, "{height} degrees up, turned {turn}");
+            }
+        }
+    }
+
+    /// An app with one deck of clouds in it, for `env`.
+    fn a_deck(env: &Environment) -> (App, Entity, Handle<CloudMaterial>) {
         let mut app = App::new();
-        app.add_systems(Update, track_cloud_layer_to_camera);
-        app.world_mut().spawn((
-            Camera3d::default(),
-            crate::camera::WorldCamera,
-            GlobalTransform::from_translation(Vec3::new(30.0, 12.0, -40.0)),
-        ));
+        app.init_resource::<Assets<CloudMaterial>>();
+        let handle = app
+            .world_mut()
+            .resource_mut::<Assets<CloudMaterial>>()
+            .add(CloudMaterial {
+                base: StandardMaterial::default(),
+                extension: CloudExtension {
+                    uniforms: cloud_uniforms(env, &crate::sky::sky_uniforms(env)),
+                    ..default()
+                },
+            });
         let deck = app
             .world_mut()
             .spawn((
                 CloudLayer,
-                Transform::from_xyz(0.0, 3_000.0, 0.0),
+                MeshMaterial3d(handle.clone()),
+                Transform::default(),
                 MeshTag::new(0),
             ))
             .id();
+        (app, deck, handle)
+    }
+
+    fn an_eye(app: &mut App, at: Vec3) -> Entity {
+        app.world_mut()
+            .spawn((
+                Camera3d::default(),
+                crate::camera::WorldCamera,
+                GlobalTransform::from_translation(at),
+            ))
+            .id()
+    }
+
+    /// The deck goes with the camera and turns with it, as far ahead as it is
+    /// to be sorted at, and tags itself with the ground under the camera -
+    /// which, over no heightmap, is the camera's own height.
+    #[test]
+    fn the_deck_follows_the_camera_and_tags_the_ground() {
+        let (mut app, deck, _) = a_deck(&Environment::default());
+        app.add_systems(Update, track_cloud_layer_to_camera);
+        let at = Vec3::new(30.0, 12.0, -40.0);
+        let eye = an_eye(&mut app, at);
+        let turned = Quat::from_rotation_y(0.7);
+        app.world_mut()
+            .entity_mut(eye)
+            .insert(GlobalTransform::from(
+                Transform::from_translation(at).with_rotation(turned),
+            ));
         app.update();
         let transform = app.world().get::<Transform>(deck).expect("a transform");
-        assert_eq!(transform.translation, Vec3::new(30.0, 3_000.0, -40.0));
-        assert_eq!(transform.scale.x, deck_spread(2_988.0));
-        assert_eq!(transform.scale.y, 1.0);
+        assert_eq!(transform.translation, at);
+        assert!(transform.rotation.angle_between(turned) < 1.0e-3);
+        assert_eq!(transform.scale, Vec3::splat(set_back(-1.0)));
         let tag = app.world().get::<MeshTag>(deck).expect("a tag");
         assert_eq!(f32::from_bits(tag.value), 12.0);
+    }
+
+    /// What no record says stays as it is when the environment changes.
+    #[test]
+    fn a_change_of_the_record_keeps_what_it_does_not_say() {
+        let env = Environment::default();
+        let fresh = cloud_uniforms(&env, &crate::sky::sky_uniforms(&env));
+        let now = CloudUniforms {
+            shadow_reach: 7.0,
+            steps: 21.0,
+            peaks: Vec4::ONE,
+            splits: Vec4::splat(2.0),
+            density: fresh.density + 1.0,
+            ..fresh
+        };
+        let kept = fresh.keeping(&now);
+        assert_eq!(kept.density, fresh.density);
+        assert_eq!(
+            CloudUniforms {
+                density: now.density,
+                ..kept
+            },
+            now
+        );
     }
 
     /// A deck with no strength, no density or no cloud the field can reach
@@ -756,20 +1113,9 @@ mod tests {
             assert!(!casts_shadow(&u), "{u:?}");
         }
 
-        let mut app = App::new();
-        app.init_resource::<Assets<CloudMaterial>>();
+        let (mut app, deck, handle) = a_deck(&env);
         app.add_systems(Update, cast_cloud_shadows);
-        let handle = app
-            .world_mut()
-            .resource_mut::<Assets<CloudMaterial>>()
-            .add(CloudMaterial {
-                base: StandardMaterial::default(),
-                extension: CloudExtension { uniforms: base },
-            });
-        let deck = app
-            .world_mut()
-            .spawn((CloudLayer, MeshMaterial3d(handle.clone()), NotShadowCaster))
-            .id();
+        app.world_mut().entity_mut(deck).insert(NotShadowCaster);
         app.update();
         assert!(app.world().get::<NotShadowCaster>(deck).is_none());
         app.world_mut()
@@ -787,21 +1133,8 @@ mod tests {
     /// to see leaves the material alone.
     #[test]
     fn the_shadow_reach_follows_the_cascades() {
-        let mut app = App::new();
-        app.init_resource::<Assets<CloudMaterial>>();
+        let (mut app, _, handle) = a_deck(&Environment::default());
         app.add_systems(Update, follow_shadow_reach);
-        let env = Environment::default();
-        let handle = app
-            .world_mut()
-            .resource_mut::<Assets<CloudMaterial>>()
-            .add(CloudMaterial {
-                base: StandardMaterial::default(),
-                extension: CloudExtension {
-                    uniforms: cloud_uniforms(&env, &crate::sky::sky_uniforms(&env)),
-                },
-            });
-        app.world_mut()
-            .spawn((CloudLayer, MeshMaterial3d(handle.clone())));
         let sun = app
             .world_mut()
             .spawn((

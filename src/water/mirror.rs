@@ -29,6 +29,7 @@ use bevy::render::render_resource::TextureFormat;
 use super::below::{Below, Murk};
 use super::{WaterMaterial, WaterPlane, WaterPlaneIndex, WaterSurfaces};
 use crate::camera::IsWorldCamera;
+use crate::clouds::CloudLayer;
 use crate::crossing::see_through::{Elsewhere, NO_TONEMAPPING};
 use crate::detail::Drawn;
 use crate::grass::GrassMaterial;
@@ -297,6 +298,7 @@ pub(crate) fn spare_the_mirror(
             With<Murk>,
         )>,
     >,
+    clouds: Query<(), With<CloudLayer>>,
     sizes: Query<(&GlobalTransform, &Aabb)>,
 ) {
     for (eye, camera, mut seen) in &mut mirrors {
@@ -306,12 +308,14 @@ pub(crate) fn spare_the_mirror(
         let eye = eye.translation();
         for entities in seen.entities.values_mut() {
             entities.retain(|&entity| {
-                !spared.contains(entity)
-                    && sizes.get(entity).is_ok_and(|(at, aabb)| {
-                        let middle = at.affine().transform_point3a(aabb.center);
-                        let size = at.scale().abs().max_element() * aabb.half_extents.length();
-                        size > SPARED * (Vec3::from(middle) - eye).length()
-                    })
+                // The clouds have no size: they are where their shader puts them.
+                clouds.contains(entity)
+                    || !spared.contains(entity)
+                        && sizes.get(entity).is_ok_and(|(at, aabb)| {
+                            let middle = at.affine().transform_point3a(aabb.center);
+                            let size = at.scale().abs().max_element() * aabb.half_extents.length();
+                            size > SPARED * (Vec3::from(middle) - eye).length()
+                        })
             });
         }
     }
@@ -335,6 +339,41 @@ pub(crate) fn no_shadows_in_it(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The clouds are seen in the water, though they have no size to go by;
+    /// what is small for how far off it is is not (#2164).
+    #[test]
+    fn the_clouds_stand_in_the_mirror() {
+        let mut app = App::new();
+        app.add_systems(Update, spare_the_mirror);
+        let clouds = app
+            .world_mut()
+            .spawn((CloudLayer, GlobalTransform::default()))
+            .id();
+        let pebble = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_xyz(900.0, 0.0, 0.0),
+                Aabb::from_min_max(Vec3::ZERO, Vec3::splat(0.1)),
+            ))
+            .id();
+        let mut seen = VisibleEntities::default();
+        seen.entities
+            .insert(std::any::TypeId::of::<Mesh3d>(), vec![clouds, pebble]);
+        let eye = app
+            .world_mut()
+            .spawn((
+                MirrorEye,
+                Camera::default(),
+                GlobalTransform::default(),
+                seen,
+            ))
+            .id();
+        app.update();
+        let seen = app.world().get::<VisibleEntities>(eye).expect("an eye");
+        let left: Vec<_> = seen.entities.values().flatten().copied().collect();
+        assert_eq!(left, [clouds]);
+    }
 
     fn sea(level: f32, half: f32) -> WaterPlane {
         WaterPlane {

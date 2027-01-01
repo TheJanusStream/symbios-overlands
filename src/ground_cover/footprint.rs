@@ -61,7 +61,7 @@ pub(super) fn outlines(
 /// What `shape`, posed by `pose`, shelters from what falls (#1685): the
 /// outline each piece casts straight down at whatever height it stands,
 /// handed to `out` with the height of the piece's upper surface over each
-/// point of that outline - a triangle's own plane, and a convex piece's
+/// point of that outline, and that of its lowest point - a triangle's own plane, and a convex piece's
 /// surface where a ray straight down first meets it, so a pitched roof, a
 /// wedge or a dome shelters what lies under its slope and not everything
 /// under its highest point. A wall standing edge-on to the sky casts
@@ -74,7 +74,7 @@ pub(super) fn tops(
     shape: &SharedShape,
     pose: Affine3A,
     ground: &impl Fn(Vec2) -> f32,
-    out: &mut impl FnMut(&[Vec2], &dyn Fn(Vec2) -> f32),
+    out: &mut impl FnMut(&[Vec2], &dyn Fn(Vec2) -> f32, f32),
 ) {
     pieces(shape, pose, true, &mut |piece| push_top(piece, ground, out));
 }
@@ -171,7 +171,7 @@ fn pieces(shape: &SharedShape, pose: Affine3A, up: bool, piece: &mut impl FnMut(
 fn push_top(
     piece: Piece,
     ground: &impl Fn(Vec2) -> f32,
-    out: &mut impl FnMut(&[Vec2], &dyn Fn(Vec2) -> f32),
+    out: &mut impl FnMut(&[Vec2], &dyn Fn(Vec2) -> f32, f32),
 ) {
     let points = piece.points();
     if points.is_empty() || points.iter().any(|p| !p.is_finite()) {
@@ -179,6 +179,7 @@ fn push_top(
     }
     let flat = |p: &Vec3| Vec2::new(p.x, p.z);
     let highest = points.iter().map(|p| p.y).fold(f32::NEG_INFINITY, f32::max);
+    let lowest = points.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
     let middle = points.iter().map(flat).sum::<Vec2>() / points.len() as f32;
     if highest < ground(middle) + cfg::SHELTER_CLEARANCE {
         return;
@@ -199,7 +200,7 @@ fn push_top(
                 let v = (t[1] - t[0]).perp_dot(xz - t[0]) / area;
                 (a.y + u * (b.y - a.y) + v * (c.y - a.y)).clamp(low, high)
             };
-            out(&t, &plane);
+            out(&t, &plane, lowest);
         }
         Piece::Convex(points, shape, pose) => {
             let hull = convex_hull(points.iter().map(flat).collect());
@@ -219,12 +220,12 @@ fn push_top(
                     .cast_local_ray(&ray, f32::MAX, true)
                     .map_or(f32::NEG_INFINITY, |t| ceiling - t)
             };
-            out(&hull, &surface);
+            out(&hull, &surface, lowest);
         }
         Piece::Corners(points) => {
             let hull = convex_hull(points.iter().map(flat).collect());
             if hull.len() >= 3 {
-                out(&hull, &|_| highest);
+                out(&hull, &|_| highest, lowest);
             }
         }
     }
@@ -468,7 +469,7 @@ mod tests {
         let field = Collider::heightfield(vec![vec![0.0; 4]; 4], Vec3::new(10.0, 1.0, 10.0));
         assert!(outline(&field, Affine3A::IDENTITY).is_empty());
         let mut sheltered = 0;
-        tops(field.shape(), Affine3A::IDENTITY, &flat, &mut |_, _| {
+        tops(field.shape(), Affine3A::IDENTITY, &flat, &mut |_, _, _| {
             sheltered += 1
         });
         assert_eq!(sheltered, 0, "the ground shelters nothing");
@@ -478,11 +479,7 @@ mod tests {
     /// outline's middle.
     fn shelter(collider: &Collider, pose: Affine3A) -> Vec<(Vec<Vec2>, f32)> {
         let mut out = Vec::new();
-        tops(collider.shape(), pose, &flat, &mut |o: &[Vec2],
-                                                  top: &dyn Fn(
-            Vec2,
-        )
-            -> f32| {
+        tops(collider.shape(), pose, &flat, &mut |o, top, _| {
             let middle = o.iter().sum::<Vec2>() / o.len() as f32;
             out.push((o.to_vec(), top(middle)));
         });
@@ -523,9 +520,12 @@ mod tests {
             vec![[0, 1, 2]],
         );
         let mut at = Vec::new();
-        tops(pitch.shape(), Affine3A::IDENTITY, &flat, &mut |_, top| {
-            at.push((top(Vec2::new(0.0, -2.0)), top(Vec2::new(0.0, 0.0))))
-        });
+        tops(
+            pitch.shape(),
+            Affine3A::IDENTITY,
+            &flat,
+            &mut |_, top, _| at.push((top(Vec2::new(0.0, -2.0)), top(Vec2::new(0.0, 0.0)))),
+        );
         assert_eq!(at.len(), 1);
         assert!((at[0].0 - 2.0).abs() < 1e-4, "{at:?}");
         assert!((at[0].1 - 3.0).abs() < 1e-4, "{at:?}");
@@ -554,7 +554,7 @@ mod tests {
             Vec3::new(0.0, 3.0, 0.0),
         );
         let mut at = Vec::new();
-        tops(slab.shape(), tipped, &flat, &mut |_, top| {
+        tops(slab.shape(), tipped, &flat, &mut |_, top, _| {
             at.push([1.0, -1.0, 5.0].map(|z| top(Vec2::new(0.0, z))))
         });
         assert_eq!(at.len(), 1);
@@ -571,7 +571,7 @@ mod tests {
             Vec3::new(0.0, 3.0, 0.0),
         );
         let mut level = Vec::new();
-        tops(slab.shape(), wide, &flat, &mut |_, top| {
+        tops(slab.shape(), wide, &flat, &mut |_, top, _| {
             level.push(top(Vec2::new(3.5, 3.5)))
         });
         assert!((level[0] - 3.1).abs() < 1e-4, "{level:?}");

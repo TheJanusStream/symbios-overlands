@@ -72,6 +72,9 @@ impl FarWorld {
         // would have a number that is another's in the game's.
         lend::<Assets<Mesh>>(game, app.world_mut());
         lend::<Assets<Image>>(game, app.world_mut());
+        if let Some(maps) = game.get_resource::<crate::clouds::maps::CloudMaps>() {
+            app.insert_resource(maps.lent());
+        }
         assemble(&mut app);
         // Nothing is seen through its own openings.
         app.world_mut().remove_resource::<super::SeeThrough>();

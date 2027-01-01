@@ -396,8 +396,16 @@ fn the_terrain_the_grass_and_the_parts_keep_within_their_texture_slots() {
     assert_eq!(water, 2, "water.wesl's textures moved");
     assert!(WEBGL2_VIEW + STANDARD_MATERIAL + water <= GLES_SLOTS);
     assert!(WEBGPU_VIEW + STANDARD_MATERIAL + water <= WEBGPU_STAGE_TEXTURES);
+    // The clouds read their map, their curls and, in a browser, the chart of
+    // the world's tops (#2164); their shade the map alone, in a pass that has
+    // no view to speak of.
+    let clouds = material_textures(&shader("cloud.wesl"));
+    assert_eq!(clouds, 3, "cloud.wesl's textures moved");
+    assert!(WEBGL2_VIEW + STANDARD_MATERIAL + clouds <= GLES_SLOTS);
+    assert!(WEBGPU_VIEW + STANDARD_MATERIAL + clouds <= WEBGPU_STAGE_TEXTURES);
+    assert_eq!(material_textures(&shader("cloud_shadow.wesl")), 1);
     // The epic's other materials bind none of their own.
-    for name in ["sky.wesl", "cloud.wesl", "wind.wesl"] {
+    for name in ["sky.wesl", "wind.wesl"] {
         assert_eq!(material_textures(&shader(name)), 0, "{name}");
     }
 }

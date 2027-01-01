@@ -629,7 +629,7 @@ fn rebuild_cover(
             collider.shape(),
             transform.affine(),
             &ground,
-            &mut |outline, top| shelter.raise(outline, top, shell),
+            &mut |outline, top, lowest| shelter.raise(outline, top, lowest, shell),
         );
         sheltering += began.elapsed();
     }
@@ -653,7 +653,7 @@ fn rebuild_cover(
         for (piece, vault) in tunnels.roofed() {
             // Under the land, however it dips: the hill itself lies open.
             let top = |at: Vec2| vault.min(ground(at) - 0.05);
-            shelter.raise(&piece, &top, false);
+            shelter.raise(&piece, &top, f32::NEG_INFINITY, false);
         }
     }
 

@@ -37,8 +37,6 @@ use crate::state::LiveRoomRecord;
 #[derive(Resource, Default)]
 pub struct EnvironmentPreview;
 
-type Outside = (Without<CloudLayer>, Without<Elsewhere>);
-
 /// Apply the room's drawn `Environment` to every atmospheric resource in
 /// the scene - the sun, the ambient light, the colour grade, the clear
 /// colour, the sky's shader, the distance fog, the cloud deck, every water
@@ -58,15 +56,9 @@ type Outside = (Without<CloudLayer>, Without<Elsewhere>);
 pub(crate) fn apply_environment_state(
     record: Option<Res<LiveRoomRecord>>,
     drawn: Res<crate::drawn_environment::DrawnEnvironment>,
-    // `Without<CloudLayer>` keeps this query disjoint from the
-    // `cloud_layer` query below (which holds `&mut Transform`). Bevy's
-    // borrow checker conservatively assumes any pair of queries that
-    // touch `Transform` could match the same entity unless we tell it
-    // otherwise - and a directional light entity never carries the
-    // `CloudLayer` marker, so the filter has no runtime cost.
-    // Nor is it the sun of the region seen through an opening (#2102), whose
-    // fog and grade are its own too.
-    mut lights: Query<(&mut DirectionalLight, &mut Transform), Outside>,
+    // Not the sun of the region seen through an opening (#2102), whose fog
+    // and grade are its own too.
+    mut lights: Query<(&mut DirectionalLight, &mut Transform), Without<Elsewhere>>,
     mut clear_color: ResMut<ClearColor>,
     mut ambient_light: ResMut<GlobalAmbientLight>,
     mut fog: Query<&mut DistanceFog, Without<Elsewhere>>,
@@ -76,7 +68,7 @@ pub(crate) fn apply_environment_state(
     mut grading: Query<&mut ColorGrading, (With<DistanceFog>, Without<Elsewhere>)>,
     skybox: Query<&MeshMaterial3d<crate::sky::SkyMaterial>, With<crate::SkyBox>>,
     mut sky_materials: ResMut<Assets<crate::sky::SkyMaterial>>,
-    mut cloud_layer: Query<(&MeshMaterial3d<CloudMaterial>, &mut Transform), With<CloudLayer>>,
+    cloud_layer: Query<&MeshMaterial3d<CloudMaterial>, With<CloudLayer>>,
     mut cloud_materials: ResMut<Assets<CloudMaterial>>,
     mut water_materials: ResMut<Assets<crate::water::WaterMaterial>>,
     vegetation_wind: Option<ResMut<crate::wind::VegetationWind>>,
@@ -164,21 +156,14 @@ pub(crate) fn apply_environment_state(
         paint_fog(&drawn, &mut dfog);
     }
 
-    // Cloud-deck. Both the plane's altitude and the shader uniforms are
-    // patched together so a slider drag in the editor's "Clouds" tab
-    // re-positions and re-lights the deck in the same change tick. The
-    // shade's reach is the sun's cascades', which the record does not hold
-    // (`clouds::follow_shadow_reach` keeps it), so it is carried over.
+    // The clouds, where they stand and how they look at once, so a slider
+    // drag in the editor's "Clouds" tab shows in the same change tick.
     let Fp3(cloud_c) = env.cloud_color;
     let crate::pds::Fp2(wind) = env.cloud_wind_dir;
     let clouds = drawn.clouds(&sky);
-    for (material_handle, mut transform) in cloud_layer.iter_mut() {
-        transform.translation.y = env.cloud_height.0;
+    for material_handle in cloud_layer.iter() {
         if let Some(mut mat) = cloud_materials.get_mut(&material_handle.0) {
-            mat.extension.uniforms = crate::clouds::CloudUniforms {
-                shadow_reach: mat.extension.uniforms.shadow_reach,
-                ..clouds
-            };
+            mat.extension.uniforms = clouds.keeping(&mat.extension.uniforms);
             // Mirror the underlying StandardMaterial's base colour to the
             // sunlit tint so any non-shader fallback path (e.g. an asset
             // inspector) still shows a recognisable cloud colour.
@@ -199,7 +184,7 @@ pub(crate) fn apply_environment_state(
         let speed = env.cloud_speed.0;
         // A storm's gust fronts (#1684) ride the same wind, and a dust
         // storm's (#1735).
-        let storm = drawn.weather.gusts();
+        let storm = drawn.down_there().gusts();
         if veg_wind.dir != dir || veg_wind.speed != speed || veg_wind.storm != storm {
             veg_wind.dir = dir;
             veg_wind.speed = speed;
@@ -223,9 +208,9 @@ pub(crate) fn apply_environment_state(
         // The glitter goes behind a weather's cloud (#1678), and its rain
         // rings the water (#1683).
         mat.extension.uniforms.sun_glitter = env.water_sun_glitter.0;
-        mat.extension.uniforms.rain = drawn.weather.rain;
-        // Its wind raises the waves (#2161).
-        mat.extension.blow(drawn.weather.gusts());
+        mat.extension.uniforms.rain = drawn.down_there().rain;
+        // Its wind raises the waves (#2161), for who rides them as well.
+        mat.extension.blow(drawn.down_there().gusts());
     }
 }
 
@@ -434,6 +419,7 @@ mod tests {
             app.insert_resource(LiveRoomRecord(record))
                 .insert_resource(crate::drawn_environment::DrawnEnvironment {
                     weather: crate::weather::amounts(kind, 1.0),
+                    outside: crate::weather::amounts(kind, 1.0),
                     ..default()
                 })
                 .init_resource::<ClearColor>()

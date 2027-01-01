@@ -155,6 +155,15 @@ impl Drawn<'_> {
                 .map_or(LocalSettings::WATER_MIRRORS, |s| s.water_mirrors())
     }
 
+    /// The share of their steps the clouds are walked through in (#2164).
+    pub(crate) fn cloud_steps(&self) -> f32 {
+        match self.step() {
+            Step::Full => 1.0,
+            Step::Light => cfg::LIGHT_CLOUDS,
+            Step::Lean => cfg::LEAN_CLOUDS,
+        }
+    }
+
     pub(crate) fn grass(&self) -> GrassQuality {
         let asked = self
             .settings

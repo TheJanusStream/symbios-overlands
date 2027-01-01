@@ -1127,12 +1127,16 @@ Cross-theme, Monument). In the World Editor: Environment, Name and banner.
   the roof dry in its own half-cell. A piece drawn unlit (a neon line), a
   ceiling and swaying foliage take none, and nor do avatars, what they wear or
   ride.
-- **The clouds are lit and cast shade** (#1673): one layer at
-  `cloud_height`. `cloud_cover` is the share of the sky they cover - 0.3
+- **The clouds have body, are lit and cast shade** (#1673, #2164): their
+  undersides hang at `cloud_height` and they stand about four tenths of
+  `cloud_scale` tall on it, flatter under an overcast and where they hang
+  low. One can fly round them, through them and above them; a hill or a tower
+  taller than `cloud_height` stands in them. Over the clouds of a rain, a
+  storm or a snowfall the sun shines. `cloud_cover` is the share of the sky they cover - 0.3
   scattered, 0.75 broken with sunny gaps, 1 a whole overcast (before #1673
   the same numbers drew an almost empty sky at 0.3 and a solid one from
-  about 0.75) - `cloud_density` how opaque each cloud is, `cloud_softness`
-  how feathered its edge. They take the room's own light: the sun lights
+  about 0.75) - `cloud_density` how thick each cloud is to look through,
+  `cloud_softness` how frayed its edge. They take the room's own light: the sun lights
   them through in `cloud_color`, their thick undersides fall to
   `cloud_shadow_color` (more so under a low sun), thin cloud toward the sun
   glows, a warm sun warms them and a night leaves them dark. Their shade

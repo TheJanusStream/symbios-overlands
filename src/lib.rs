@@ -468,7 +468,6 @@ pub fn build_client_app(app: &mut App, boot: boot_params::BootParams, shell: Cli
         // and the ShapeMeshCache length into the shared MetricsRegistry at 1 Hz.
         .add_plugins(diagnostics::MetricsPlugin)
         .add_plugins(transform_gizmo_bevy::TransformGizmoPlugin)
-        .add_plugins(MaterialPlugin::<clouds::CloudMaterial>::default())
         .add_plugins(MaterialPlugin::<sky::SkyMaterial>::default())
         .add_plugins(wind::VegetationWindPlugin)
         .add_plugins(weathered::WeatheredMaterialPlugin)
@@ -1192,10 +1191,6 @@ pub fn build_client_app(app: &mut App, boot: boot_params::BootParams, shell: Cli
         .add_systems(
             Update,
             (
-                clouds::track_cloud_layer_to_camera,
-                clouds::hide_cloud_deck,
-                clouds::follow_shadow_reach,
-                clouds::cast_cloud_shadows,
                 sky::track_skybox_to_camera,
                 sky_light::update_sky_light.after(drawn_environment::DrawEnvironmentSet),
             ),
@@ -1239,16 +1234,11 @@ pub fn build_client_app(app: &mut App, boot: boot_params::BootParams, shell: Cli
 /// camera, and the render tool's rig camera has none, so `--world` registers
 /// its own feeder of the same rule.
 pub fn register_headless_atmosphere(app: &mut App) {
-    app.add_plugins(MaterialPlugin::<clouds::CloudMaterial>::default())
-        .add_plugins(MaterialPlugin::<sky::SkyMaterial>::default())
+    app.add_plugins(MaterialPlugin::<sky::SkyMaterial>::default())
         .add_systems(Startup, (setup_lighting, sky_light::setup_sky_light))
         .add_systems(
             Update,
             (
-                clouds::track_cloud_layer_to_camera,
-                clouds::hide_cloud_deck,
-                clouds::follow_shadow_reach,
-                clouds::cast_cloud_shadows,
                 sky::track_skybox_to_camera,
                 sky_light::update_sky_light.after(drawn_environment::DrawEnvironmentSet),
             ),
@@ -1266,6 +1256,7 @@ pub fn register_headless_atmosphere(app: &mut App) {
 /// every picture and was missing in the game (#2103).
 fn register_drawn_world(app: &mut App) {
     drawn_environment::register(app);
+    clouds::register(app);
     indoors::register(app);
     weather::precipitation::register(app);
     world_builder::particles::fire::register(app);
@@ -1280,6 +1271,7 @@ fn setup_lighting(
     mut meshes: ResMut<Assets<Mesh>>,
     mut sky_materials: ResMut<Assets<sky::SkyMaterial>>,
     mut cloud_materials: ResMut<Assets<clouds::CloudMaterial>>,
+    cloud_maps: Res<clouds::maps::CloudMaps>,
     #[cfg(webgl2)] render_device: Option<Res<bevy::render::renderer::RenderDevice>>,
 ) {
     let lp = basis::light::LIGHT_POS;
@@ -1343,42 +1335,18 @@ fn setup_lighting(
         SkyBox,
     ));
 
-    // The cloud deck (#1673) - one horizontal plane drawn through
-    // `clouds::CloudMaterial`, which `clouds::track_cloud_layer_to_camera`
-    // keeps centred on the camera and wide enough that its edge stays down
-    // at the horizon. Its uniforms start from `Environment::default()` and
-    // are re-patched by `world_builder::compile::apply_environment_state`
-    // whenever the active `RoomRecord` changes - the retint the `SkyBox`
-    // gets. It casts its shade into the sun's cascades, and
-    // `clouds::cast_cloud_shadows` takes it out of that pass whenever it has
-    // no shade to cast.
+    // The clouds (#1673, #2164), drawn through `clouds::CloudMaterial` on a
+    // dome round whichever eye looks. Their uniforms start from
+    // `Environment::default()` and are re-patched by
+    // `world_builder::compile::apply_environment_state` whenever the active
+    // `RoomRecord` changes - the retint the `SkyBox` gets. They cast their
+    // shade into the sun's cascades, and `clouds::cast_cloud_shadows` takes
+    // them out of that pass whenever they have none to cast.
     let env = pds::Environment::default();
-    let [r, g, b] = env.cloud_color.0;
-    let cloud_mat = cloud_materials.add(clouds::CloudMaterial {
-        base: StandardMaterial {
-            // The fragment shaders replace all colour math, so the base
-            // colour only shows to tools that read the material.
-            base_color: Color::srgb(r, g, b),
-            unlit: true,
-            // Cull neither side - the underside is what the player sees
-            // from below the deck, the topside is what they'd see if they
-            // climbed above it on a tall airship.
-            cull_mode: None,
-            alpha_mode: AlphaMode::Blend,
-            ..default()
-        },
-        extension: clouds::CloudExtension {
-            uniforms: clouds::cloud_uniforms(&env, &sky::sky_uniforms(&env)),
-        },
-    });
-    let half = basis::clouds::PLANE_HALF_EXTENT;
-    commands.spawn((
-        Mesh3d(meshes.add(Plane3d::default().mesh().size(half * 2.0, half * 2.0))),
-        MeshMaterial3d(cloud_mat),
-        Transform::from_xyz(0.0, env.cloud_height.0, 0.0),
-        // The ground's height under the camera, for the shadow pass.
-        bevy::mesh::MeshTag::new(0),
-        CloudLayer,
+    let cloud_mat = cloud_materials.add(clouds::material(&env, &cloud_maps));
+    commands.spawn(clouds::deck(
+        meshes.add(clouds::dome_and_sheet()),
+        cloud_mat,
     ));
 }
 

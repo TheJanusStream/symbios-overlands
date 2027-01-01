@@ -141,12 +141,12 @@ use crate::vehicles::{build_for_did_in_livery, build_in_livery};
 
 // The game's modules under their own names, so that a path here reads as it does there.
 use symbios_overlands::{
-    audio_mute, avatar, basis, boot_params, camera, catalogue, config, crossing, diagnostics,
-    drawn_environment, editor_gizmo, faults, figure_studio, grass, ground_cover, interaction,
-    item_preview, life, listing, loading, making, measure, mesher, network, next_region, notify,
-    oauth, offload, offscreen, pds, play, player, protocol, register_headless_atmosphere, seeded,
-    shadow_reach, sky_light, sound_bake, sound_clock, state, terrain, time_of_day, ui, urban,
-    vehicles, water, weather, wind, world_builder, worlds,
+    audio_mute, avatar, basis, boot_params, camera, catalogue, clouds, config, crossing,
+    diagnostics, drawn_environment, editor_gizmo, faults, figure_studio, grass, ground_cover,
+    interaction, item_preview, life, listing, loading, making, measure, mesher, network,
+    next_region, notify, oauth, offload, offscreen, pds, play, player, protocol,
+    register_headless_atmosphere, seeded, shadow_reach, sky_light, sound_bake, sound_clock, state,
+    terrain, time_of_day, ui, urban, vehicles, water, weather, wind, world_builder, worlds,
 };
 
 #[cfg(test)]

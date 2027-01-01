@@ -105,6 +105,21 @@ impl WeatherNow {
         self.storm.max(self.dust)
     }
 
+    /// What is left of it for an eye that is `over` the clouds it comes from,
+    /// 0 under them to 1 on top (#2164): up there the sun shines and nothing
+    /// falls. The ground stays as wet and as white as it is, and dust and fog
+    /// come from no cloud.
+    pub(crate) fn above_it(&self, over: f32) -> WeatherNow {
+        let left = 1.0 - over.clamp(0.0, 1.0);
+        WeatherNow {
+            overcast: self.overcast * left,
+            rain: self.rain * left,
+            snow: self.snow * left,
+            storm: self.storm * left,
+            ..*self
+        }
+    }
+
     /// The most any amount differs between `self` and `other`.
     pub(crate) fn gap(&self, other: &WeatherNow) -> f32 {
         [

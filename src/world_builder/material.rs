@@ -253,6 +253,7 @@ fn spawn_water_surface(
             perceptual_roughness: surface.roughness.0,
             metallic: surface.metallic.0,
             alpha_mode: AlphaMode::Blend,
+            depth_bias: crate::water::WATER_BIAS,
             // Seen from both sides: from under it, it is the window and the
             // mirror over whoever dives (`water.wesl`, `from_below`).
             cull_mode: None,
@@ -636,6 +637,37 @@ mod tests {
             steepest <= even * 1.5 + 1e-6,
             "the reflectance fell {steepest} in a thousandth of roughness"
         );
+    }
+
+    /// #2164: water is drawn before the smoke, the rain and the motes over it,
+    /// wherever one stands, so none of them goes dull behind it.
+    #[test]
+    fn water_is_drawn_before_what_is_over_it() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world = World::new();
+        world.init_resource::<Assets<WaterMaterial>>();
+        let bias = world
+            .run_system_once(
+                |mut commands: Commands, mut materials: ResMut<Assets<WaterMaterial>>| {
+                    spawn_water_surface(
+                        &mut commands,
+                        &WaterSurface::default(),
+                        &Environment::default(),
+                        Handle::default(),
+                        Transform::default(),
+                        None,
+                        None,
+                        0,
+                        &mut materials,
+                        &mut WaterSurfaces::default(),
+                    );
+                    let (_, water) = materials.iter().next().expect("the water has a material");
+                    Material::depth_bias(water)
+                },
+            )
+            .expect("the water is spawned");
+        assert!(bias < -50_000.0, "no land is that far across: {bias}");
     }
 
     /// The reflectance a material built through [`build_procedural_material`]

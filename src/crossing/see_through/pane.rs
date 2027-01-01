@@ -65,10 +65,9 @@ impl Material for PaneMaterial {
     }
 
     /// A picture that is all there is to see is drawn last, over the clouds
-    /// too. They stand over the eye and count as nearer than anything one looks
-    /// at, so they came after it and were kept out by its depth: while it
-    /// gave way at the landing the sky lost them, and had them back at once
-    /// when it was gone. In an opening it stays in its place, or it would be
+    /// too, which for an eye in them count as near it (`clouds::set_back`):
+    /// what came after it would be kept out by its depth, and the sky lose its
+    /// clouds while it gives way at the landing. In an opening it stays in its place, or it would be
     /// painted over what burns or blows before it.
     fn depth_bias(&self) -> f32 {
         if self.uniforms.is_over_all() {
@@ -95,8 +94,8 @@ impl Material for PaneMaterial {
         _key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         descriptor.primitive.cull_mode = None;
-        // What shows is where the pane is, as with a wall: the clouds of this
-        // region are drawn after a pane in an opening, wherever they stand.
+        // What shows is where the pane is, as with a wall: for an eye over
+        // them the clouds of this region are drawn after a pane far off.
         if let Some(depth) = descriptor.depth_stencil.as_mut() {
             depth.depth_write_enabled = Some(true);
         }

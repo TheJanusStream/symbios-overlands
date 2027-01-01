@@ -367,6 +367,8 @@ pub(super) struct WorldReadiness<'w, 's> {
     living: Option<Res<'w, crate::life::Living>>,
     /// The rock on its cliffs (#2163), laid round the eye.
     crags: Option<Res<'w, crate::terrain::crags::Crags>>,
+    /// What its clouds are made of (#2164).
+    clouds: Option<Res<'w, crate::clouds::maps::CloudMaps>>,
     bakes: BakesInFlight<'w, 's>,
 }
 
@@ -395,6 +397,7 @@ impl WorldReadiness<'_, '_> {
                 .as_ref()
                 .is_none_or(|living| living.is_settled())
             && self.crags.as_ref().is_none_or(|crags| !crags.pending())
+            && self.clouds.as_ref().is_none_or(|clouds| !clouds.pending())
             && self.bakes.count() == 0
     }
 

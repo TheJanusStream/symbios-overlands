@@ -75,21 +75,22 @@ pub struct Environment {
     /// prepass to fade foam in where the water meets terrain.
     pub water_shore_foam_width: Fp,
 
-    // ---- Cloud-deck (procedural FBM layer; see `crate::clouds`) -----------
+    // ---- The clouds (see `crate::clouds`) ----------------------------------
     /// Fraction of sky covered by clouds. `0` = empty blue, `1` = totally
     /// overcast (since #1673 the share of the sky drawn; before it the cut
     /// covered far less at low covers and all of it from about 0.75).
     pub cloud_cover: Fp,
-    /// Opacity of the clouds that survive the cover threshold, and how much
+    /// How much light the clouds take on its way through them, and how much
     /// of the sun their shade takes off the ground (#1673).
     pub cloud_density: Fp,
-    /// Edge-softness band around the cover threshold. Larger ⇒ wispier.
+    /// How softly the clouds end. Larger ⇒ wispier.
     pub cloud_softness: Fp,
     /// Drift speed (m/s) along [`Self::cloud_wind_dir`].
     pub cloud_speed: Fp,
-    /// World metres per UV unit for the cloud noise sampler.
+    /// How wide the clouds are (m), and with that how tall: four tenths of it
+    /// (#2164, `crate::clouds::depth`).
     pub cloud_scale: Fp,
-    /// Altitude (m) of the cloud-deck plane.
+    /// Altitude (m) of the clouds' floor.
     pub cloud_height: Fp,
     /// 2D wind direction in world XZ. Need not be unit length - the shader
     /// normalises a small epsilon-padded copy.

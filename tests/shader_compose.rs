@@ -725,10 +725,10 @@ fn uses() -> Vec<Use> {
                 pipeline("forward-bare", Forward(BARE_CAMERA), PLAIN, Opaque),
             ],
         },
-        // src/clouds.rs: the deck's fragment in the main pass (blended).
+        // src/clouds.rs: both stages in the main pass (blended).
         Use {
             shader: "cloud",
-            stages: FRAGMENT,
+            stages: BOTH,
             pipelines: vec![
                 pipeline("forward", Forward(GAME_CAMERA), PLAIN, Blend),
                 pipeline("forward-bare", Forward(BARE_CAMERA), PLAIN, Blend),

@@ -11,10 +11,14 @@
 //! their work no further than about a fifth and a grid step past what
 //! anyone can see.
 //!
+//! Nor does a weather reach over the clouds it falls from (#2164): an eye that
+//! climbs through them comes out in the sun ([`over_the_clouds`]).
+//!
 //! It is drawn anew when the record changes (the editor's preview lane
 //! included, frame by frame through a drag), when a turning day's hour has
-//! moved a minute ([`HOUR_STEP`]), and when a weather that comes and goes
-//! has moved ([`WEATHER_STEP`]).
+//! moved a minute ([`HOUR_STEP`]), when a weather that comes and goes has
+//! moved ([`WEATHER_STEP`]), and when the eye has climbed through a part of
+//! its clouds.
 //!
 //! [`HOUR_STEP`]: crate::basis::hours::HOUR_STEP
 //! [`WEATHER_STEP`]: crate::config::lighting::weather::WEATHER_STEP
@@ -32,7 +36,7 @@ use crate::world_builder::compile::EnvironmentPreview;
 
 /// The room's environment as it is drawn now: its record's, at the hour of
 /// its time of day and under its weather when it has them.
-#[derive(Resource, Default)]
+#[derive(Resource, Clone, Default)]
 pub struct DrawnEnvironment {
     /// The environment drawn.
     pub env: Environment,
@@ -45,10 +49,15 @@ pub struct DrawnEnvironment {
     /// the sky as drawn (`crate::sky`).
     pub moon: Option<f32>,
     /// The weather it was drawn under; clear for a room with none, and
-    /// behind a roof, which it does not come through.
+    /// behind a roof, which it does not come through. What there is of it
+    /// where the eye is: over its clouds, nothing falls.
     pub weather: WeatherNow,
-    /// The weather over it: [`Self::weather`], but for a roof between.
+    /// The weather over it: [`Self::weather`], but for a roof between, and
+    /// wherever the eye is.
     pub outside: WeatherNow,
+    /// How far the eye is through the clouds of that weather: 0 under them,
+    /// 1 over them, and 0 wherever there is no weather to climb out of.
+    pub over: f32,
     /// How it is inside, for a region that is indoors (#2103).
     pub inside: Option<Inside>,
 }
@@ -68,6 +77,17 @@ impl DrawnEnvironment {
         // cloud of its own to dim them, the dust being the sky.
         sky.look.z = self.stars(sky.look.z) * (1.0 - self.weather.dust);
         sky
+    }
+
+    /// The weather in the region, wherever the eye is: [`Self::weather`], but
+    /// with what an eye over its clouds has left behind. What everybody has
+    /// to have alike goes by it, such as the waves one's boat rides.
+    pub(crate) fn down_there(&self) -> &WeatherNow {
+        if self.inside.is_some() {
+            &self.weather
+        } else {
+            &self.outside
+        }
     }
 
     /// Whether the key light is the moon (1) or the sun (0): as told
@@ -126,6 +146,7 @@ fn draw_environment(
     preview: Option<Res<EnvironmentPreview>>,
     // The hour a visit that meets nobody starts at (#2075).
     visit: Option<Res<crate::visit_light::VisitLight>>,
+    eye: Query<&GlobalTransform, crate::camera::IsWorldCamera>,
     mut drawn: ResMut<DrawnEnvironment>,
 ) {
     let Some(record) = record else {
@@ -155,7 +176,14 @@ fn draw_environment(
         (Some(now), Some(then)) => hours_apart(now, then) >= day_cfg::HOUR_STEP,
         (now, then) => now.is_some() != then.is_some(),
     };
-    if !edited && !turned && !weather_moved(&weather, &drawn.outside) {
+    let over = if weather.above_it(1.0) == weather || daylight.is_some() {
+        0.0
+    } else {
+        eye.single().map_or(0.0, |eye| {
+            over_the_clouds(eye.translation().y, env, drawn.over)
+        })
+    };
+    if !edited && !turned && over == drawn.over && !weather_moved(&weather, &drawn.outside) {
         return;
     }
     let (at_hour, moon) = match hour {
@@ -171,18 +199,48 @@ fn draw_environment(
     // told what it reads off the room before its weather.
     let moon =
         moon.or_else(|| (!weather.is_clear()).then(|| crate::sky::sky_uniforms(&at_hour).look.y));
+    let here = weather.above_it(over);
+    let mut seen = environment_in(&at_hour, &here);
+    if over > 0.0 {
+        // The clouds are what one has come through, and stay as they are.
+        let clouds = environment_in(&at_hour, &weather);
+        seen.cloud_cover = clouds.cloud_cover;
+        seen.cloud_density = clouds.cloud_density;
+        seen.cloud_speed = clouds.cloud_speed;
+    }
     let open = DrawnEnvironment {
-        env: environment_in(&at_hour, &weather),
+        env: seen,
         hour,
         moon,
-        weather,
+        weather: here,
         outside: weather,
+        over,
         inside: None,
     };
     *drawn = match daylight {
         Some(daylight) => crate::indoors::come_in(open, at_hour.fog_visibility, daylight),
         None => open,
     };
+}
+
+/// How far an eye at the height `eye` is through the clouds of `env` while a
+/// weather closes them: 0 up to their floor, 1 from where a grown one ends,
+/// in steps, as everything is drawn anew for each: it stays at the `held` one
+/// until it is well on the way to the next, or the light would flicker for an
+/// eye that bobs up and down.
+fn over_the_clouds(eye: f32, env: &Environment, held: f32) -> f32 {
+    /// About as many as a weather takes that comes or goes.
+    const CLIMB_STEPS: f32 = 24.0;
+    /// So much of a step past the held one it turns to another.
+    const HOLDS: f32 = 0.8;
+    let deep = crate::clouds::depth(env.cloud_scale.0, 1.0, env.cloud_height.0);
+    let t = ((eye - env.cloud_height.0) / deep).clamp(0.0, 1.0);
+    let steps = t * t * (3.0 - 2.0 * t) * CLIMB_STEPS;
+    if t > 0.0 && t < 1.0 && (steps - held * CLIMB_STEPS).abs() < HOLDS {
+        held
+    } else {
+        steps.round() / CLIMB_STEPS
+    }
 }
 
 /// Whether the weather `now` has moved from the one drawn, `then`, enough
@@ -296,6 +354,64 @@ mod tests {
             "the moon behind cloud"
         );
         assert_eq!(drawn.env.cloud_cover.0, 1.0);
+    }
+
+    /// Whoever climbs through the clouds of a storm comes out in the sun, over
+    /// the clouds as the storm has closed them, and back down in the storm
+    /// (#2164).
+    #[test]
+    fn over_its_clouds_a_storm_is_left_behind() {
+        let mut app = App::new();
+        let mut record = crate::worlds::build_room_for_did("");
+        record.environment.time_of_day = None;
+        record.environment.weather = Some(Weather {
+            kind: WeatherKind::Storm,
+            intensity: Fp(1.0),
+            spell_minutes: Fp(0.0),
+            ..Weather::default()
+        });
+        let floor = record.environment.cloud_height.0;
+        app.insert_resource(LiveRoomRecord(record.clone()));
+        register(&mut app);
+        let eye = app
+            .world_mut()
+            .spawn((Camera3d::default(), crate::camera::WorldCamera))
+            .id();
+        let mut from = |height: f32| {
+            app.world_mut()
+                .entity_mut(eye)
+                .insert(GlobalTransform::from_xyz(0.0, height, 0.0));
+            app.update();
+            app.world().resource::<DrawnEnvironment>().clone()
+        };
+        let under = from(2.0);
+        assert_eq!((under.over, under.weather.storm), (0.0, 1.0));
+        let among = from(floor + 40.0);
+        assert!(among.over > 0.0 && among.over < 1.0, "{}", among.over);
+        let over = from(floor + 1_000.0);
+        assert_eq!(
+            (over.over, over.weather.storm, over.weather.rain),
+            (1.0, 0.0, 0.0)
+        );
+        assert_eq!(over.outside, under.outside, "it still storms down there");
+        assert_eq!(over.down_there().gusts(), 1.0, "for the waves as well");
+        assert_eq!(over.env.cloud_cover, under.env.cloud_cover);
+        assert_eq!(over.env.sun_illuminance, record.environment.sun_illuminance);
+        assert_eq!(from(2.0).weather, under.weather);
+
+        // An eye that bobs by a hand's breadth never has the light flicker.
+        let mut turns = 0;
+        for height in (0..120).map(|i| floor + i as f32) {
+            let seen = [0.0, 0.1, 0.0, 0.1].map(|bob| from(height + bob).over);
+            turns += usize::from(seen[1] != seen[2] || seen[2] != seen[3]);
+        }
+        assert_eq!(turns, 0);
+
+        // Nothing is left behind where there is nothing.
+        record.environment.weather = None;
+        app.insert_resource(LiveRoomRecord(record));
+        app.update();
+        assert_eq!(app.world().resource::<DrawnEnvironment>().over, 0.0);
     }
 
     /// A weather does not change which light is the key: with no time of

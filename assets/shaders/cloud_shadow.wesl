@@ -26,23 +26,28 @@ import bevy_pbr::{
     prepass::io::{Vertex, VertexOutput, decompress_vertex},
     render::{
         mesh_view_bindings::view,
-        mesh_functions::{get_world_from_local, get_tag, mesh_position_local_to_world},
+        mesh_functions::{get_world_from_local, get_tag},
         view_transformations::position_world_to_clip,
     },
 };
 @if(PREPASS_FRAGMENT)
 import bevy_pbr::prepass::io::FragmentOutput;
 import bevy_render::globals::Globals;
-import super::cloud_common::{CloudUniforms, cloud_mass};
+import super::cloud_common::{CloudUniforms, cloud_mass, map_at};
 import super::ground_common::value_noise;
 
 @group(0) @binding(1) var<uniform> globals: Globals;
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> cloud: CloudUniforms;
+@group(constants::MATERIAL_BIND_GROUP) @binding(101) var map: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(102) var map_sampler: sampler;
 
-// The field's depth here: two warp octaves and three of the field, the rest
-// held at their mean (`cloud_common::fbm`).
-const WARP_OCTAVES: i32 = 2;
-const OCTAVES: i32 = 3;
+// The level of the map that is read: what is finer the shadow filter would
+// blur away.
+const LEVEL: f32 = 2.0;
+// The sheet the shade is drawn from reaches so far from the camera at least
+// (m), and so many times as far as the clouds are over it or under it.
+const SHEET_M: f32 = 4000.0;
+const SHEET_RISES: f32 = 12.7;
 // A cloud's shade gathers across the middle of its soft edge: from where
 // it holds this little of its mass to where it holds this much. The deck's
 // edges are feathered across a quarter of a noise unit and more - a band
@@ -79,9 +84,17 @@ const LOW_SUN_TO: f32 = 0.2;
 fn vertex(vertex_in: Vertex) -> VertexOutput {
     var out: VertexOutput;
     let vertex = decompress_vertex(vertex_in, vertex_in.instance_index);
-    let world_from_local = get_world_from_local(vertex_in.instance_index);
-    out.world_position = mesh_position_local_to_world(world_from_local, vec4<f32>(vertex.position, 1.0));
-    out.position = position_world_to_clip(out.world_position.xyz);
+    // The entity stands at the camera. Of its mesh the shade takes the four
+    // corners of a sheet, which it lays out at the clouds' floor, and folds
+    // up the dome they are seen on (`cloud.wesl`).
+    let camera = get_world_from_local(vertex_in.instance_index)[3].xyz;
+    let wide = max(SHEET_M, abs(cloud.height - camera.y) * SHEET_RISES);
+    let sheet = vec3<f32>(camera.x + vertex.position.x * wide, cloud.height, camera.z + vertex.position.y * wide);
+    out.world_position = vec4<f32>(sheet, 1.0);
+    out.position = position_world_to_clip(sheet);
+    if vertex.position.z < 1.5 {
+        out.position = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
     @if(UNCLIPPED_DEPTH_ORTHO_EMULATION) {
         out.unclipped_depth = out.position.z;
         // The cascade is orthographic: w is 1.
@@ -165,8 +178,8 @@ fn casts(in: VertexOutput) -> bool {
     if high <= 0.0 {
         return false;
     }
-    // The deck is centred on the camera (`track_cloud_layer_to_camera`),
-    // which tags it with the ground's height under the camera.
+    // The entity stands at the camera (`track_cloud_layer_to_camera`) and is
+    // tagged with the ground's height under it.
     let camera_xz = get_world_from_local(in.instance_index)[3].xz;
     let ground = bitcast<f32>(get_tag(in.instance_index));
     let lands = p.xz - to_sun.xz * ((p.y - ground) / to_sun.y);
@@ -181,7 +194,8 @@ fn casts(in: VertexOutput) -> bool {
     if most <= 1.0 / 18.0 {
         return false;
     }
-    let mass = cloud_mass(p.xz, cloud, globals.time, WARP_OCTAVES, OCTAVES);
+    let n = textureSampleLevel(map, map_sampler, map_at(p.xz, cloud, globals.time), LEVEL).r;
+    let mass = cloud_mass(n, cloud);
     return keeps(smoothstep(SHADE_EDGE_FROM, SHADE_EDGE_TO, mass) * most, index, index * texel, to_sun.y);
 }
 

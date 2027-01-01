@@ -39,6 +39,9 @@ pub struct ShelterMap {
     top: Vec<f32>,
     /// The highest top but a voxel shell's: what a part stands under.
     part_top: Vec<f32>,
+    /// How far down the shapes over a texel reach, infinity where nothing
+    /// stands: what hangs in the air has air under it.
+    lowest: Vec<f32>,
 }
 
 impl ShelterMap {
@@ -51,6 +54,7 @@ impl ShelterMap {
             origin,
             top: vec![f32::NEG_INFINITY; size * size],
             part_top: vec![f32::NEG_INFINITY; size * size],
+            lowest: vec![f32::INFINITY; size * size],
         }
     }
 
@@ -72,15 +76,17 @@ impl ShelterMap {
     /// Raise each texel whose centre lies inside the convex polygon
     /// `outline` to `top` at its centre, where that is higher than what the
     /// texel holds - the parts' height too, unless the shape is a voxel
-    /// `shell`.
-    pub fn raise(&mut self, outline: &[Vec2], top: &dyn Fn(Vec2) -> f32, shell: bool) {
+    /// `shell`. The shape's own lowest point is `lowest`.
+    pub fn raise(&mut self, outline: &[Vec2], top: &dyn Fn(Vec2) -> f32, lowest: f32, shell: bool) {
         let (size, texel, origin) = (self.size, self.texel, self.origin);
         let (tops, part_tops) = (&mut self.top, &mut self.part_top);
+        let lowests = &mut self.lowest;
         convex_spans(size, texel, origin, outline, |j, i0, i1| {
             for i in i0..=i1 {
                 let at = top(origin + (Vec2::new(i as f32, j as f32) + 0.5) * texel);
                 let k = j * size + i;
                 tops[k] = tops[k].max(at);
+                lowests[k] = lowests[k].min(lowest);
                 if !shell {
                     part_tops[k] = part_tops[k].max(at);
                 }
@@ -127,6 +133,14 @@ impl ShelterMap {
                     top,
                 )
             })
+    }
+
+    /// The same, with how far down what stands there reaches.
+    pub fn solid(&self) -> impl Iterator<Item = (Vec2, f32, f32)> + '_ {
+        let lowest = std::iter::zip(&self.top, &self.lowest)
+            .filter(|(top, _)| top.is_finite())
+            .map(|(_, &lowest)| lowest);
+        std::iter::zip(self.covered(), lowest).map(|((at, top), lowest)| (at, top, lowest))
     }
 
     /// The share of the texels something stands over.
@@ -189,11 +203,11 @@ mod tests {
     fn the_highest_shape_over_a_texel_is_its_top() {
         let mut m = map();
         assert_eq!(m.covered_share(), 0.0);
-        m.raise(&square(-2.0, 2.0), &|_| 3.0, false);
+        m.raise(&square(-2.0, 2.0), &|_| 3.0, 0.0, false);
         assert_eq!(m.top_at(Vec2::new(0.5, 0.5)), 3.0);
         assert_eq!(m.top_at(Vec2::new(3.5, 3.5)), f32::NEG_INFINITY, "open sky");
-        m.raise(&square(0.0, 2.0), &|_| 5.0, false);
-        m.raise(&square(-2.0, 2.0), &|_| 1.0, false);
+        m.raise(&square(0.0, 2.0), &|_| 5.0, 0.0, false);
+        m.raise(&square(-2.0, 2.0), &|_| 1.0, 0.0, false);
         assert_eq!(m.top_at(Vec2::new(0.5, 0.5)), 5.0, "the higher one");
         assert_eq!(
             m.top_at(Vec2::new(-1.5, -1.5)),
@@ -212,7 +226,7 @@ mod tests {
     #[test]
     fn a_slope_is_read_at_each_centre() {
         let mut m = map();
-        m.raise(&square(-4.0, 4.0), &|xz| 10.0 + xz.x, false);
+        m.raise(&square(-4.0, 4.0), &|xz| 10.0 + xz.x, 0.0, false);
         assert_eq!(m.top_at(Vec2::new(-3.9, 0.0)), 10.0 - 3.5);
         assert_eq!(m.top_at(Vec2::new(3.9, 0.0)), 10.0 + 3.5);
     }
@@ -222,12 +236,12 @@ mod tests {
     #[test]
     fn a_shell_shelters_what_falls_and_not_a_part() {
         let mut m = map();
-        m.raise(&square(-2.0, 2.0), &|_| 3.0, false);
-        m.raise(&square(-2.0, 2.0), &|_| 4.0, true);
+        m.raise(&square(-2.0, 2.0), &|_| 3.0, 0.0, false);
+        m.raise(&square(-2.0, 2.0), &|_| 4.0, 0.0, true);
         let at = Vec2::new(0.5, 0.5);
         assert_eq!(m.top_at(at), 4.0);
         assert_eq!(m.part_top_at(at), 3.0, "the roof under the shell");
-        m.raise(&square(2.0, 4.0), &|_| 6.0, true);
+        m.raise(&square(2.0, 4.0), &|_| 6.0, 0.0, true);
         assert_eq!(m.top_at(Vec2::new(3.5, 3.5)), 6.0);
         assert_eq!(
             m.part_top_at(Vec2::new(3.5, 3.5)),
@@ -241,8 +255,8 @@ mod tests {
     #[test]
     fn the_image_holds_each_top_in_half_a_float() {
         let mut m = map();
-        m.raise(&square(-2.0, 2.0), &|_| 3.25, false);
-        m.raise(&square(-2.0, 2.0), &|_| 4.5, true);
+        m.raise(&square(-2.0, 2.0), &|_| 3.25, 0.0, false);
+        m.raise(&square(-2.0, 2.0), &|_| 4.5, 0.0, true);
         let image = m.image();
         assert_eq!(image.texture_descriptor.format, TextureFormat::Rg16Float);
         let bytes = image.data.expect("the texels");

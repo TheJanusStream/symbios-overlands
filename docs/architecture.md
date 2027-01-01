@@ -960,8 +960,8 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   rock to `splat.wesl` - laid by squares near the eye, kept off gateways,
   paths, tunnel mouths and whatever is built larger than
   `config::terrain::crags::BUILT_M`, and with a ceiling for what a record may
-  ask for), the lit cloud deck and the shade it casts, the
-  vegetation wind-sway material extension (leaf buckets and ground-cover
+  ask for), the clouds and the shade they cast (an entry of their own below),
+  the vegetation wind-sway material extension (leaf buckets and ground-cover
   cards only, attached a frame after spawn so it inherits the
   asynchronously-baked procedural textures, and batched per source material
   so a 500-card scatter costs one wind material), and the road layer:
@@ -1034,6 +1034,30 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   kind that a region is drawn with has to be named in `Mirror::new`, and any
   system that lays this region's light, wind or weather on everything has to
   leave `Elsewhere` out.
+- [`src/clouds.rs`](../src/clouds.rs), `assets/shaders/cloud.wesl` - clouds as
+  bodies (#2164). They stand on one floor, the room's `cloud_height`, and rise
+  from it by how far a field is over the room's cover: a land of hills made of
+  cloud, frayed by a block of curls. Both pictures are baked once, at the
+  start ([`maps.rs`](../src/clouds/maps.rs)), and both repeat; until they are
+  there no cloud is drawn. Each pixel's ray is walked through the layer. The
+  height over the hills is known everywhere, and the map says of each place how
+  steep it gets round there, so a step in the clear is as long as nothing can
+  be missed by it. Whatever moves the place the map is read at on the way up
+  (the lean, the bulges) has to be in that bound as well. A walk that runs low
+  on steps takes longer ones, so that it always gets to its end. The mesh is a dome of directions whose corners the vertex shader puts
+  where the layer begins for whichever eye draws it, and four corners more
+  that the sun's shadow pass lays out as the sheet of the shade. It goes with
+  the camera, and where the middle of its box lies says what it is drawn
+  before and after among what one sees through (`set_back`): first of all from
+  under the clouds, and from over them after the water, which comes before all
+  else (`WATER_BIAS`), and after what is further off than their floor. What
+  stands or flies in the clouds ends the walk, by the depth of the picture.
+  WebGL2 cannot read that one, so there
+  [`among.rs`](../src/clouds/among.rs) charts the tops of hills and houses for
+  the shader, and has the clouds drawn in up to three parts, split behind the
+  nearest two who fly in them. A machine that cannot keep up walks in fewer
+  steps (`detail::Drawn::cloud_steps`). An eye over the clouds has the weather
+  they bring under it (`DrawnEnvironment::over`).
 - [`src/water/`](../src/water/), `assets/shaders/water.wesl` - water as it
   looks and as it carries (#2161). Six Gerstner waves, one set for everybody:
   a function of the place and the shared clock, worked out in Rust

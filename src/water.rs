@@ -36,6 +36,14 @@ use waves::{WAVES, Waves};
 
 const WATER_SHADER_PATH: &str = "shaders/water.wesl";
 
+/// So much farther than it is does all water count as being when what one sees
+/// through is put in order (m), farthest first (#2164). It goes by the middle
+/// of each mesh, and a sea's may lie anywhere, before the eye or behind it,
+/// for it is kilometres wide: the water was painted now before the smoke over
+/// it and now after, and after the clouds from over them. So it comes before
+/// all else but the clouds over one's head (`clouds::CLOUD_BIAS`).
+pub(crate) const WATER_BIAS: f32 = -1.0e5;
+
 /// How many lines of trails and how many rings (`crate::interaction::wake`) one
 /// water draws at once. `water.wesl` holds the same number.
 pub const WAKE_PARTS_MAX: usize = 64;
@@ -283,6 +291,11 @@ impl MaterialExtension for WaterExtension {
             && let Some(depth) = descriptor.depth_stencil.as_mut()
         {
             depth.depth_write_enabled = Some(true);
+        }
+        // The bias ([`WATER_BIAS`]) only says when the water is drawn, not
+        // where it lies.
+        if let Some(depth) = descriptor.depth_stencil.as_mut() {
+            depth.bias.constant = 0;
         }
         Ok(())
     }

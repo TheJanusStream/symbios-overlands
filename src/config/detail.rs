@@ -21,6 +21,9 @@ pub const BEHIND_SECS: usize = 3;
 /// Ground cover (m) at the first step down, and at the second.
 pub const LIGHT_COVER_M: f32 = 75.0;
 pub const LEAN_COVER_M: f32 = 50.0;
+/// The share of their steps the clouds are walked through in, likewise.
+pub const LIGHT_CLOUDS: f32 = 0.7;
+pub const LEAN_CLOUDS: f32 = 0.5;
 
 /// The fur animals wear near the camera, as `(until, layers)`, the nearest
 /// first, and how many layers all of them share. Three layers to 16 m are the

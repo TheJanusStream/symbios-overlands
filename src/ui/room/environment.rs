@@ -605,8 +605,8 @@ pub(super) fn draw_environment_tab(
                  overcast, the fainter the shade it casts - none at all at 1.",
             );
             fp_slider(ui, "Density", &mut env.cloud_density, 0.0, 1.0, dirty).on_hover_text(
-                "How opaque each cloud is, and so how much of the sun its shade \
-                 takes off the ground below it.",
+                "How thick each cloud is to look through, and so how much of the \
+                 sun its shade takes off the ground below it.",
             );
             fp_slider(
                 ui,
@@ -615,7 +615,8 @@ pub(super) fn draw_environment_tab(
                 0.001,
                 1.0,
                 dirty,
-            );
+            )
+            .on_hover_text("Low for crisp towers, high for wisps and mist.");
             fp_slider(
                 ui,
                 "Drift speed (m/s)",
@@ -624,13 +625,9 @@ pub(super) fn draw_environment_tab(
                 50.0,
                 dirty,
             );
-            fp_slider(
-                ui,
-                "Feature scale (m)",
-                &mut env.cloud_scale,
-                10.0,
-                2_000.0,
-                dirty,
+            fp_slider(ui, "Size (m)", &mut env.cloud_scale, 10.0, 2_000.0, dirty).on_hover_text(
+                "How wide the clouds are. Wide ones stand tall as well, about four \
+                 tenths of this.",
             );
             fp_slider(
                 ui,
@@ -639,6 +636,10 @@ pub(super) fn draw_environment_tab(
                 10.0,
                 2_000.0,
                 dirty,
+            )
+            .on_hover_text(
+                "How high their undersides hang. One can fly into the clouds and out \
+                 above them, and a hill taller than this stands in them.",
             );
             color_picker(ui, "Sunlit colour", &mut env.cloud_color, dirty)
                 .on_hover_text("The colour of cloud the sun lights through.");
