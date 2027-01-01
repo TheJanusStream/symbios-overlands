@@ -112,6 +112,8 @@ mod shell_seat;
 #[cfg(any(test, feature = "test-kit"))]
 pub mod sim;
 pub mod sitting;
+#[cfg(test)]
+mod sitting_tests;
 mod spawn;
 pub mod visuals;
 mod winged_seat;
@@ -554,7 +556,7 @@ pub struct GamePhysics;
 impl Plugin for GamePhysics {
     fn build(&self, app: &mut App) {
         // And what is too steep for a body on foot gives it no hold (#2167).
-        let hooked = PhysicsPlugins::default().with_collision_hooks::<footing::NoHoldOnSteep>();
+        let hooked = PhysicsPlugins::default().with_collision_hooks::<footing::FootHooks>();
         app.add_plugins(hooked).insert_resource(NarrowPhaseConfig {
             recycle_distance: 0.0,
             ..default()
@@ -1241,7 +1243,7 @@ mod hair_lod_tests {
     /// crate asks for is zero - and stays zero (#1358).
     ///
     /// Named for the consequence rather than for the value, because the value
-    /// looks like a tuning knob and is not one. In Bevy 0.19.1 a non-zero
+    /// looks like a tuning knob and is not one. In Bevy 0.19.1 and 0.20.1 a non-zero
     /// `VisibilityRange` margin switches on the dither shader, which reads the
     /// range table as a 64-entry uniform (1024 bytes) on WebGL2 while
     /// `bevy_pbr`'s mesh view layout sizes that binding at one `Vec4`;

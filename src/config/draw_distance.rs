@@ -1,4 +1,20 @@
-//! Ground-cover draw distance (world_builder/draw_distance.rs, #1480).
+//! Ground-cover draw distance (world_builder/draw_distance.rs, #1480), and
+//! how one level of detail changes into the next (fade.rs, #2168).
+
+/// How softly a level of detail changes into the next, or ends, out of the
+/// box: the last share of its distance that the change is spread over. At
+/// this one a tree of ten metres changes between 39 m and 60 m, and ground
+/// cover thins out from 98 m to 150 m.
+pub const SOFTNESS: f32 = 0.35;
+/// The softest the slider goes, and its step. At none a change is made at one
+/// distance, in one frame.
+pub const SOFTEST: f32 = 0.7;
+pub const SOFTNESS_STEP: f32 = 0.05;
+/// How far off a tree is drawn in full, as a multiple of the usual distance:
+/// the slider's ends and its step.
+pub const FULL_DETAIL_MIN: f32 = 0.5;
+pub const FULL_DETAIL_MAX: f32 = 4.0;
+pub const FULL_DETAIL_STEP: f32 = 0.25;
 
 /// The player's ground-cover draw distance out of the box (m from the
 /// camera): past it, scattered and gridded copies up to
@@ -11,9 +27,8 @@ pub const DEFAULT_M: f32 = 150.0;
 pub const MIN_M: f32 = 50.0;
 /// The slider's last distance before Unlimited (m).
 pub const MAX_M: f32 = 400.0;
-/// The slider's step and the grid every cut lands on (m). The grid is
-/// what bounds how many distinct ranges the feature can ever make - see
-/// [`WEBGL2_RANGE_SLOTS`].
+/// The slider's step and the grid every cut lands on (m), so that the parts
+/// are walked and written anew at few of a slider's or a fog's steps.
 pub const STEP_M: f32 = 25.0;
 /// The slider's far end, shown as "Unlimited": a setting at or past it
 /// cuts nothing, and ground cover is drawn out to the fog as it always
@@ -28,17 +43,6 @@ pub const SMALL_MAX_M: f32 = 2.0;
 /// is as big on screen as the largest ground cover at its cut. Anything
 /// bigger - trees, rocks, buildings - is never cut.
 pub const MEDIUM_MAX_M: f32 = 4.0;
-/// Bevy 0.19.1's visibility-range table on WebGL2 (#1358): a uniform
-/// buffer of exactly this many entries (`bevy_render`'s
-/// `VISIBILITY_RANGE_UNIFORM_BUFFER_SIZE`, private), filled with every
-/// distinct `VisibilityRange` the app has EVER used - slots are never
-/// reused. On WebGL2, which has no GPU preprocessing, only the crossfade
-/// (dither) shader reads it, and a zero-margin range never compiles that
-/// shader, so overflowing it is not known to break anything; native GPU
-/// culling reads the table too (`mesh_preprocess.wesl`), but as an
-/// unsized storage buffer. The feature still stays well inside the
-/// WebGL2 size by construction.
-pub const WEBGL2_RANGE_SLOTS: usize = 64;
 
 // The slider's stops are the grid: its ends and its default sit on it,
 // the default between the ends, and no cut can land at zero.
@@ -47,9 +51,3 @@ const _: () = assert!(MIN_M < DEFAULT_M && DEFAULT_M < MAX_M);
 const _: () = assert!(MIN_M % STEP_M == 0.0 && MAX_M % STEP_M == 0.0);
 const _: () = assert!(DEFAULT_M % STEP_M == 0.0);
 const _: () = assert!(SMALL_MAX_M > 0.0 && SMALL_MAX_M < MEDIUM_MAX_M);
-// Every cut lands on the grid between one step and the medium class's
-// cut at the last distance, so that is how many distinct ranges there
-// can ever be: half the WebGL2 table at most
-// (`draw_distance::tests::ranges_stay_webgl2_safe`).
-const _: () =
-    assert!((MAX_M * (MEDIUM_MAX_M / SMALL_MAX_M) / STEP_M) as usize <= WEBGL2_RANGE_SLOTS / 2);

@@ -19,10 +19,10 @@
 //!   off the main thread, or in the browser a few milliseconds a frame -
 //!   and hangs the far form under each copy when it is. Until then, and
 //!   where a thing cannot be pictured, it is drawn as it always was.
-//! * The near parts are cut at the thing's own distance ([`switch_at`]),
-//!   and the far one comes in speckle by speckle over the stretch before it
-//!   (`far_tree.wesl`), whole when they go. Both ranges are abrupt: a range
-//!   that fades quits every WebGL2 client (#1358).
+//! * Over a stretch of distance that goes by the thing's size ([`Change`])
+//!   the near parts go and the far one comes, sharing the pixels
+//!   ([`crate::fade`], #2168). How far off and how softly is the player's to
+//!   set.
 //!
 //! It is drawn only: no record field, no collider, and what is clicked,
 //! moved and measured is the thing itself. The wind leaves it alone, whose
@@ -39,13 +39,13 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, Mutex, Weak};
 
 use bevy::asset::RenderAssetUsages;
-use bevy::camera::visibility::VisibilityRange;
 use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, Face, TextureDimension, TextureFormat};
 use bevy_symbios_texture::TextureConfig;
 
 use super::draw_distance::SizeClass;
+use crate::fade::{self, Fade};
 use crate::weathered::WeatheredMaterial;
 
 mod material;
@@ -70,33 +70,63 @@ const MIN_SIZE_M: f32 = 2.0;
 /// side to picture.
 const MIN_UPRIGHT: f32 = 0.4;
 
-/// How many times its own size away a thing changes to its picture.
-const SIZES_AWAY: f32 = 5.5;
+/// The biggest thing that gets one (m): one still bigger is a landmark, drawn
+/// whole as far as it is seen.
+const MAX_SIZE_M: f32 = 85.0;
 
-/// The distances a thing may change at (m): few, for each is two ranges of
-/// the 64 a WebGL2 client can hold ([`crate::config::draw_distance`]).
-const SWITCHES_M: [f32; 7] = [50.0, 75.0, 100.0, 150.0, 200.0, 300.0, 400.0];
-
-/// Where the far form's range starts, where it begins to show and where it
-/// is whole, as shares of the distance the near one is cut at. The range
-/// goes by the thing's foot and the fading by the point drawn, so the
-/// first is a little early and the last a little too.
-const STARTS: f32 = 0.70;
-const FADES_FROM: f32 = 0.78;
-const FADES_TO: f32 = 0.92;
-
-/// The far end of the far form's range (m): past every camera's.
-const NO_END_M: f32 = 1.0e6;
+/// How many times its own size away a thing has changed to its picture, and
+/// the least distance for the smallest (m).
+const SIZES_AWAY: f32 = 6.0;
+const NEAREST_M: f32 = 50.0;
 
 /// How long the browser's one thread draws pictures in a frame (ms).
 #[cfg(target_arch = "wasm32")]
 const FRAME_MS: f64 = 3.0;
 
-/// The distance a thing of `size` metres changes to its picture at, or
-/// `None` for one so big that it is drawn whole as far as it is seen.
-fn switch_at(size: f32) -> Option<f32> {
-    let wanted = size * SIZES_AWAY;
-    SWITCHES_M.into_iter().find(|at| *at >= wanted * 0.85)
+/// Where things change to their pictures, as the player's settings have it.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Change {
+    /// How far off things are drawn in full, as a multiple of the usual.
+    full_detail: f32,
+    /// How softly they change ([`Fade::goes`]).
+    softness: f32,
+}
+
+impl Default for Change {
+    fn default() -> Self {
+        Self {
+            full_detail: 1.0,
+            softness: crate::config::draw_distance::SOFTNESS,
+        }
+    }
+}
+
+impl Change {
+    /// How the near parts of a thing of `size` metres go; the far form comes
+    /// as they do. Over at a whole metre: Bevy keeps every range there ever was
+    /// in a table of 65,536, and a wood whose every tree has its own, drawn
+    /// anew at each step of a slider, would come to the end of it.
+    fn of(self, size: f32) -> Fade {
+        let over = (size * SIZES_AWAY).max(NEAREST_M) * self.full_detail;
+        Fade::goes(over.min(fade::FARTHEST_M).floor(), self.softness)
+    }
+}
+
+/// A near part or a far form that has its [`Change`]: what it takes to give it
+/// another when the settings move.
+#[derive(Component, Clone, Copy)]
+pub(crate) struct Changes {
+    /// The size of the thing, as it stands in the world (m).
+    size: f32,
+    /// Whether this is the far form.
+    far: bool,
+}
+
+impl Changes {
+    fn fade(self, change: Change) -> Fade {
+        let goes = change.of(self.size);
+        if self.far { goes.comes() } else { goes }
+    }
 }
 
 /// What a grown thing's part is painted with, kept where the part's own
@@ -149,10 +179,7 @@ enum State {
 /// A picture as the graphics card has it.
 struct Form {
     mesh: Handle<Mesh>,
-    material: StandardMaterial,
-    reach: f32,
-    /// One material a distance, which its fading is written in.
-    at: HashMap<u32, Handle<FarTreeMaterial>>,
+    material: Handle<FarTreeMaterial>,
 }
 
 impl Look {
@@ -319,6 +346,7 @@ impl FarTrees {
 pub(crate) fn raise_far_trees(
     mut commands: Commands,
     mut trees: ResMut<FarTrees>,
+    change: Res<Change>,
     mut grown: Query<
         (Entity, &mut Grown, &GlobalTransform),
         Or<(
@@ -413,9 +441,14 @@ pub(crate) fn raise_far_trees(
         if matches!(*state, State::Drawn(_))
             && let State::Drawn(picture) = std::mem::replace(&mut *state, State::Plain)
         {
-            *state = State::Ready(Box::new(developed(*picture, &mut meshes, &mut images)));
+            *state = State::Ready(Box::new(developed(
+                *picture,
+                &mut meshes,
+                &mut images,
+                &mut far_materials,
+            )));
         }
-        let form = match &mut *state {
+        let form = match &*state {
             State::Ready(form) => form,
             State::Plain => {
                 commands.entity(host).try_remove::<Grown>();
@@ -427,40 +460,27 @@ pub(crate) fn raise_far_trees(
             }
         };
         let scale = at.compute_transform().scale.abs().max_element();
-        if let Some(cut) = switch_at(look.size * scale) {
-            let material = form
-                .at
-                .entry(cut as u32)
-                .or_insert_with(|| {
-                    far_materials.add(FarTreeMaterial {
-                        base: form.material.clone(),
-                        extension: FarTreeExtension {
-                            uniforms: FarTreeUniforms {
-                                fade_from: cut * FADES_FROM,
-                                fade_to: cut * FADES_TO,
-                                reach: form.reach,
-                                _pad: 0.0,
-                            },
-                        },
-                    })
-                })
-                .clone();
+        let size = look.size * scale;
+        if size <= MAX_SIZE_M {
+            let near = Changes { size, far: false };
             for part in &thing.parts {
-                commands
-                    .entity(*part)
-                    .try_insert(VisibilityRange::abrupt(0.0, cut));
+                take_up(&mut commands.entity(*part), near, *change);
             }
             commands.entity(host).queue_silenced({
-                let far = (
+                let far = Changes { size, far: true };
+                let change = *change;
+                let form = (
                     Mesh3d(form.mesh.clone()),
-                    MeshMaterial3d(material),
+                    MeshMaterial3d(form.material.clone()),
                     Transform::IDENTITY,
-                    VisibilityRange::abrupt(cut * STARTS, NO_END_M),
                     FarForm(look.clone()),
+                    far,
                 );
                 move |mut host: EntityWorldMut| {
                     host.remove::<Grown>();
-                    host.with_child(far);
+                    host.with_children(|children| {
+                        fade::wear(&mut children.spawn(form), Some(far.fade(change)));
+                    });
                 }
             });
         } else {
@@ -468,6 +488,36 @@ pub(crate) fn raise_far_trees(
         }
     }
     trees.waiting = waiting;
+}
+
+/// Have `part` change as `change` has it for what it is. Silenced: it may be
+/// gone by the time this lands.
+fn take_up(part: &mut EntityCommands, what: Changes, change: Change) {
+    part.queue_silenced(move |mut part: EntityWorldMut| {
+        part.insert(what);
+        fade::wear(&mut part, Some(what.fade(change)));
+    });
+}
+
+/// Keep every tree changing where the settings say: a frame in which they
+/// have not moved reads two numbers.
+pub(crate) fn follow_change(
+    detail: crate::detail::Drawn,
+    mut in_force: ResMut<Change>,
+    parts: Query<(Entity, &Changes)>,
+    mut commands: Commands,
+) {
+    let wanted = Change {
+        full_detail: detail.full_detail(),
+        softness: detail.softness(),
+    };
+    if *in_force == wanted {
+        return;
+    }
+    *in_force = wanted;
+    for (part, what) in &parts {
+        take_up(&mut commands.entity(part), *what, wanted);
+    }
 }
 
 /// Draw `work` off the main thread, for whoever still wants it.
@@ -511,7 +561,12 @@ fn finished(outcome: Option<Picture>) -> State {
 }
 
 /// The picture on the graphics card, and what it is drawn with.
-fn developed(picture: Picture, meshes: &mut Assets<Mesh>, images: &mut Assets<Image>) -> Form {
+fn developed(
+    picture: Picture,
+    meshes: &mut Assets<Mesh>,
+    images: &mut Assets<Image>,
+    materials: &mut Assets<FarTreeMaterial>,
+) -> Form {
     let glow = picture.glow.map(|(bytes, light)| {
         (
             images.add(sheet(bytes, TextureFormat::Rgba8UnormSrgb)),
@@ -534,9 +589,15 @@ fn developed(picture: Picture, meshes: &mut Assets<Mesh>, images: &mut Assets<Im
     };
     Form {
         mesh: meshes.add(picture.cards),
-        material,
-        reach: picture.reach,
-        at: HashMap::new(),
+        material: materials.add(FarTreeMaterial {
+            base: material,
+            extension: FarTreeExtension {
+                uniforms: FarTreeUniforms {
+                    reach: picture.reach,
+                    ..default()
+                },
+            },
+        }),
     }
 }
 
@@ -570,7 +631,8 @@ fn sheet(bytes: Vec<u8>, format: TextureFormat) -> Image {
 pub(crate) fn register(app: &mut App) {
     app.add_plugins(MaterialPlugin::<FarTreeMaterial>::default())
         .init_resource::<FarTrees>()
-        .add_systems(Update, raise_far_trees);
+        .init_resource::<Change>()
+        .add_systems(Update, (follow_change, raise_far_trees).chain());
 }
 
 #[cfg(test)]
@@ -580,6 +642,8 @@ mod tests {
     use crate::weathered::weathered;
     use crate::world_builder::RoomEntity;
     use bevy::asset::AssetPlugin;
+    use bevy::camera::visibility::VisibilityRange;
+    use std::ops::Range;
 
     fn app() -> App {
         let mut app = App::new();
@@ -589,7 +653,8 @@ mod tests {
             .init_asset::<WeatheredMaterial>()
             .init_asset::<FarTreeMaterial>()
             .init_resource::<FarTrees>()
-            .add_systems(Update, raise_far_trees);
+            .init_resource::<Change>()
+            .add_systems(Update, (follow_change, raise_far_trees).chain());
         app
     }
 
@@ -605,6 +670,7 @@ mod tests {
             .world_mut()
             .spawn((
                 Mesh3d(mesh.clone()),
+                MeshMaterial3d(material.clone()),
                 Transform::IDENTITY,
                 Painted {
                     material: material.clone(),
@@ -651,18 +717,25 @@ mod tests {
         panic!("the pictures are never done");
     }
 
-    /// The far form under `host`, and the distance it starts at.
-    fn far(app: &mut App, host: Entity) -> Option<(Handle<Mesh>, f32)> {
+    /// The far form under `host`, and where it comes.
+    fn far(app: &mut App, host: Entity) -> Option<(Handle<Mesh>, Range<f32>)> {
         let world = app.world();
         world.get::<Children>(host)?.iter().find_map(|child| {
             world.get::<FarForm>(child)?;
             let range = world.get::<VisibilityRange>(child)?;
-            assert!(range.is_abrupt());
+            assert!(range.end_margin.end > 1.0e5, "it never goes again");
             Some((
                 world.get::<Mesh3d>(child)?.0.clone(),
-                range.start_margin.start,
+                range.start_margin.clone(),
             ))
         })
+    }
+
+    /// Where the near `part` goes.
+    fn near(app: &App, part: Entity) -> Range<f32> {
+        let range = app.world().get::<VisibilityRange>(part).expect("it goes");
+        assert_eq!(range.start_margin, 0.0..0.0);
+        range.end_margin.clone()
     }
 
     #[test]
@@ -684,13 +757,13 @@ mod tests {
         assert_eq!(forms[0], forms[1]);
         assert_eq!(forms[0].0, forms[2].0, "one picture at every scale");
         assert!(
-            forms[2].1 > forms[0].1,
+            forms[2].1.end > forms[0].1.end,
             "the bigger one changes further out"
         );
-        for (_, part) in &hosts {
-            let near = app.world().get::<VisibilityRange>(*part).expect("cut");
-            assert!(near.is_abrupt());
-            assert_eq!(near.start_margin.start, 0.0);
+        assert_eq!(app.world().resource::<Assets<FarTreeMaterial>>().len(), 1);
+        for ((_, part), (_, comes)) in hosts.iter().zip(&forms) {
+            assert_eq!(near(&app, *part), *comes, "the one goes as the other comes");
+            assert!(comes.end - comes.start > 15.0, "over a stretch: {comes:?}");
         }
         assert!(app.world().resource::<FarTrees>().is_idle());
         assert!(app.world().resource::<Assets<Image>>().len() >= 2);
@@ -733,20 +806,52 @@ mod tests {
         }
     }
 
-    /// Every range is abrupt and few enough: with ground cover's they fit
-    /// the table a WebGL2 client has (#1358, #1480).
+    /// The settings move both halves of a tree's change, those of the trees
+    /// that stand already and of the ones still to come, and they stay one
+    /// another's.
     #[test]
-    fn the_distances_leave_the_webgl2_table_room() {
-        let ground_cover =
-            (cfg::MAX_M * (cfg::MEDIUM_MAX_M / cfg::SMALL_MAX_M) / cfg::STEP_M) as usize;
-        assert!(ground_cover + 2 * SWITCHES_M.len() + 4 <= cfg::WEBGL2_RANGE_SLOTS);
-        const { assert!(STARTS < FADES_FROM && FADES_FROM < FADES_TO && FADES_TO < 1.0) };
-        let mut last = 0.0;
-        for size in 1..60 {
-            let at = switch_at(size as f32).unwrap_or(f32::INFINITY);
-            assert!(at >= last, "a bigger tree never changes nearer");
-            last = at;
+    fn a_tree_changes_where_the_settings_say() {
+        let mut app = app();
+        app.insert_resource(crate::state::LocalSettings::default());
+        let (mesh, material) = assets(&mut app, 20.0);
+        let (host, part) = tree(&mut app, &mesh, &material, 1.0);
+        app.world_mut().entity_mut(host).insert(RoomEntity);
+        settle(&mut app);
+        let usual = near(&app, part);
+        {
+            let mut settings = app
+                .world_mut()
+                .resource_mut::<crate::state::LocalSettings>();
+            settings.full_detail = 2.0;
+            settings.detail_softness = 0.0;
         }
-        assert_eq!(switch_at(500.0), None, "a giant is drawn whole");
+        app.update();
+        let (_, comes) = far(&mut app, host).expect("a far form");
+        assert_eq!(near(&app, part), comes);
+        assert_eq!(comes.start, comes.end, "all at once");
+        assert!((comes.end - 2.0 * usual.end).abs() < 0.5);
+        let (host, part) = tree(&mut app, &mesh, &material, 1.0);
+        app.world_mut().entity_mut(host).insert(RoomEntity);
+        settle(&mut app);
+        assert_eq!(near(&app, part), comes, "a tree that comes later");
+    }
+
+    /// A bigger thing never changes nearer, a prefs file's nonsense is no
+    /// distance, and none is past what a part's tag can say.
+    #[test]
+    fn a_bigger_tree_changes_further_out() {
+        for full_detail in [cfg::FULL_DETAIL_MIN, 1.0, cfg::FULL_DETAIL_MAX] {
+            let change = Change {
+                full_detail,
+                ..default()
+            };
+            let mut last = 0.0;
+            for size in 1..=MAX_SIZE_M as u32 {
+                let fade = change.of(size as f32);
+                assert!(fade.over_m() >= last && fade.over_m() <= fade::FARTHEST_M);
+                assert!(fade.start_m() < fade.over_m());
+                last = fade.over_m();
+            }
+        }
     }
 }

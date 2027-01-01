@@ -263,10 +263,34 @@ pub fn settings_ui(
                         .on_hover_text(
                             "Grass, ferns, moss and other plants under about 2 m are not \
                          drawn past this distance from the camera, and things up to \
-                         4 m not past twice it: they pop in as you come closer. Lower \
+                         4 m not past twice it: they come as you come closer. Lower \
                          keeps the game faster, most of all in a web browser; \
                          Unlimited draws them all the way out to the fog. Trees and \
                          buildings are always drawn.",
+                        )
+                        .changed();
+                });
+                // #2168: where a level of detail changes, and over how long a
+                // stretch.
+                ui.horizontal(|ui| {
+                    ui.label("Trees in full:");
+                    dirty |= ui
+                        .add(full_detail_slider(&mut s.full_detail))
+                        .on_hover_text(
+                            "Far off a tree is drawn as a picture of itself, a big one \
+                         further off than a small one. More keeps them whole further \
+                         out and costs the graphics card more.",
+                        )
+                        .changed();
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Soft change:");
+                    dirty |= ui
+                        .add(softness_slider(&mut s.detail_softness))
+                        .on_hover_text(
+                            "Over how much of its distance a tree changes to its picture \
+                         and ground cover thins out. At 0 % both change at once, at \
+                         one distance.",
                         )
                         .changed();
                 });
@@ -742,6 +766,31 @@ fn ground_cover_slider(metres: &mut f32) -> egui::Slider<'_> {
     crate::ui::num::slider(metres, MIN_M..=UNLIMITED_M)
         .step_by(f64::from(STEP_M))
         .custom_formatter(|value, _| distance_label(value))
+}
+
+/// The slider for how far off trees are drawn in full (#2168), in per cent of
+/// the usual distance.
+fn full_detail_slider(times: &mut f32) -> egui::Slider<'_> {
+    use crate::config::draw_distance::{FULL_DETAIL_MAX, FULL_DETAIL_MIN, FULL_DETAIL_STEP};
+    per_cent(
+        crate::ui::num::slider(times, FULL_DETAIL_MIN..=FULL_DETAIL_MAX)
+            .step_by(f64::from(FULL_DETAIL_STEP)),
+    )
+}
+
+/// The slider for how softly a level of detail changes (#2168).
+fn softness_slider(share: &mut f32) -> egui::Slider<'_> {
+    use crate::config::draw_distance::{SOFTEST, SOFTNESS_STEP};
+    per_cent(crate::ui::num::slider(share, 0.0..=SOFTEST).step_by(f64::from(SOFTNESS_STEP)))
+}
+
+/// `slider` over a share, shown and typed in per cent.
+fn per_cent(slider: egui::Slider<'_>) -> egui::Slider<'_> {
+    slider
+        .custom_formatter(|value, _| format!("{:.0} %", value * 100.0))
+        .custom_parser(|text| {
+            crate::ui::num::locale_number(text.trim().trim_end_matches('%')).map(|n| n / 100.0)
+        })
 }
 
 /// How the slider shows `metres`.

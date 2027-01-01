@@ -105,7 +105,7 @@ struct Home {
     ways: Ways,
     round: Round,
     /// The places they sit down at, and how high each board is over the floor (m).
-    seats: Vec<(seats::Place, f32)>,
+    seats: Vec<(seats::Place, seats::Board)>,
     /// The top of the highest thing about there, for those who fly over it (m).
     top: f32,
 }
@@ -414,7 +414,7 @@ fn survey(
         };
         let roam = dwelling.params.roam.0;
         dwelling.home = survey.done().map(|ways| {
-            let own: Vec<(seats::Place, f32)> = if habit.sits > 0.0 {
+            let own: Vec<(seats::Place, seats::Board)> = if habit.sits > 0.0 {
                 seats
                     .all()
                     .iter()
@@ -427,7 +427,9 @@ fn survey(
                         // of the nearest place somebody does.
                         let by = round::before(&ways, place.before, place.looks)?;
                         let height = place.at.y - ways.floor_at(by)?;
-                        (0.2..0.9).contains(&height).then_some((*place, height))
+                        (0.2..0.9)
+                            .contains(&height)
+                            .then(|| place.stood_before(place.at.y - height))
                     })
                     .collect()
             } else {

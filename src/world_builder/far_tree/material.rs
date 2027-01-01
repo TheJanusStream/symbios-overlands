@@ -2,9 +2,14 @@
 //! plain [`StandardMaterial`] with the thing's picture on it, and the
 //! shader that shows one card's picture at a time (`far_tree.wesl`).
 
-use bevy::pbr::{ExtendedMaterial, MaterialExtension};
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{
+    ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
+};
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, ShaderType};
+use bevy::render::render_resource::{
+    AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+};
 use bevy::shader::ShaderRef;
 
 const SHADER_PATH: &str = "shaders/far_tree.wesl";
@@ -13,12 +18,11 @@ const SHADER_PATH: &str = "shaders/far_tree.wesl";
 /// wants a multiple of.
 #[derive(Debug, Clone, Copy, Default, PartialEq, ShaderType)]
 pub struct FarTreeUniforms {
-    /// Where it begins to show, and where it is whole (m from the camera).
-    pub fade_from: f32,
-    pub fade_to: f32,
     /// How far off its card the farthest leaf stood (m).
     pub reach: f32,
-    pub _pad: f32,
+    pub _pad0: f32,
+    pub _pad1: f32,
+    pub _pad2: f32,
 }
 
 /// The far tree's half of its material: the uniform block at binding 100.
@@ -37,6 +41,18 @@ impl MaterialExtension for FarTreeExtension {
     /// leaves out, every pass must.
     fn prepass_fragment_shader() -> ShaderRef {
         SHADER_PATH.into()
+    }
+
+    /// Where its near tree hands over to it (#2168) this shader knows of
+    /// itself, in every pass.
+    fn specialize(
+        _pipeline: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _layout: &MeshVertexBufferLayoutRef,
+        key: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        crate::fade::specialize_knowing(descriptor, key.mesh_key);
+        Ok(())
     }
 }
 
@@ -61,7 +77,7 @@ mod tests {
             .filter(|line| !line.starts_with("//"))
             .filter_map(|line| line.strip_suffix(": f32,"))
             .collect();
-        assert_eq!(fields, ["fade_from", "fade_to", "reach", "_pad"]);
+        assert_eq!(fields, ["reach", "_pad0", "_pad1", "_pad2"]);
         assert_eq!(FarTreeUniforms::min_size().get(), 16);
     }
 }

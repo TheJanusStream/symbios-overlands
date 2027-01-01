@@ -57,6 +57,9 @@ fn every_world_has_places_to_find() {
             .sum();
         assert!(own < 90_000, "{seed}: {own} bytes");
         dug += tunnels_dug(seed, &record);
+        // Its fires are fires (#2171).
+        let painted = crate::catalogue::renew::old_fires_of_world(&record);
+        assert_eq!(painted, 0, "{seed}: painted flames");
         assert!(
             weight(&record) < 880_000,
             "{seed}: {} bytes",

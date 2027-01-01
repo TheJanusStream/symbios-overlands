@@ -832,6 +832,15 @@ pub struct LocalSettings {
     /// ends on the way in, by `world_builder::draw_distance`, so a hand-edited
     /// file can neither cut at the player's feet nor mint a range per value.
     pub ground_cover_draw_distance_m: f32,
+    /// How far off a tree is drawn in full before it changes to a picture of
+    /// itself, as a multiple of the usual distance (#2168), which goes by the
+    /// tree's size ([`crate::world_builder::far_tree`]). Clamped to the
+    /// slider's ends where it is read.
+    pub full_detail: f32,
+    /// How softly a level of detail changes into the next, and ground cover
+    /// ends (#2168): the share of its distance the change is spread over, 0
+    /// for all at once. Clamped as the one above.
+    pub detail_softness: f32,
     /// How much GPU grass is drawn (#1675): how far around the camera it
     /// reaches and how thick. `None` until it is picked, which draws the
     /// build's default - High on the desktop, Medium in a WebGPU browser,
@@ -978,6 +987,8 @@ impl Default for LocalSettings {
             ui_scale: 1.0,
             load_external_assets: true,
             ground_cover_draw_distance_m: crate::config::draw_distance::DEFAULT_M,
+            full_detail: 1.0,
+            detail_softness: crate::config::draw_distance::SOFTNESS,
             grass_quality: None,
             sun_shadows: crate::detail::SunShadows::default(),
             ease_off: true,

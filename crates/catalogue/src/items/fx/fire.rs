@@ -39,6 +39,7 @@ use crate::pds::{
     GeneratorKind, LightSource, ParticleBlendMode, SovereignAudioConfig, SovereignFlameConfig,
     SovereignPuffConfig, SovereignSparkConfig, SovereignTextureConfig,
 };
+use overlands_records::catalogue::OpenFire;
 
 /// What burns.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -98,6 +99,21 @@ impl Fire {
             light: None,
             crackle: SovereignAudioConfig::None,
         }
+    }
+
+    /// A fire in `hue`, `high` metres: a wood fire of the kind that burns at that
+    /// size, or a flame of that colour.
+    pub(crate) fn in_colour(hue: [f32; 3], high: f32) -> Self {
+        let [r, g, b] = hue;
+        let wood = r >= 0.99 && g < 0.75 && b < 0.4 && b <= g * 0.6;
+        let blaze = match high {
+            _ if !wood => Blaze::Magic(hue),
+            ..0.36 => Blaze::Candle,
+            ..0.7 => Blaze::Torch,
+            ..2.2 => Blaze::Campfire,
+            _ => Blaze::Bonfire,
+        };
+        Self::of(blaze, high)
     }
 
     /// Over a bed `bed` metres from its middle to its rim.
@@ -350,6 +366,32 @@ impl Fire {
             sprite: SovereignTextureConfig::Puff(SovereignPuffConfig::default()),
         }
     }
+}
+
+/// A fire somebody lit in a seeded world ([`OpenFire`]): lit by day as by night,
+/// for some burn in a cave.
+pub(crate) fn open(fire: &OpenFire) -> Generator {
+    let mut burns = Fire::in_colour(fire.hue, fire.high)
+        .on(fire.bed)
+        .lit(fire.lamp);
+    if fire.voiced {
+        burns = burns.crackling(
+            super::FireCrackle {
+                noise: 0.6,
+                pulse_hz: 13.0,
+                pulse: 0.494,
+                pitch_hz: 1700.0,
+                rumble_hz: 72.0,
+                rumble: 0.18,
+            }
+            .patch(),
+        );
+    }
+    let mut burns = burns.at(fire.at, fire.seed);
+    if let Some(light) = &mut burns.light {
+        light.dusk_to_dawn = false;
+    }
+    burns
 }
 
 /// `emitter` at `pos`, drawn as `look` where the books are known.

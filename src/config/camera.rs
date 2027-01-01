@@ -224,14 +224,17 @@ pub const HAIR_SWITCH: f32 = 16.7;
 /// Width of the band the hair tiers crossfade over (m). **Zero, and not a
 /// matter of taste** (#1358).
 ///
-/// Any non-zero margin switches on Bevy's dither shader, which in 0.19.1
-/// reads the visibility-range table as a 64-entry uniform on WebGL2 while
+/// The hair's material is the avatar adapter's, which has nothing of our own
+/// fade ([`crate::fade`]), so any non-zero margin switches on Bevy's dither
+/// shader, which in 0.19.1, and still in 0.20.1, reads the visibility-range
+/// table as a 64-entry uniform on WebGL2 while
 /// the bind-group layout declares room for one entry:
 /// `pbr_opaque_mesh_pipeline` fails validation and the app quits on the
 /// first frame a band is drawn. Measured in Chromium against the published
 /// adapter with 40 bodies (bevy_symbios_avatar #48); margin 0 never
 /// compiles that shader. `a_hair_crossfade_would_quit_every_webgl2_client`
-/// in [`crate::player`] is the guard.
+/// in [`crate::player`] is the guard. Nothing is lost by it: drawn a step
+/// before and a step past [`HAIR_SWITCH`], the two look the same (#2168).
 pub const HAIR_MARGIN: f32 = 0.0;
 
 /// The world camera's far plane (m). Bevy draws with an infinite

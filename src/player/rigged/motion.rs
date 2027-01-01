@@ -7,6 +7,7 @@ use symbios_avatar::{Heading, Rig, Zone};
 
 use crate::player::emote::{BeastEmote, BugEmote, Emote, EmoteRequest, WingedEmote};
 use crate::player::humanoid::{WaterColumn, WaterState, humanoid_water_state, water_state};
+use crate::player::sitting::SitDown;
 use crate::state::{LiveAvatarRecord, LocalPlayer, RemotePeer};
 use crate::terrain::FinishedHeightMap;
 use crate::water::WaterSurfaces;
@@ -253,7 +254,7 @@ pub(in crate::player) fn fill_rigged_drive(
     first_person: Option<Res<crate::camera::FirstPerson>>,
     facings: Option<MessageReader<crate::player::FacingSet>>,
     fixed: Res<Time<Fixed>>,
-    heightmap: Option<Res<FinishedHeightMap>>,
+    (heightmap, sitting): (Option<Res<FinishedHeightMap>>, Option<Res<SitDown>>),
     underfoot: Underfoot,
 ) {
     let delta = time.delta_secs();
@@ -418,7 +419,14 @@ pub(in crate::player) fn fill_rigged_drive(
         // of that turn splayed the feet 252 mm in a quarter turn, against the
         // 36 the stance agreed for it allows (#1323). Not in deep water,
         // whose stroke goes the way it faces.
-        let looking = if local { looking_out } else { peer_looking_out };
+        //
+        // Nor for whoever is on the way to a seat (#2170), who turns round
+        // before it and steps back to it.
+        let looking = if local {
+            looking_out || sitting.as_deref().is_some_and(SitDown::is_going)
+        } else {
+            peer_looking_out
+        };
         drive.heading = if looking && !drive.swimming {
             heading_of(drive.velocity, drive.facing)
         } else {

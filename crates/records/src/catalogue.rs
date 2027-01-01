@@ -23,12 +23,31 @@ pub struct Catalogue {
     pub old_fires_of_world: fn(&RoomRecord) -> usize,
     pub renew_fires: fn(&mut Generator) -> usize,
     pub renew_world: fn(&mut RoomRecord) -> usize,
+    pub open_fire: fn(&OpenFire) -> Generator,
     pub chimney_smoke: fn([f32; 3], u64) -> Generator,
     pub gull_flock: fn(u64) -> Generator,
     pub moored_jetty: fn(f32, &[(f32, bool)]) -> Generator,
     pub waterside: fn(ThemeArchetype, crate::entry::waterside::Piece) -> Generator,
     pub tyre_stack: fn() -> Generator,
     pub windsock: fn() -> Generator,
+}
+
+/// A fire to be lit in a world: in a bowl, on logs, on a mast.
+#[derive(Clone, Copy, Debug)]
+pub struct OpenFire {
+    /// Its colour: a wood fire with its smoke where that is burning wood's, and a
+    /// flame that burns nothing in any other.
+    pub hue: [f32; 3],
+    /// How high its tallest flame is, and how far its bed reaches from the middle (m).
+    pub high: f32,
+    pub bed: f32,
+    /// What it lights about it.
+    pub lamp: crate::making::light::Lamp,
+    /// Whether it is heard to crackle.
+    pub voiced: bool,
+    /// The top of its fuel.
+    pub at: [f32; 3],
+    pub seed: u64,
 }
 
 static CATALOGUE: std::sync::OnceLock<&'static Catalogue> = std::sync::OnceLock::new();
@@ -127,6 +146,11 @@ pub fn house_in(item: &Generator) -> Option<Box<dyn HouseDials>> {
 /// The grammar a new Shape starts from.
 pub fn shape_to_start_from() -> GeneratorKind {
     (table().shape_to_start_from)()
+}
+
+/// A fire such as the catalogue's own pieces burn with.
+pub fn open_fire(fire: &OpenFire) -> Generator {
+    (table().open_fire)(fire)
 }
 
 /// "Renew this fire": the fires a world already holds, exchanged for the ones the catalogue places today.

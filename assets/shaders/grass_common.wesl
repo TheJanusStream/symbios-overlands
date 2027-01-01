@@ -177,10 +177,10 @@ fn pressed(at: vec2<f32>, ground: f32) -> vec3<f32> {
 
 // Where the first hand over and the last, as shares of the reach (the first
 // `flowers::HAND_FROM`), and from which share of its own distance a plant
-// shrinks.
+// fades.
 const HAND_FROM: f32 = 0.66;
 const HAND_TO: f32 = 1.0;
-const HAND_SOFT: f32 = 0.84;
+const HAND_SOFT: f32 = 0.7;
 // This share of a world's blades gives way to plants all the way out: more
 // flowers than that, and the plants are as many as a meadow holds. The blades
 // past it take their colours that much nearer (`MORE_NEARER`), so a field set

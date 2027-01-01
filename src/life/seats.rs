@@ -30,18 +30,23 @@ const BEDSIDE: f32 = 0.66;
 const NEAR: f32 = 0.14;
 const STRAIGHT: f32 = 0.965;
 
+/// The farthest behind the feet one sits down, in the body's own heights.
+const SPAN: f32 = 0.30;
+
 /// How high a board may be over the floor to be sat on (m).
 const HIGH: std::ops::RangeInclusive<f32> = 0.12..=1.25;
 
 /// How long somebody stands there before they sit down (s), and how long that takes,
 /// lying down, and getting up.
-const STANDS: f32 = 0.2;
+const STANDS: f32 = 0.3;
 const DOWN: f32 = 1.5;
 const LAID: f32 = 3.2;
 const UP: f32 = 0.9;
 
 /// Slower than this is standing (m/s).
 const STILL: f32 = 0.08;
+/// And slower than this whoever sits is still sitting.
+const PUSHED: f32 = 0.35;
 
 /// The most places a world is read for.
 const MOST: usize = 4096;
@@ -60,6 +65,14 @@ pub struct Place {
     pub before: Vec2,
     /// For lying down on: whether the head comes to the right of whoever stands there.
     pub lies: Option<bool>,
+}
+
+/// Where the board of a seat is from the feet of whoever stands before it (m).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Board {
+    /// How high it is over them, and how far behind them its middle.
+    pub high: f32,
+    pub back: f32,
 }
 
 impl Place {
@@ -109,25 +122,46 @@ impl Place {
         self.looks.x.atan2(self.looks.y)
     }
 
+    /// How far from [`Self::before`] somebody is who stands at `here`, if that is near
+    /// enough to sit down from.
+    pub(crate) fn reached(&self, here: Vec2) -> Option<f32> {
+        Some(here.distance(self.before)).filter(|far| *far < NEAR)
+    }
+
+    /// Where its board is from `feet`.
+    fn board(&self, feet: Vec3) -> Board {
+        Board {
+            high: self.at.y - feet.y,
+            back: (feet.xz() - self.at.xz()).dot(self.looks),
+        }
+    }
+
+    /// The place and its board, for somebody who stands right before it.
+    pub(super) fn stood_before(self, floor: f32) -> (Self, Board) {
+        (self, self.board(self.before.extend(floor).xzy()))
+    }
+
     /// Lays whoever is before this place down on it, `through` of the way, over the
-    /// `pose` they stand in; `height` is the board's over the floor, in the body's own
-    /// metres.
+    /// `pose` they stand in; the `board` is that far from them, and they are drawn at
+    /// `scale`.
     pub(super) fn lay(
         &self,
         rig: &symbios_avatar::Rig,
         pose: &mut Pose,
-        (height, scale): (f32, f32),
+        (board, scale): (Board, f32),
         through: f32,
     ) {
-        let height = height / scale;
+        let (height, back) = (board.high / scale, board.back / scale);
         match self.lies {
             Some(right) => {
-                if let Some(lie) = Lie::on(rig, height, BEDSIDE / scale, right) {
+                if let Some(lie) = Lie::on(rig, height, back, right) {
                     lie.lay(rig, pose, through);
                 }
             }
             None => {
-                if let Some(sit) = Sit::on(rig, height, Sit::BEFORE / scale) {
+                // From farther off than a leg is long one sits on the edge of it.
+                let most = SPAN * rig.extent();
+                if let Some(sit) = Sit::on(rig, height, back.min(most)) {
                     sit.lay(rig, pose, through);
                 }
             }
@@ -157,16 +191,24 @@ impl Seats {
     }
 
     /// The place somebody sits on whose feet stand at `feet` and who faces `yaw`, and
-    /// how high its board is over them.
-    pub(crate) fn under(&self, feet: Vec3, yaw: f32) -> Option<(Place, f32)> {
+    /// where its board is from them.
+    pub(crate) fn under(&self, feet: Vec3, yaw: f32) -> Option<(Place, Board)> {
         let looks = Vec2::new(yaw.sin(), yaw.cos());
         self.all
             .iter()
             .filter(|place| place.looks.dot(looks) > STRAIGHT)
-            .map(|place| (place, place.before.distance(feet.xz())))
-            .filter(|(place, far)| *far < NEAR && HIGH.contains(&(place.at.y - feet.y)))
+            .filter(|place| HIGH.contains(&(place.at.y - feet.y)))
+            .filter_map(|place| Some((place, place.reached(feet.xz())?)))
             .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(place, _)| (*place, place.at.y - feet.y))
+            .map(|(place, _)| (*place, place.board(feet)))
+    }
+
+    /// The places of `piece` set down at `at`.
+    #[cfg(test)]
+    pub(crate) fn of_piece(piece: &Generator, at: Transform) -> Vec<Place> {
+        let (mut left, mut all) = (MOST, Vec::new());
+        of_copies(piece, std::iter::once(at), &mut left, &mut all);
+        all
     }
 
     /// Such places, with no world to read them from.
@@ -352,7 +394,7 @@ pub(super) fn gather(
 /// How far a visitor is down on a seat.
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct Seated {
-    place: Option<(Place, f32)>,
+    place: Option<(Place, Board)>,
     through: f32,
     /// How long they have stood there (s).
     stood: f32,
@@ -362,6 +404,12 @@ impl Seated {
     /// Whether they are on a seat, or on the way down to it.
     pub fn is_down(&self) -> bool {
         self.through > 0.0
+    }
+
+    /// How far down they are, 0 to 1.
+    #[cfg(test)]
+    pub(crate) fn through(&self) -> f32 {
+        self.through
     }
 
     /// The place they are on, or on the way down to.
@@ -374,14 +422,16 @@ impl Seated {
     /// Lays them down on their seat as far as they are, over the `pose` of the body
     /// they have, drawn at `scale`.
     pub(super) fn lay(&self, rig: &symbios_avatar::Rig, pose: &mut Pose, scale: f32) {
-        if let Some((place, height)) = self.place.filter(|_| self.through > 0.0) {
-            place.lay(rig, pose, (height, scale), self.through);
+        if let Some((place, board)) = self.place.filter(|_| self.through > 0.0) {
+            place.lay(rig, pose, (board, scale), self.through);
         }
     }
 
     /// The next `dt` seconds of somebody who is before `place`, or going at `speed`.
-    pub(super) fn go_on(&mut self, dt: f32, place: Option<(Place, f32)>, speed: f32) {
-        let place = place.filter(|_| speed < STILL);
+    pub(super) fn go_on(&mut self, dt: f32, place: Option<(Place, Board)>, speed: f32) {
+        // Whoever is on the way down is not up again for having been pushed a little.
+        let still = if self.is_down() { PUSHED } else { STILL };
+        let place = place.filter(|_| speed < still);
         match place {
             Some(place) if self.place.is_none_or(|(own, _)| own == place.0) => {
                 self.stood += dt;
@@ -402,6 +452,17 @@ impl Seated {
             }
         }
     }
+}
+
+/// Has `app` sit its visitors down, as [`super::register`] does.
+#[cfg(test)]
+pub(crate) fn sit_them_down(app: &mut App) {
+    app.add_systems(
+        Update,
+        sit_visitors
+            .after(bevy_symbios_avatar::drive_avatar_bodies)
+            .in_set(bevy_symbios_avatar::AvatarSystems::Animate),
+    );
 }
 
 /// Sits every visitor down who stands still before a seat, and gets them up again.
@@ -539,21 +600,44 @@ mod tests {
         let place = seats.all()[0];
         let feet = Vec3::new(place.before.x, 2.0, place.before.y);
         let yaw = place.facing();
-        let (own, height) = seats.under(feet, yaw).expect("sits");
+        let (own, board) = seats.under(feet, yaw).expect("sits");
         assert_eq!(own, place);
-        assert!((height - 0.45).abs() < 1e-4);
+        assert!((board.high - 0.45).abs() < 1e-4);
+        assert!((board.back - Sit::BEFORE).abs() < 1e-4);
         assert!(seats.under(feet, yaw + 0.5).is_none(), "looks elsewhere");
         assert!(
             seats.under(feet + Vec3::X * 0.3, yaw).is_none(),
             "beside it"
         );
         assert!(seats.under(feet - Vec3::Y * 2.0, yaw).is_none(), "below it");
+        // Whoever the bench itself keeps off it a little sits in the middle of it too.
+        let ahead = place.looks.extend(0.0).xzy();
+        let (_, board) = seats.under(feet + ahead * 0.13, yaw).expect("sits");
+        assert!((board.back - Sit::BEFORE - 0.13).abs() < 1e-4);
+        assert!(seats.under(feet + ahead * 0.2, yaw).is_none(), "off it");
+    }
+
+    /// A push that is over at once gets nobody up again, and walking off does.
+    #[test]
+    fn a_push_gets_nobody_up() {
+        let place = bench(1)[0].stood_before(2.0);
+        let mut seated = Seated::default();
+        let mut last = 0.0;
+        for k in 0..120 {
+            let pushed = if k > 40 && k % 30 < 3 { 0.2 } else { 0.0 };
+            seated.go_on(1.0 / 60.0, Some(place), pushed);
+            assert!(seated.through >= last, "{k}");
+            last = seated.through;
+        }
+        assert!(last > 0.99);
+        seated.go_on(1.0 / 60.0, Some(place), 0.5);
+        assert!(seated.through < last);
     }
 
     /// They go down, stay, and are up again soon once they walk off.
     #[test]
     fn they_go_down_and_get_up() {
-        let place = (bench(1)[0], 0.45);
+        let place = bench(1)[0].stood_before(2.0);
         let mut seated = Seated::default();
         for _ in 0..120 {
             seated.go_on(1.0 / 60.0, Some(place), 0.0);

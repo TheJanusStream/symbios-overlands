@@ -37,10 +37,14 @@ use bevy::asset::RenderAssetUsages;
 use bevy::camera::primitives::Aabb;
 use bevy::camera::visibility::NoAutoAabb;
 use bevy::light::NotShadowCaster;
-use bevy::mesh::{Indices, PrimitiveTopology};
-use bevy::pbr::{ExtendedMaterial, MaterialExtension};
+use bevy::mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology};
+use bevy::pbr::{
+    ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
+};
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, ShaderType};
+use bevy::render::render_resource::{
+    AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+};
 use bevy::shader::ShaderRef;
 
 use super::material::{GrassMaterial, GrassUniforms};
@@ -123,6 +127,22 @@ pub struct FlowerExtension {
 impl MaterialExtension for FlowerExtension {
     fn vertex_shader() -> ShaderRef {
         FLOWER_SHADER_PATH.into()
+    }
+
+    /// A flower comes and goes at its full height (#2169), which takes the
+    /// fragment that leaves pixels out.
+    fn fragment_shader() -> ShaderRef {
+        crate::fade::SHADER_PATH.into()
+    }
+
+    fn specialize(
+        _pipeline: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _layout: &MeshVertexBufferLayoutRef,
+        _key: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        crate::fade::specialize_blades(descriptor);
+        Ok(())
     }
 
     fn enable_prepass() -> bool {

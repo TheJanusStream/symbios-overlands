@@ -17,9 +17,10 @@
 //   3. Grows it as thickly as the ground there grows grass: the splat
 //      weights against the room's per-layer density, times the cover (no
 //      grass under a building, a road or water), times the thinning with
-//      distance. A blade is kept while its rank is below that; one ranked
-//      just below it grows short, so a blade crossing the line shrinks
-//      away rather than popping.
+//      distance. A blade is kept while its rank is below that. Where the
+//      ground grows thin, one ranked just below it is a short one; where the
+//      distance thins the field, it stands as tall as ever and fades into
+//      view (#2169): a blade that grew as one came nearer was seen to.
 //   4. Shapes it - height, width, its own droop, the wind's lean (harder in
 //      a storm's gust front, `storm_common.wesl`, #1684), a body's push, its
 //      tussock's height, facing and lean (#1696), and a short near blade
@@ -40,9 +41,10 @@
 //      shader draws it (#1695): the ground's colour under the grass it
 //      shows, lit as the ground there is - so the field has no edge to see.
 //
-// The fragment is Bevy's PBR one, which reads the colour written here as
-// the base colour (`VERTEX_COLORS`, set because the mesh carries COLOR),
-// so the blades are lit and fogged as every other surface is.
+// The fragment is Bevy's PBR one but for the fading (`faded.wesl`), which
+// reads the colour written here as the base colour (`VERTEX_COLORS`, set
+// because the mesh carries COLOR), so the blades are lit and fogged as every
+// other surface is, and its alpha as how much of the blade there is.
 //
 // WebGL2-safe: vertex-stage texture reads (16 vertex texture units in
 // every WebGL2), the height (an integer texture, #1695) and the 32-bit
@@ -359,18 +361,22 @@ fn vertex(vertex: Vertex) -> VertexOutput {
     let density = grass_density(ground_density, at, grass.shape.x);
 
     let keep = density * thinning(distance);
-    let grow = saturate((keep - rank) / max(0.15 * keep, 1.0e-4));
+    // How tall the ground here lets it grow, whoever looks; and how much of
+    // it there is from so far off, which is all of it where the field is
+    // not thinned.
+    let grow = saturate((density - rank) / max(0.15 * density, 1.0e-4));
+    let kept = saturate((keep - rank) / max(0.15 * keep, 1.0e-4)) / max(grow, 1.0e-4);
     // Each blade fades out at the edge a little nearer than the next one
     // over (`EDGE_FEATHER`).
     let feather = 1.0 + EDGE_FEATHER * hash21(at * 0.61 + vec2<f32>(seed * 23.0, 11.0));
-    let fade = 1.0 - smoothstep(grass.shares.z, grass.reach.w, distance * feather);
+    let there = saturate(kept) * (1.0 - smoothstep(grass.shares.z, grass.reach.w, distance * feather));
 
     // A blade the field does not grow here - thinned out by distance or by
     // thin ground, or past the field's reach - draws nothing, and none of
     // the work below is done for it (#1693). A tile's mesh holds its blades
     // in rank order, so on thin ground whole runs of them leave here
     // together.
-    if grow <= 0.0 || fade <= 0.0 {
+    if grow <= 0.0 || there <= 0.0 {
         return nothing(vertex.instance_index, world_from_local, root);
     }
 
@@ -444,9 +450,9 @@ fn vertex(vertex: Vertex) -> VertexOutput {
     let tussock_height = 1.0 + tussock.shows
         * ((1.0 + TUSSOCK_HEIGHT * (2.0 * tussock.own.x - 1.0))
             * (1.0 + TUSSOCK_RIM * (TUSSOCK_RIM_MEAN - tussock.rim)) - 1.0);
-    // How tall it grows before the field thins it or the weather buries it.
+    // How tall it grows before the weather buries it.
     let natural = (0.55 + 0.9 * r1) * mix(0.7, 1.25, stand) * mix(0.55, 1.0, density) * tussock_height;
-    var height = grass.base.w * natural * grow * fade * stands * (1.0 - BURIED * settled) * (1.0 - puddle);
+    var height = grass.base.w * natural * grow * stands * (1.0 - BURIED * settled) * (1.0 - puddle);
     height = height * mix(1.0, 1.15, flowering);
     // Wider where the field is thinned, so a far tile's few blades still
     // cover; and never under about a pixel and a half, or a blade
@@ -604,7 +610,7 @@ fn vertex(vertex: Vertex) -> VertexOutput {
     out.position = position_world_to_clip(point.position);
     out.world_normal = point.normal;
     @if(VERTEX_COLORS)
-    out.color = vec4<f32>(point.colour, 1.0);
+    out.color = vec4<f32>(point.colour, there);
     @if(VERTEX_OUTPUT_INSTANCE_INDEX)
     out.instance_index = vertex.instance_index;
     @if(VISIBILITY_RANGE_DITHER)

@@ -24,7 +24,7 @@
 //! * **Beside a wall** the part of the velocity that points into it is left out
 //!   ([`beside_the_walls`], #2098), so a body that walks into one at a slant
 //!   goes along it.
-//! * **On steeper ground** it has no hold ([`NoHoldOnSteep`], #2167): it slides
+//! * **On steeper ground** it has no hold ([`FootHooks`], #2167): it slides
 //!   down. Where such ground rises on both sides of it, in a cleft of a cliff or
 //!   behind a tree that stands on one, it stands on the line in which the two
 //!   meet ([`between`]), and walks and jumps there as anywhere.
@@ -37,6 +37,7 @@ use avian3d::prelude::*;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
+use super::sitting::{SitDown, Slips};
 use crate::config::rover as cfg;
 use crate::pds::{HumanoidParams, LocomotionConfig};
 use crate::state::{LiveAvatarRecord, LocalPlayer};
@@ -350,7 +351,9 @@ impl Ground<'_, '_> {
     }
 }
 
-/// What steep ground is to feet: nothing to hold on by (#2167).
+/// What the physics is told of the things a body on foot touches.
+///
+/// **Steep ground** is nothing for its feet to hold on by (#2167).
 ///
 /// Where it rises on both sides of a body, the body hangs between the two, and
 /// each carries the more of its weight the steeper they are: at avian's default
@@ -359,15 +362,54 @@ impl Ground<'_, '_> {
 /// ground therefore has no friction. It slides it down instead, as it is meant
 /// to, and along. One that has ground under it as well keeps what it has.
 ///
+/// **What stands round a seat** lets in who sits down on it, and out again (#2170,
+/// [`Slips`]).
+///
 /// The physics' one set of hooks ([`super::GamePhysics`]), asked about a body on
 /// foot alone ([`super::HumanoidPreset`]).
 #[derive(SystemParam)]
-pub(super) struct NoHoldOnSteep<'w, 's> {
+pub(super) struct FootHooks<'w, 's> {
     on_foot: Query<'w, 's, &'static Footing, With<super::HumanoidPreset>>,
+    sits: Option<Res<'w, SitDown>>,
+    local: Query<'w, 's, (), With<LocalPlayer>>,
 }
 
-impl CollisionHooks for NoHoldOnSteep<'_, '_> {
+/// A floor one stands on is never in them by more than this (m).
+const IN_THE_FLOOR: f32 = 0.06;
+
+/// Has `pair` let who touches it, its `out` the sign of its normals out of the other
+/// thing, `slip` past a seat's furniture; its floor stays a floor.
+fn slip(pair: &mut ContactPair, out: f32, slips: Slips) {
+    for manifold in &mut pair.manifolds {
+        let floor = manifold.normal.y * out > WALKABLE_Y;
+        for point in &mut manifold.points {
+            if floor && point.penetration < IN_THE_FLOOR {
+                continue;
+            }
+            let depth = match slips {
+                Slips::No => point.penetration,
+                // Well off it.
+                Slips::In => point.penetration.min(-1.0),
+                // Right at it: no deeper in, and nothing pushes them out.
+                Slips::Out => point.penetration.min(0.0),
+            };
+            // The physics goes on from the base one while little moves.
+            (point.penetration, point.base_penetration) = (depth, depth);
+        }
+    }
+}
+
+impl CollisionHooks for FootHooks<'_, '_> {
     fn modify_contacts(&self, pair: &mut ContactPair, _commands: &mut Commands) -> bool {
+        let slips = self.sits.as_deref().map_or(Slips::No, SitDown::slips);
+        if slips != Slips::No {
+            let sits = |body: Entity| self.local.contains(body) && self.on_foot.contains(body);
+            if sits(pair.collider1) {
+                slip(pair, -1.0, slips);
+            } else if sits(pair.collider2) {
+                slip(pair, 1.0, slips);
+            }
+        }
         let hangs = |body: Entity| self.on_foot.get(body).is_ok_and(|footing| footing.hangs);
         let out = if hangs(pair.collider1) {
             -1.0

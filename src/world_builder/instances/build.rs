@@ -12,8 +12,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use avian3d::prelude::Collider;
-use bevy::camera::visibility::VisibilityRange;
-use bevy::ecs::system::EntityCommands;
+
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
 
@@ -22,7 +21,7 @@ use crate::player::visuals::AvatarSpawnDeps;
 use crate::weathered::WeatheredMaterial;
 use crate::world_builder::avatar_spawn::{detached_record, spawn_detached_tree};
 use crate::world_builder::compile::pad::{Footing, copy_footing};
-use crate::world_builder::draw_distance::{DrawDistanceCuts, SizeClass};
+use crate::world_builder::draw_distance::{DrawDistanceCuts, SizeClass, stamp};
 use crate::world_builder::far_tree::Grown;
 
 use super::bake::PartQuery;
@@ -787,7 +786,7 @@ impl Build {
         // Small copies are cut at the draw distance, and drawn near or not
         // at all: a few pixels far off are not worth a far form.
         let class = size_class(&form, pose.scale.x);
-        let cut = class.map(|class| (class, cuts.and_then(|cuts| cuts.range(class))));
+        let cut = class.map(|class| (class, cuts.and_then(|cuts| cuts.fade(class))));
         let root = self.root;
         let cost = if tier == Tier::Near {
             let spent = match &form.near {
@@ -803,7 +802,9 @@ impl Build {
                         if let Some(sway) = sway {
                             part.insert(*sway);
                         }
-                        stamp(&mut part, cut.clone());
+                        if let Some((class, fade)) = cut {
+                            stamp(&mut part, class, fade);
+                        }
                         entities.push(part.id());
                     }
                     grown(commands, &form, &entities);
@@ -1164,16 +1165,6 @@ fn grown(commands: &mut Commands, form: &Form, parts: &[Entity]) {
             look: Some(look.clone()),
             parts: parts.to_vec(),
         });
-    }
-}
-
-/// Stamp a part with the draw distance it is cut at, where it is.
-fn stamp(part: &mut EntityCommands, cut: Option<(SizeClass, Option<VisibilityRange>)>) {
-    if let Some((class, range)) = cut {
-        part.insert(class);
-        if let Some(range) = range {
-            part.insert(range);
-        }
     }
 }
 

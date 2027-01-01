@@ -62,6 +62,7 @@ pub static CATALOGUE: overlands_records::catalogue::Catalogue =
         old_fires_of_world: items::fx::renew::old_fires_of_world,
         renew_fires: items::fx::renew::renew,
         renew_world: items::fx::renew::renew_world,
+        open_fire: items::fx::fire::open,
         chimney_smoke: items::fx::chimney_smoke,
         gull_flock: items::life::gull_flock,
         moored_jetty: items::crafts::jetty::moored,

@@ -6,6 +6,7 @@
 //! pieces are what stands out among them, and those weigh ten times as much.
 //! All stand on nought, and what has a front has it at -Z.
 
+use crate::catalogue::{OpenFire, open_fire};
 use crate::making::light::{Lamp, lit};
 use crate::making::{id_quat, plus, prim, quat_mul, turned};
 use crate::pds::generator::{AlphaModeKind, GeneratorKind, SignSource};
@@ -397,16 +398,6 @@ pub enum Light {
 
 /// A light on a post, `high` metres to where it shines.
 pub fn torch(high: f32, coats: &Coats) -> Generator {
-    let lamp = Lamp::Flame { over: high };
-    let cone = |radius: f32, tall: f32, at: [f32; 3], strength: f32| {
-        let kind = GeneratorKind::Cone {
-            radius: Fp(radius),
-            height: Fp(tall),
-            resolution: 7,
-            common: coat(shining(coats.glow, strength), false),
-        };
-        prim(kind, at, id_quat())
-    };
     let iron = coats.painted([0.13, 0.12, 0.13]);
     let parts = match coats.light {
         Light::Torch => vec![
@@ -417,7 +408,15 @@ pub fn torch(high: f32, coats: &Coats) -> Generator {
                 coats.timber(),
             ),
             drum(0.23, 0.18, [0.0, high - 0.2, 0.0], iron),
-            burning(cone(0.17, 0.55, [0.0, high + 0.12, 0.0], 3.0), lamp),
+            open_fire(&OpenFire {
+                hue: coats.glow,
+                high: 0.68,
+                bed: 0.06,
+                lamp: Lamp::Flame { over: high },
+                voiced: false,
+                at: [0.0, high - 0.1, 0.0],
+                seed: 0x2171_0001,
+            }),
         ],
         Light::Lantern => {
             let mut lit = ball(0.24, [0.34, high - 0.1, 0.0], shining(coats.glow, 2.0));
@@ -503,16 +502,15 @@ pub fn hearth(coats: &Coats, roll: &mut Roll) -> Generator {
         let by = quat_mul(yaw(k as f32 * 1.05), about(2, 1.4));
         parts.push(turn(log, by));
     }
-    let flame = GeneratorKind::Cone {
-        radius: Fp(0.26),
-        height: Fp(0.75),
-        resolution: 7,
-        common: coat(shining([1.0, 0.45, 0.1], 3.0), false),
-    };
-    parts.push(burning(
-        prim(flame, [0.0, 0.5, 0.0], id_quat()),
-        Lamp::Fire { over: 1.4 },
-    ));
+    parts.push(open_fire(&OpenFire {
+        hue: [1.0, 0.45, 0.1],
+        high: 1.15,
+        bed: 0.16,
+        lamp: Lamp::Fire { over: 1.4 },
+        voiced: true,
+        at: [0.0, 0.2, 0.0],
+        seed: 0x2171_0002,
+    }));
     whole(parts, coats)
 }
 
@@ -1101,12 +1099,6 @@ pub fn mast(coats: &Coats) -> Generator {
                     ..Default::default()
                 },
             };
-            let flame = GeneratorKind::Cone {
-                radius: Fp(0.42),
-                height: Fp(1.5),
-                resolution: 7,
-                common: coat(shining(coats.glow, 3.2), false),
-            };
             vec![
                 drum(1.0, 0.4, [0.0, 0.1, 0.0], coats.rock()),
                 prim(kind, [0.0, 2.8, 0.0], id_quat()),
@@ -1116,7 +1108,15 @@ pub fn mast(coats: &Coats) -> Generator {
                     [0.0, 5.6, 0.0],
                     coats.painted([0.13, 0.12, 0.13]),
                 ),
-                far(prim(flame, [0.0, 6.45, 0.0], id_quat()), 6.4),
+                open_fire(&OpenFire {
+                    hue: coats.glow,
+                    high: 2.4,
+                    bed: 0.16,
+                    lamp: Lamp::Fire { over: 6.4 },
+                    voiced: false,
+                    at: [0.0, 5.76, 0.0],
+                    seed: 0x2171_0003,
+                }),
             ]
         }
         Light::Lantern => {
@@ -1675,26 +1675,16 @@ pub fn bowl(word: &str, coats: &Coats) -> Generator {
 
 /// The fire in a [`bowl`], burning in `color`.
 pub fn blaze(color: [f32; 3], coats: &Coats) -> Generator {
-    let tongue = |radius: f32, high: f32, at: [f32; 3], strength: f32| {
-        let kind = GeneratorKind::Cone {
-            radius: Fp(radius),
-            height: Fp(high),
-            resolution: 7,
-            common: coat(shining(color, strength), false),
-        };
-        prim(kind, at, id_quat())
+    let fire = OpenFire {
+        hue: color,
+        high: 2.0,
+        bed: 0.3,
+        lamp: Lamp::Fire { over: 2.0 },
+        voiced: false,
+        at: [0.0, 1.32, 0.0],
+        seed: 0x2171_0004,
     };
-    whole(
-        vec![
-            burning(
-                tongue(0.42, 1.5, [0.0, 2.05, 0.0], 3.2),
-                Lamp::Fire { over: 2.0 },
-            ),
-            tongue(0.24, 0.9, [0.28, 1.72, 0.1], 2.4),
-            tongue(0.2, 0.75, [-0.25, 1.66, -0.12], 2.4),
-        ],
-        coats,
-    )
+    whole(vec![open_fire(&fire)], coats)
 }
 
 /// The small light that goes ahead.

@@ -85,6 +85,7 @@ pub mod detail;
 pub mod diagnostics;
 pub mod drawn_environment;
 pub mod editor_gizmo;
+pub(crate) mod fade;
 // What is built is checked at a desk: by tests and by the drawing tool.
 #[cfg(test)]
 mod craft_tests;

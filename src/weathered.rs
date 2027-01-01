@@ -296,7 +296,7 @@ impl MaterialExtension for WeatherExtension {
         _layout: &MeshVertexBufferLayoutRef,
         key: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
-        let key = key.bind_group_data;
+        let (mesh_key, key) = (key.mesh_key, key.bind_group_data);
         if key.weathers
             && let Some(fragment) = descriptor.fragment.as_mut()
         {
@@ -305,6 +305,9 @@ impl MaterialExtension for WeatherExtension {
                 fragment.shader_defs.push("DUSK_TO_DAWN".into());
             }
         }
+        // A part that fades (#2168) leaves pixels out, here and in the
+        // depth prepass.
+        crate::fade::specialize(descriptor, mesh_key, true);
         Ok(())
     }
 }
@@ -342,16 +345,18 @@ pub fn follow_world_weather(
 /// later without being spawned anew.
 pub fn mark_moving_parts(
     mut commands: Commands,
-    new: Query<Entity, (Added<MeshMaterial3d<WeatheredMaterial>>, Without<MeshTag>)>,
+    new: Query<(Entity, Option<&MeshTag>), Added<MeshMaterial3d<WeatheredMaterial>>>,
     parents: Query<&ChildOf>,
     spinners: Query<(), With<Spinner>>,
 ) {
     if spinners.is_empty() {
         return;
     }
-    for part in &new {
+    for (part, tag) in &new {
         if spinners.contains(part) || parents.iter_ancestors(part).any(|e| spinners.contains(e)) {
-            commands.entity(part).insert(MeshTag::new(MOVES));
+            // Beside what it may carry already: where it fades (#2168).
+            let tag = tag.map_or(0, |tag| tag.value) | MOVES;
+            commands.entity(part).insert(MeshTag::new(tag));
         }
     }
 }
@@ -423,6 +428,7 @@ pub struct WeatheredMaterialPlugin;
 
 impl Plugin for WeatheredMaterialPlugin {
     fn build(&self, app: &mut App) {
+        crate::fade::register(app);
         app.add_plugins(MaterialPlugin::<WeatheredMaterial>::default())
             .init_resource::<WorldWeather>()
             .init_resource::<ElsewhereWeather>()

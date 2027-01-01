@@ -7,10 +7,12 @@ use std::path::PathBuf;
 /// Every shader the game loads, by file name. A `.wgsl` file in
 /// `assets/shaders` would be read by Bevy as plain WGSL - no imports, and
 /// its shader defs dropped - so every one is WESL (Bevy 0.20, #1634).
-const SHADERS: [&str; 18] = [
+const SHADERS: [&str; 20] = [
     "cloud.wesl",
     "cloud_common.wesl",
     "cloud_shadow.wesl",
+    "fade_common.wesl",
+    "faded.wesl",
     "far_tree.wesl",
     "fire.wesl",
     "flower.wesl",

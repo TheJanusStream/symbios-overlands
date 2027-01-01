@@ -2464,6 +2464,75 @@ mod tests {
         }
     }
 
+    /// Round every seat of the catalogue there is room to stand for whoever goes to it,
+    /// so near that nothing of the piece holds them from there on (#2170).
+    #[test]
+    fn there_is_room_by_every_seat_of_the_catalogue() {
+        use crate::life::seats::{Place, Seats};
+        use bevy::ecs::system::RunSystemOnce;
+        let (mut seen, mut none) = (0, Vec::new());
+        for entry in crate::catalogue::entries() {
+            let piece = entry.build("did:plc:sitter");
+            let places: Vec<Place> = Seats::of_piece(&piece, Transform::IDENTITY);
+            if places.is_empty() {
+                continue;
+            }
+            seen += places.len();
+            let mut record = test_record(0);
+            record.generators.insert("piece".into(), piece);
+            record.placements.push(Placement::Absolute {
+                generator_ref: "piece".into(),
+                transform: TransformData::default(),
+                snap_to_terrain: false,
+                avoid_water: false,
+                avoid_water_clearance: Fp(0.0),
+                seed: None,
+                params: Default::default(),
+                size: Default::default(),
+            });
+            let mut app = compile_app_with_physics(record);
+            settle(&mut app);
+            for _ in 0..4 {
+                app.update();
+            }
+            let slug = entry.slug();
+            let without = app
+                .world_mut()
+                .run_system_once(move |query: SpatialQuery| {
+                    // Their feet well over the floor, whose own plate is no matter.
+                    let body = Collider::capsule(0.28, 1.5 - 2.0 * 0.28);
+                    let is_free = |at: Vec3| {
+                        let filter = SpatialQueryFilter::default();
+                        query
+                            .shape_intersections(&body, at, Quat::IDENTITY, &filter)
+                            .is_empty()
+                    };
+                    let mut without = Vec::new();
+                    for place in &places {
+                        let by = Vec3::new(place.before.x, place.at.y + 0.45, place.before.y);
+                        let has_room = (0..=14).any(|ring| {
+                            (0..24).any(|k| {
+                                let way =
+                                    Quat::from_rotation_y(k as f32 * std::f32::consts::TAU / 24.0)
+                                        * Vec3::X;
+                                let off = way * (0.05 * ring as f32);
+                                let ahead = (by + off).xz() - place.at.xz();
+                                ahead.dot(place.looks) > 0.0 && is_free(by + off)
+                            })
+                        });
+                        if !has_room {
+                            without.push(format!("{slug} at {}", place.at));
+                        }
+                    }
+                    without
+                })
+                .expect("the query runs");
+            none.extend(without);
+        }
+        assert!(seen > 20, "{seen} places");
+        assert!(none.is_empty(), "no room by {none:#?}");
+    }
+
     /// A half (#2101) stands where the world draws its node: in a house
     /// placed twice, the second one turned, scaled and tilted. The first
     /// placed counts for whoever comes; the second leads out all the same; a

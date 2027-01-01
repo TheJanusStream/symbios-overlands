@@ -216,10 +216,6 @@ fn vertex(vertex_no_morph: Vertex) -> VertexOutput {
     @if(VERTEX_OUTPUT_INSTANCE_INDEX)
     out.instance_index = vertex_no_morph.instance_index;
 
-    @if(VISIBILITY_RANGE_DITHER)
-    out.visibility_range_dither = mesh_functions::get_visibility_range_dither_level(
-        vertex_no_morph.instance_index, world_from_local[3]);
-
     return out;
 }
 
@@ -271,10 +267,6 @@ fn vertex(vertex_no_morph: Vertex) -> VertexOutput {
 
     @if(VERTEX_OUTPUT_INSTANCE_INDEX)
     out.instance_index = vertex_no_morph.instance_index;
-
-    @if(VISIBILITY_RANGE_DITHER)
-    out.visibility_range_dither = mesh_functions::get_visibility_range_dither_level(
-        vertex_no_morph.instance_index, world_from_local[3]);
 
     return out;
 }

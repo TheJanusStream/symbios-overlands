@@ -182,6 +182,27 @@ impl Drawn<'_> {
         self.cap().map_or(asked, |(_, most, _)| asked.min(most))
     }
 
+    /// How far off a tree is drawn in full, as a multiple of the usual
+    /// distance (#2168).
+    pub(crate) fn full_detail(&self) -> f32 {
+        use crate::config::draw_distance::{FULL_DETAIL_MAX, FULL_DETAIL_MIN};
+        sane(
+            self.settings.as_ref().map(|s| s.full_detail),
+            1.0,
+            FULL_DETAIL_MIN..=FULL_DETAIL_MAX,
+        )
+    }
+
+    /// How softly a level of detail changes into the next (#2168).
+    pub(crate) fn softness(&self) -> f32 {
+        use crate::config::draw_distance::{SOFTEST, SOFTNESS};
+        sane(
+            self.settings.as_ref().map(|s| s.detail_softness),
+            SOFTNESS,
+            0.0..=SOFTEST,
+        )
+    }
+
     pub(crate) fn shadows(&self) -> SunShadows {
         let asked = self
             .settings
@@ -189,6 +210,14 @@ impl Drawn<'_> {
             .map_or_else(SunShadows::default, |s| s.sun_shadows);
         self.cap().map_or(asked, |(.., most)| asked.min(most))
     }
+}
+
+/// What a prefs file asks for, held to what a slider can, or `usual` where it
+/// asks for nothing that is a number.
+fn sane(asked: Option<f32>, usual: f32, ends: std::ops::RangeInclusive<f32>) -> f32 {
+    asked
+        .filter(|asked| asked.is_finite())
+        .map_or(usual, |asked| asked.clamp(*ends.start(), *ends.end()))
 }
 
 /// The frames since the last judgement.

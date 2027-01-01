@@ -19,9 +19,10 @@
 //! a far `--world` shot is shaded the way the game shades it.
 //!
 //! There is no fade at the far edge, and there must not be one made from a
-//! `VisibilityRange` margin: any non-zero margin compiles Bevy's dither
-//! shader, which fails WebGL2 pipeline validation and quits every WebGL2
-//! client (#1358). The fog is the fade - see [`reach`].
+//! bare `VisibilityRange` margin: on any material but ours a non-zero margin
+//! compiles Bevy's dither shader, which fails WebGL2 pipeline validation and
+//! quits every WebGL2 client (#1358, and [`crate::fade`] for what ours do
+//! instead). The fog is the fade - see [`reach`].
 
 use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::system::ScheduleSystem;

@@ -913,7 +913,9 @@ mod tests {
             "let shows = (1.0 - smoothstep(2.0 * grass.reach.x, 3.0 * grass.reach.x, distance)) * grass.shape.x;",
             "mix(across, tussock_across, min(TUSSOCK_FACING * tussock.shows, 1.0))",
             "let natural = (0.55 + 0.9 * r1) * mix(0.7, 1.25, stand) * mix(0.55, 1.0, density) * tussock_height;",
-            "var height = grass.base.w * natural * grow * fade",
+            "var height = grass.base.w * natural * grow * stands *",
+            // What the distance thins stands as tall as ever (#2169).
+            "let grow = saturate((density - rank) / max(0.15 * density, 1.0e-4));",
             "height = height * mix(1.0, 1.15, flowering);",
             "* (1.0 - smoothstep(MORPH_FROM * grass.reach.y, grass.reach.y, distance));",
             "let arm_height = height * FOLD_ARM;",

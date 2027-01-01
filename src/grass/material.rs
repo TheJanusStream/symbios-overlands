@@ -30,9 +30,14 @@
 //!
 //! [`GroundCover`]: crate::ground_cover::GroundCover
 
-use bevy::pbr::{ExtendedMaterial, MaterialExtension};
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{
+    ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
+};
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, ShaderType};
+use bevy::render::render_resource::{
+    AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+};
 use bevy::shader::ShaderRef;
 
 const GRASS_SHADER_PATH: &str = "shaders/grass.wesl";
@@ -114,6 +119,22 @@ pub struct GrassExtension {
 impl MaterialExtension for GrassExtension {
     fn vertex_shader() -> ShaderRef {
         GRASS_SHADER_PATH.into()
+    }
+
+    /// A blade comes and goes at its full height (#2169), which takes the
+    /// fragment that leaves pixels out.
+    fn fragment_shader() -> ShaderRef {
+        crate::fade::SHADER_PATH.into()
+    }
+
+    fn specialize(
+        _pipeline: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _layout: &MeshVertexBufferLayoutRef,
+        _key: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        crate::fade::specialize_blades(descriptor);
+        Ok(())
     }
 
     fn enable_prepass() -> bool {

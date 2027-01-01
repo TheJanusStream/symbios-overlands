@@ -13,7 +13,9 @@
 //! - **Drops**: an emitter of the flame texture, as every kit's fires were,
 //!   that names no flame book.
 //! - **Tongues**: the solid flames of the northern pieces and the gold cups of
-//!   the stone gateway, by the glow they alone were given.
+//!   the stone gateway, by the glow they alone were given; and the cones that
+//!   burned at the places to find and in the games of a seeded world (#2171),
+//!   by how they were made.
 //! - **The Flame** of the play pieces, by its whole tree.
 //!
 //! Those standing together are one fire, and with them go the sparks and the
@@ -26,7 +28,7 @@ use std::sync::LazyLock;
 
 use bevy::math::Vec3;
 
-use super::fire::{Blaze, Fire};
+use super::fire::Fire;
 use crate::items::play;
 use crate::making::light::{FIRELIGHT, FLAMELIGHT, firelight};
 use crate::measure;
@@ -42,6 +44,11 @@ const TONGUES: [([f32; 3], f32); 4] = [
     ([1.0, 0.24, 0.02], 2.6),
     ([1.0, 0.42, 0.08], 4.5),
 ];
+
+/// How strongly the cones glowed that burned in a seeded world, and of how many
+/// sides they were.
+const CONES: [f32; 3] = [3.0, 3.2, 2.4];
+const CONE_SIDES: u32 = 7;
 
 /// How far apart two parts of one fire stand at most, across (m), for each
 /// metre the larger is high - and the least for a small one.
@@ -90,7 +97,7 @@ pub fn renew(tree: &mut Generator) -> usize {
     // An item that is a fire by itself keeps its root, which is where the
     // world has placed it.
     if let Some(params) = drops(tree) {
-        let new = burning(&hue(params), height(params)).at([0.0; 3], params.seed);
+        let new = Fire::in_colour(hue(params), height(params)).at([0.0; 3], params.seed);
         tree.kind = new.kind;
         tree.children.extend(new.children);
         renewed += 1;
@@ -135,8 +142,28 @@ fn drops(node: &Generator) -> Option<&ParticleParams> {
     emitter(node).filter(|p| matches!(p.procedural_texture, SovereignTextureConfig::Flame(_)))
 }
 
+/// The colour of a seeded world's solid flame, if `node` is one.
+fn cone(node: &Generator) -> Option<[f32; 3]> {
+    let GeneratorKind::Cone {
+        resolution: CONE_SIDES,
+        common,
+        ..
+    } = &node.kind
+    else {
+        return None;
+    };
+    let m = &common.material;
+    let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
+    let all = (0..3).all(|i| near(m.emission_color.0[i], m.base_color.0[i]));
+    let glows = CONES.iter().any(|own| near(m.emission_strength.0, *own));
+    (all && glows && !common.solid).then_some(m.emission_color.0)
+}
+
 /// Whether `node` is a solid flame.
 fn is_tongue(node: &Generator) -> bool {
+    if cone(node).is_some() {
+        return true;
+    }
     node.kind.material().is_some_and(|m| {
         TONGUES.iter().any(|(color, strength)| {
             (m.emission_strength.0 - strength).abs() < 1e-3
@@ -225,21 +252,6 @@ fn hue(params: &ParticleParams) -> [f32; 3] {
     }
 }
 
-/// Today's fire in `hue`, `high` metres: a wood fire of the kind that burns
-/// at that size, or a flame of its owner's colour.
-fn burning(hue: &[f32; 3], high: f32) -> Fire {
-    let [r, g, b] = *hue;
-    let wood = r >= 0.99 && g < 0.75 && b < 0.4 && b <= g;
-    let blaze = match high {
-        _ if !wood => Blaze::Magic(*hue),
-        ..0.36 => Blaze::Candle,
-        ..0.7 => Blaze::Torch,
-        ..2.2 => Blaze::Campfire,
-        _ => Blaze::Bonfire,
-    };
-    Fire::of(blaze, high)
-}
-
 /// Today's fire for the one whose parts are `fire` of `children`. The sparks
 /// and the smoke that stood in it are added to `gone`.
 fn today(children: &[Generator], fire: &[usize], gone: &mut Vec<usize>) -> Generator {
@@ -283,7 +295,10 @@ fn today(children: &[Generator], fire: &[usize], gone: &mut Vec<usize>) -> Gener
     }
 
     let look = fire.iter().find_map(|&i| drops(&children[i]));
-    let mut new = burning(&look.map_or(FIRELIGHT, hue), high);
+    let own = look
+        .map(hue)
+        .or_else(|| fire.iter().find_map(|&i| cone(&children[i])));
+    let mut new = Fire::in_colour(own.unwrap_or(FIRELIGHT), high);
     if let Some(thick) = smoke {
         // Its puffs were fewer and stood apart, so each was thicker.
         new = new.smoky((thick * 0.55).clamp(0.12, 0.5));
@@ -479,6 +494,60 @@ mod tests {
         assert_eq!(light.range, reach);
         let high = look(&tree.children[0]).size.0[1];
         assert!((1.0..1.5).contains(&high), "{high}");
+    }
+
+    /// A camp fire and a green bowl of a seeded world, as both were (#2171): each
+    /// becomes one fire in its own colour with the light it had.
+    #[test]
+    fn a_seeded_worlds_cones_become_fires_of_their_colour() {
+        let cone = |radius: f32, high: f32, at: [f32; 3], hue: [f32; 3], strength: f32| {
+            let material = crate::pds::SovereignMaterialSettings {
+                base_color: Fp3(hue),
+                emission_color: Fp3(hue),
+                emission_strength: Fp(strength),
+                roughness: Fp(0.4),
+                ..Default::default()
+            };
+            let kind = GeneratorKind::Cone {
+                radius: Fp(radius),
+                height: Fp(high),
+                resolution: 7,
+                common: crate::pds::PrimCommon {
+                    solid: false,
+                    material,
+                    ..Default::default()
+                },
+            };
+            crate::making::prim(kind, at, crate::making::id_quat())
+        };
+        let wood = [1.0, 0.45, 0.1];
+        let fire = lit(
+            cone(0.26, 0.75, [0.0, 0.5, 0.0], wood, 3.0),
+            Lamp::Fire { over: 1.4 },
+        );
+        let green = [0.3, 1.0, 0.45];
+        let bowl = lit(
+            cone(0.42, 1.5, [9.0, 2.05, 0.0], green, 3.2),
+            Lamp::Fire { over: 2.0 },
+        );
+        let mut tree = assemble(vec![
+            boss([0.4; 3], [6, 10], [4.0, 1.5, 0.0], glow([0.0; 3], 0.0)),
+            fire,
+            bowl,
+            cone(0.24, 0.9, [9.28, 1.72, 0.1], green, 2.4),
+            cone(0.2, 0.75, [8.75, 1.66, -0.12], green, 2.4),
+        ]);
+        assert_eq!(renew(&mut tree), 2);
+        assert_eq!(old_fires(&tree), 0);
+        let of = |body: [f32; 3]| {
+            tree.children.iter().find(|node| {
+                matches!(&node.kind, GeneratorKind::ParticleSystem(p)
+                    if p.fire.as_ref().is_some_and(|look| look.body.0 == body))
+            })
+        };
+        let green = of(green).expect("it burns green still");
+        let wood = of(crate::pds::FireLook::default().body.0).expect("a wood fire");
+        assert!(green.light.is_some() && wood.light.is_some());
     }
 
     /// Two torches beside a door stay two, and a flame its owner made blue

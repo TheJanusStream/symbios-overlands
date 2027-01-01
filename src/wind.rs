@@ -49,9 +49,14 @@
 //! rebuilt on demand.
 
 use bevy::asset::{AssetEvent, AssetId};
-use bevy::pbr::{ExtendedMaterial, MaterialExtension};
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{
+    ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
+};
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, ShaderType};
+use bevy::render::render_resource::{
+    AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+};
 use bevy::shader::ShaderRef;
 use std::collections::{HashMap, HashSet};
 
@@ -220,6 +225,18 @@ impl MaterialExtension for WindExtension {
     /// to pre-empt.
     fn deferred_vertex_shader() -> ShaderRef {
         WIND_SHADER_PATH.into()
+    }
+
+    /// Foliage whose level of detail fades (#2168) takes the fragment that
+    /// knows of it, in the main pass and in the depth prepass.
+    fn specialize(
+        _pipeline: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _layout: &MeshVertexBufferLayoutRef,
+        key: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        crate::fade::specialize(descriptor, key.mesh_key, false);
+        Ok(())
     }
 }
 

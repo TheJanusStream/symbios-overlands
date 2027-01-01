@@ -6,8 +6,7 @@
 //
 // The forward fragment of Bevy's own `pbr.wesl`, the weather laid on
 // between the alpha discard and the lighting; everything a
-// `StandardMaterial` draws (textures, alpha masks, unlit, the draw
-// distance's dither) draws as it did. A material whose `weathers` is off -
+// `StandardMaterial` draws (textures, alpha masks, unlit) draws as it did. A material whose `weathers` is off -
 // an avatar's, a preview's - compiles without `WEATHERED` and is that
 // shader exactly. The prepass and the shadows keep `StandardMaterial`'s.
 //
@@ -40,6 +39,10 @@
 // A material whose glow shows from dusk to dawn (#1782, `DUSK_TO_DAWN`, a
 // lit room behind a window) takes its glow by how dark the drawn world is,
 // the block's `lights`: none by day, all of it at night.
+//
+// A part whose level of detail hands over to another, or ends, over a stretch
+// of distance (#2168, `FADES`) leaves out the samples the other takes
+// (`fade_common.wesl`).
 
 import bevy_pbr::{
     render::{
@@ -48,14 +51,14 @@ import bevy_pbr::{
         mesh_bindings::mesh,
         pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
         pbr_fragment::pbr_input_from_standard_material,
-        forward_io::{VertexOutput, FragmentOutput},
+        forward_io::VertexOutput,
         mesh_functions::{get_tag, get_world_from_local},
     },
     decal::clustered::apply_decals,
 };
 
-@if(VISIBILITY_RANGE_DITHER)
-import bevy_pbr::render::pbr_functions::visibility_range_dither;
+@if(FADES)
+import super::fade_common::samples_drawn;
 
 @if(BINDLESS)
 import bevy_pbr::render::pbr_bindings::material_indices;
@@ -226,15 +229,26 @@ fn turned_tangent(in: VertexOutput) -> vec4<f32> {
     return vec4<f32>(along.xyz * turn.x + up * turn.y, along.w);
 }
 
+struct Drawn {
+    @location(0) color: vec4<f32>,
+    @if(FADES_BY_SAMPLE)
+    @builtin(sample_mask) samples: u32,
+}
+
 @fragment
 fn fragment(
     vertex_output: VertexOutput,
     @builtin(front_facing) is_front: bool,
-) -> FragmentOutput {
+) -> Drawn {
     var in = vertex_output;
 
-    @if(VISIBILITY_RANGE_DITHER)
-    visibility_range_dither(in.position, in.visibility_range_dither);
+    @if(FADES)
+    let samples = samples_drawn(in.position.xy, in.instance_index);
+    @if(FADES) {
+        if samples == 0u {
+            discard;
+        }
+    }
 
     @if(VERTEX_TANGENTS) {
         in.world_tangent = turned_tangent(in);
@@ -314,7 +328,10 @@ fn fragment(
         }
     }
 
-    var out: FragmentOutput;
+    var out: Drawn;
+    @if(FADES_BY_SAMPLE) {
+        out.samples = samples;
+    }
     if (pbr_input.material.flags & pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
         out.color = apply_pbr_lighting(pbr_input);
     } else {

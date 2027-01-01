@@ -10,10 +10,8 @@
 //     drawn, and between two ways the two share the pixels, each taking
 //     those the other leaves. The lying card, the crown from above, comes
 //     in as the viewer rises over it. For a shadow the viewer is the sun.
-//   * The way in. The near tree is cut at one distance, all at once: a
-//     range that fades compiles Bevy's own dither, which quits a WebGL2
-//     client (#1358). This one comes in over a stretch before that,
-//     speckle by speckle, and is whole when the near one goes.
+//   * The way in. Over a stretch of distance the near tree goes and this one
+//     comes, sharing the pixels (`fade_common.wesl`, #2168).
 //   * Depth. The normal map's alpha is how far off its card a leaf stood,
 //     and the sun's shadow is asked for there and not on the card: the card
 //     runs through the middle of the crown, which is always in its shade.
@@ -31,22 +29,22 @@ import bevy_pbr::{
 };
 @else
 import bevy_pbr::render::{
-    forward_io::{VertexOutput, FragmentOutput},
+    forward_io::VertexOutput,
     mesh_view_bindings::view,
     pbr_bindings,
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
 };
+import super::fade_common::{samples_drawn, speckle};
 
 // `crate::world_builder::far_tree::material::FarTreeUniforms`; a test holds
 // the two in step.
 struct FarTree {
-    // Where it begins to show and where it is whole (m from the camera).
-    fade_from: f32,
-    fade_to: f32,
     // How far off its card the farthest leaf stood (m).
     reach: f32,
-    _pad: f32,
+    _pad0: f32,
+    _pad1: f32,
+    _pad2: f32,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> far: FarTree;
@@ -56,11 +54,7 @@ struct FarTree {
 const HALF_WAY: f32 = 0.5235988;
 const HAND_OVER: f32 = 0.05;
 
-// An even speckle fixed to the screen (Jimenez's gradient noise), moved by
-// `k` so that two questions of one pixel are not answered alike.
-fn speckle(at: vec2<f32>, k: f32) -> f32 {
-    return fract(52.9829189 * fract(dot(at + k * 5.588238, vec2<f32>(0.06711056, 0.00583715))));
-}
+
 
 // Whether this card draws its pixel at `at` on the screen and `p` in the
 // world.
@@ -70,13 +64,11 @@ fn shown(at: vec2<f32>, p: vec3<f32>) -> bool {
     // flow, and Chrome's WebGPU refuses the module otherwise.
     var n = normalize(cross(dpdx(p), dpdy(p)));
     let orthographic = view.clip_from_view[3].w == 1.0;
-    var to_viewer = view.world_position.xyz - p;
-    let off = length(to_viewer);
-    if orthographic {
-        to_viewer = view.world_from_view[2].xyz;
-    } else if speckle(at, 0.0) * (far.fade_to - far.fade_from) > off - far.fade_from {
-        return false;
-    }
+    let to_viewer = select(
+        view.world_position.xyz - p,
+        view.world_from_view[2].xyz,
+        orthographic,
+    );
     let v = normalize(to_viewer);
     n = select(-n, n, dot(n, v) > 0.0);
     if abs(n.y) > 0.9 {
@@ -100,30 +92,50 @@ fn shown(at: vec2<f32>, p: vec3<f32>) -> bool {
     return s >= 1.0 - share;
 }
 
-@if(PREPASS_PIPELINE && PREPASS_FRAGMENT)
-@fragment
-fn fragment(in: prepass_io::VertexOutput) -> prepass_io::FragmentOutput {
-    if !shown(in.position.xy, in.world_position.xyz) {
+// The samples the far tree takes of the pixel, out of the ones its near tree
+// leaves it; the pixel goes where there are none, or no card to draw in it.
+@if(PREPASS_PIPELINE)
+fn stands(in: prepass_io::VertexOutput) -> u32 {
+    let samples = samples_drawn(in.position.xy, in.instance_index);
+    if !shown(in.position.xy, in.world_position.xyz) || samples == 0u {
         discard;
     }
     prepass_sample_color_and_alpha_discard(in);
+    return samples;
+}
+
+@if(PREPASS_PIPELINE && PREPASS_FRAGMENT)
+@fragment
+fn fragment(in: prepass_io::VertexOutput) -> prepass_io::FragmentOutput {
+    _ = stands(in);
     var out: prepass_io::FragmentOutput;
     @if(UNCLIPPED_DEPTH_ORTHO_EMULATION)
     out.frag_depth = in.unclipped_depth;
     return out;
 }
+@elif(PREPASS_PIPELINE && FADES_BY_SAMPLE)
+@fragment
+fn fragment(in: prepass_io::VertexOutput) -> @builtin(sample_mask) u32 {
+    return stands(in);
+}
 @elif(PREPASS_PIPELINE)
 @fragment
 fn fragment(in: prepass_io::VertexOutput) {
-    if !shown(in.position.xy, in.world_position.xyz) {
-        discard;
-    }
-    prepass_sample_color_and_alpha_discard(in);
+    _ = stands(in);
 }
-@else
+
+@if(!PREPASS_PIPELINE)
+struct Drawn {
+    @location(0) color: vec4<f32>,
+    @if(FADES_BY_SAMPLE)
+    @builtin(sample_mask) samples: u32,
+}
+
+@if(!PREPASS_PIPELINE)
 @fragment
-fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
-    if !shown(in.position.xy, in.world_position.xyz) {
+fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Drawn {
+    let samples = samples_drawn(in.position.xy, in.instance_index);
+    if !shown(in.position.xy, in.world_position.xyz) || samples == 0u {
         discard;
     }
     var pbr_input = pbr_input_from_standard_material(in, is_front);
@@ -144,8 +156,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             1.0
         );
     }
-    var out: FragmentOutput;
+    var out: Drawn;
     out.color = apply_pbr_lighting(pbr_input);
     out.color = main_pass_post_lighting_processing(pbr_input, out.color);
+    @if(FADES_BY_SAMPLE) {
+        out.samples = samples;
+    }
     return out;
 }

@@ -180,7 +180,7 @@ pub(crate) fn spawn_pose(
 /// a flier's height and a car's air model read open late or not at all.
 ///
 /// `ActiveCollisionHooks` has the physics ask about every contact of the chassis
-/// ([`super::footing::NoHoldOnSteep`], #2167), which lets all but a body on foot
+/// ([`super::footing::FootHooks`], #2167), which lets all but a body on foot
 /// be. It is here, and not with that preset, because avian takes it up only
 /// with a new collider: given to a body that has one already it does nothing.
 pub(super) fn chassis_root_bundle(transform: Transform) -> impl Bundle {

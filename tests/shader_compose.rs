@@ -786,9 +786,17 @@ fn uses() -> Vec<Use> {
                     .material(&["WEATHERED"]),
                 pipeline("forward-dusk", Forward(GAME_CAMERA), TANGENT, Opaque)
                     .material(&["WEATHERED", "DUSK_TO_DAWN"]),
-                pipeline("forward-masked-mapped", Forward(GAME_CAMERA), FULL, Mask)
-                    .material(&["WEATHERED", "DUSK_TO_DAWN", "STANDARD_MATERIAL_NORMAL_MAP"])
-                    .visibility_range(),
+                pipeline("forward-masked-mapped", Forward(GAME_CAMERA), FULL, Mask).material(&[
+                    "WEATHERED",
+                    "DUSK_TO_DAWN",
+                    "STANDARD_MATERIAL_NORMAL_MAP",
+                ]),
+                // A part whose level of detail fades (src/fade.rs).
+                pipeline("forward-fades", Forward(GAME_CAMERA), TANGENT, Opaque)
+                    .material(&["WEATHERED", "FADES"]),
+                pipeline("forward-fades-by-sample", Forward(GAME_CAMERA), FULL, Mask)
+                    .material(&["WEATHERED", "FADES", "FADES_BY_SAMPLE"])
+                    .on(NOT_WEBGL2),
                 pipeline(
                     "forward-premultiplied",
                     Forward(GAME_CAMERA),
@@ -810,16 +818,49 @@ fn uses() -> Vec<Use> {
             stages: VERTEX,
             pipelines: vec![
                 pipeline("forward", Forward(GAME_CAMERA), PLAIN, Mask),
-                pipeline("forward-full", Forward(GAME_CAMERA), FULL, Mask).visibility_range(),
+                pipeline("forward-full", Forward(GAME_CAMERA), FULL, Mask),
                 pipeline("forward-bare", Forward(BARE_CAMERA), PLAIN, Mask),
                 pipeline("depth-prepass", Pre(Depth), PLAIN, Mask).on(NOT_WEBGL2),
                 pipeline("shadow-directional", Pre(clipped), PLAIN, Mask),
                 pipeline("shadow-directional-emulated", Pre(emulated), FULL, Mask),
                 pipeline("shadow-point", Pre(PointShadow), PLAIN, Mask),
-                pipeline("prepass-normal-motion", Pre(NormalMotion), FULL, Mask)
-                    .visibility_range()
-                    .on(NOT_WEBGL2),
+                pipeline("prepass-normal-motion", Pre(NormalMotion), FULL, Mask).on(NOT_WEBGL2),
                 pipeline("deferred", Pre(Deferred), FULL, Opaque).on(NOT_WEBGL2),
+            ],
+        },
+        // src/fade.rs: the foliage whose level of detail fades in the main
+        // pass, and every part's that does in the depth prepass, where a
+        // solid one has no material bound.
+        Use {
+            shader: "faded",
+            stages: FRAGMENT,
+            pipelines: vec![
+                pipeline("forward", Forward(GAME_CAMERA), TANGENT, Mask).material(&["FADES"]),
+                pipeline("forward-bare", Forward(BARE_CAMERA), PLAIN, Mask).material(&["FADES"]),
+                // src/grass/{material,flowers}.rs: the blades'.
+                pipeline("blades", Forward(GAME_CAMERA), COLOURED, Opaque)
+                    .material(&["FADES_BY_BLADE"]),
+                pipeline("blades-bare", Forward(BARE_CAMERA), COLOURED, Opaque)
+                    .material(&["FADES_BY_BLADE"]),
+                pipeline("blades-by-sample", Forward(GAME_CAMERA), COLOURED, Opaque)
+                    .material(&["FADES_BY_BLADE", "FADES_BY_SAMPLE"])
+                    .on(NOT_WEBGL2),
+                pipeline("forward-by-sample", Forward(GAME_CAMERA), FULL, Mask)
+                    .material(&["FADES", "FADES_BY_SAMPLE"])
+                    .on(NOT_WEBGL2),
+                pipeline("depth-prepass", Pre(Depth), PLAIN, Mask)
+                    .material(&["FADES"])
+                    .on(NOT_WEBGL2),
+                pipeline("depth-prepass-by-sample", Pre(Depth), PLAIN, Mask)
+                    .material(&["FADES", "FADES_BY_SAMPLE"])
+                    .on(NOT_WEBGL2),
+                // The sun's shadows of leaves.
+                pipeline("shadow-directional", Pre(clipped), PLAIN, Mask).material(&["FADES"]),
+                pipeline("shadow-directional-emulated", Pre(emulated), FULL, Mask)
+                    .material(&["FADES"]),
+                pipeline("depth-prepass-solid", Pre(Depth), TANGENT, Opaque)
+                    .material(&["FADES", "FADES_BY_SAMPLE"])
+                    .on(NOT_WEBGL2),
             ],
         },
         // src/world_builder/far_tree/material.rs: a far tree's cards, in the
@@ -832,7 +873,13 @@ fn uses() -> Vec<Use> {
                     .material(&["STANDARD_MATERIAL_NORMAL_MAP"]),
                 pipeline("forward-bare", Forward(BARE_CAMERA), TANGENT, Mask)
                     .material(&["STANDARD_MATERIAL_NORMAL_MAP"]),
+                pipeline("forward-by-sample", Forward(GAME_CAMERA), TANGENT, Mask)
+                    .material(&["STANDARD_MATERIAL_NORMAL_MAP", "FADES", "FADES_BY_SAMPLE"])
+                    .on(NOT_WEBGL2),
                 pipeline("depth-prepass", Pre(Depth), TANGENT, Mask).on(NOT_WEBGL2),
+                pipeline("depth-prepass-by-sample", Pre(Depth), TANGENT, Mask)
+                    .material(&["FADES", "FADES_BY_SAMPLE"])
+                    .on(NOT_WEBGL2),
                 pipeline("shadow-directional", Pre(clipped), TANGENT, Mask),
                 pipeline("shadow-directional-emulated", Pre(emulated), TANGENT, Mask),
                 pipeline("shadow-point", Pre(PointShadow), TANGENT, Mask),
@@ -1537,7 +1584,7 @@ fn every_shader_composes_and_validates_under_every_def_set() {
         .collect();
     assert_eq!(
         prepass,
-        BTreeSet::from(["cloud_shadow", "far_tree", "splat", "wind"]),
+        BTreeSet::from(["cloud_shadow", "faded", "far_tree", "splat", "wind"]),
         "the shaders a prepass or shadow pass draws with"
     );
 }
@@ -1572,7 +1619,7 @@ fn every_shader_the_game_loads_has_a_row_in_the_matrix() {
         );
     }
     let rows: BTreeSet<String> = uses().iter().map(|u| u.shader.to_owned()).collect();
-    assert_eq!(rows.len(), 13, "the thirteen entry shaders: {rows:?}");
+    assert_eq!(rows.len(), 14, "the fourteen entry shaders: {rows:?}");
     assert_eq!(
         loaded, rows,
         "the shaders src/ loads, and the matrix's rows"

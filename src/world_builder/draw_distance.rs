@@ -1,5 +1,6 @@
 //! Ground-cover draw distance (#1480): small scattered copies stop being
-//! drawn past a distance the player sets in Settings.
+//! drawn past a distance the player sets in Settings, thinning out over the
+//! last stretch before it (#2168, [`crate::fade`]).
 //!
 //! # Why
 //!
@@ -60,7 +61,8 @@
 //! an L-system's material buckets, a shape grammar's terminals, a sign - and
 //! on nothing else. The spawners report each of those to the
 //! [`CopyRecorder`] as they create it; when the copy is done, the compile
-//! stamps them with their [`SizeClass`] and the class's range.
+//! stamps them with their [`SizeClass`] and the class's fade: its range,
+//! and the bits of the `MeshTag` the shader reads.
 //!
 //! # Idle-free
 //!
@@ -74,26 +76,23 @@
 //!
 //! # WebGL2
 //!
-//! Every range here is `VisibilityRange::abrupt(0, cut)`: zero margins. Any
-//! margin compiles Bevy's dither shader, which fails WebGL2 pipeline
-//! validation and quits every WebGL2 client (#1358). Bevy also keeps every
-//! distinct range the app has ever used in a table that is a 64-entry
-//! uniform on WebGL2 ([`cfg::WEBGL2_RANGE_SLOTS`]); the setting is snapped
-//! to [`cfg::STEP_M`] and so is the fog cap, so every cut is a multiple of
-//! 25 m between 25 and 800 - at most 32 distinct ranges, however the slider
-//! and the fog are dragged. `ranges_stay_webgl2_safe` is the guard. The far
-//! trees ([`super::far_tree`]) take fourteen more slots at the most, two for
-//! each distance one of them may change at.
+//! A range with margins compiles Bevy's own dither shader, which fails WebGL2
+//! pipeline validation and quits every WebGL2 client (#1358). So a range is
+//! put on by [`crate::fade::wear`] alone, which gives margins only to parts
+//! whose materials take that shader out again. The setting is snapped to
+//! [`cfg::STEP_M`] and so is the fog cap, so every cut is a multiple of 25 m
+//! between 25 and 800, however the slider and the fog are dragged: the
+//! parts are walked and written anew at few of their steps.
 
 use std::collections::HashMap;
 
 use bevy::camera::primitives::MeshAabb;
-use bevy::camera::visibility::VisibilityRange;
 use bevy::math::Affine3A;
 use bevy::prelude::*;
 
 use crate::config::draw_distance as cfg;
 use crate::drawn_environment::{DrawnEnvironment, HeldFog, fog_now};
+use crate::fade::{self, Fade};
 use crate::state::LiveRoomRecord;
 
 /// How big a scattered copy draws, as far as its cut is concerned (#1480).
@@ -171,12 +170,15 @@ fn fog_cap(fog_visibility_m: f32) -> f32 {
 pub struct DrawDistanceCuts {
     small: Option<f32>,
     medium: Option<f32>,
+    /// How softly a part ends at its cut ([`Fade::goes`]).
+    softness: f32,
 }
 
 impl DrawDistanceCuts {
     /// The cuts for a player's `setting_m` in a room whose fog leaves
-    /// `fog_visibility_m` visible. See the module doc for the rule.
-    pub(crate) fn resolve(setting_m: f32, fog_visibility_m: f32) -> Self {
+    /// `fog_visibility_m` visible, each as soft as `softness`. See the module
+    /// doc for the rule.
+    pub(crate) fn resolve(setting_m: f32, fog_visibility_m: f32, softness: f32) -> Self {
         let Some(setting) = snapped_setting(setting_m) else {
             return Self::default();
         };
@@ -185,17 +187,18 @@ impl DrawDistanceCuts {
         Self {
             small: cut(SizeClass::Small),
             medium: cut(SizeClass::Medium),
+            softness,
         }
     }
 
     /// The cuts the live settings and the fog ask for: the setting's
     /// default without settings, and none at all behind the login screen
     /// (`attract`; see the module doc).
-    fn wanted(setting: f32, fog: f32, attract: bool) -> Self {
+    fn wanted(setting: f32, fog: f32, softness: f32, attract: bool) -> Self {
         if attract {
             return Self::default();
         }
-        Self::resolve(setting, fog)
+        Self::resolve(setting, fog, softness)
     }
 
     /// The cut `class` takes, if any.
@@ -206,11 +209,9 @@ impl DrawDistanceCuts {
         }
     }
 
-    /// The range a part of `class` carries, if any: drawn from the camera
-    /// out to the cut, with no margin at either end - see the module doc's
-    /// WebGL2 section for why there must never be one.
-    pub(crate) fn range(&self, class: SizeClass) -> Option<VisibilityRange> {
-        self.cut(class).map(|cut| VisibilityRange::abrupt(0.0, cut))
+    /// How a part of `class` ends, if it does: gone at the cut.
+    pub(crate) fn fade(&self, class: SizeClass) -> Option<Fade> {
+        self.cut(class).map(|cut| Fade::goes(cut, self.softness))
     }
 }
 
@@ -347,7 +348,7 @@ impl CopyRecorder {
     /// Finish the copy of `generator_ref`: size the generator if this was
     /// its first copy, class the copy by the generator's size times the
     /// copy's own scale, and stamp every part with the class and the class's
-    /// range under `cuts`. A copy too big to cut stamps nothing.
+    /// fade under `cuts`. A copy too big to cut stamps nothing.
     pub(crate) fn end_copy(
         &mut self,
         generator_ref: &str,
@@ -373,18 +374,8 @@ impl CopyRecorder {
             self.parts.clear();
             return;
         };
-        let range = cuts.range(class);
-        // `try_`, as every insert on a spawned room entity is (#1410): the
-        // parts were queued a moment ago in this same command buffer, but a
-        // despawned target aborts a Bevy 0.19 client, and a stamp is never
-        // worth that. The class and its range go on as one bundle: one
-        // archetype move per part, not two.
         for entity in self.parts.drain(..) {
-            let mut part = commands.entity(entity);
-            match range.clone() {
-                Some(range) => part.try_insert((class, range)),
-                None => part.try_insert(class),
-            };
+            stamp(&mut commands.entity(entity), class, cuts.fade(class));
         }
     }
 
@@ -393,6 +384,18 @@ impl CopyRecorder {
     pub(crate) fn size_of(&self, generator_ref: &str) -> Option<Option<f32>> {
         self.sizes.get(generator_ref).copied()
     }
+}
+
+/// Stamp `part` with its class and how it ends.
+///
+/// Silenced, as every write to a spawned room entity is (#1410): the part was
+/// queued a moment ago in this same command buffer, but a despawned target
+/// aborts a client, and a stamp is never worth that.
+pub(crate) fn stamp(part: &mut EntityCommands, class: SizeClass, fade: Option<Fade>) {
+    part.queue_silenced(move |mut part: EntityWorldMut| {
+        part.insert(class);
+        fade::wear(&mut part, fade);
+    });
 }
 
 /// Keep every stamped part on the cuts the settings and the fog ask for
@@ -414,38 +417,28 @@ pub(crate) fn follow_draw_distance(
     ahead: Option<Res<crate::attract::ahead::BuiltAhead>>,
     mut held: Local<HeldFog>,
     mut in_force: ResMut<DrawDistanceCuts>,
-    mut parts: Query<(Entity, &SizeClass, Option<&mut VisibilityRange>)>,
+    parts: Query<(Entity, &SizeClass)>,
     mut commands: Commands,
 ) {
     let fog = held.follow(fog_now(record.as_deref(), drawn.as_deref()));
     let wanted = DrawDistanceCuts::wanted(
         detail.ground_cover_m(),
         fog,
+        detail.softness(),
         attract.is_some() && ahead.is_none(),
     );
     // Read through `Deref`, which stamps nothing.
     if *in_force == wanted {
         return;
     }
-    for (entity, class, current) in &mut parts {
-        match (current, wanted.range(*class)) {
-            // Compared before written: a `Mut` stamps on write, not on read.
-            (Some(mut current), Some(range)) => {
-                if *current != range {
-                    *current = range;
-                }
-            }
-            // `try_`: a recompile can despawn the part before these land,
-            // and a plain insert on a despawned entity aborts the client
-            // (#1410).
-            (Some(_), None) => {
-                commands.entity(entity).try_remove::<VisibilityRange>();
-            }
-            (None, Some(range)) => {
-                commands.entity(entity).try_insert(range);
-            }
-            (None, None) => {}
+    for (entity, class) in &parts {
+        let fade = wanted.fade(*class);
+        if fade == in_force.fade(*class) {
+            continue;
         }
+        commands
+            .entity(entity)
+            .queue_silenced(move |mut part: EntityWorldMut| fade::wear(&mut part, fade));
     }
     *in_force = wanted;
 }
@@ -488,7 +481,7 @@ mod tests {
     /// The cut a copy of `size_m` takes.
     fn cut(size_m: f32, setting_m: f32, fog_m: f32) -> Option<f32> {
         SizeClass::of(size_m)
-            .and_then(|class| DrawDistanceCuts::resolve(setting_m, fog_m).cut(class))
+            .and_then(|class| DrawDistanceCuts::resolve(setting_m, fog_m, 0.0).cut(class))
     }
 
     #[test]
@@ -536,7 +529,7 @@ mod tests {
                 f32::INFINITY,
             ] {
                 assert_eq!(
-                    DrawDistanceCuts::resolve(setting, fog),
+                    DrawDistanceCuts::resolve(setting, fog, cfg::SOFTNESS),
                     DrawDistanceCuts::default(),
                     "{setting} under {fog} m fog"
                 );
@@ -561,7 +554,7 @@ mod tests {
         for fog in FOGS {
             for setting in stops() {
                 for class in SizeClass::ALL {
-                    if let Some(at) = DrawDistanceCuts::resolve(setting, fog).cut(class) {
+                    if let Some(at) = DrawDistanceCuts::resolve(setting, fog, 0.0).cut(class) {
                         assert!(at >= fog.min(setting * class.factor()), "{at} {fog}");
                         assert!(at < fog + cfg::STEP_M || at <= setting * class.factor());
                     }
@@ -609,13 +602,11 @@ mod tests {
         assert_eq!(snapped_setting(f32::NAN), Some(cfg::DEFAULT_M));
     }
 
-    /// The WebGL2 guard, in the style of the hair one
-    /// (`a_hair_crossfade_would_quit_every_webgl2_client`): every range this
-    /// feature can make has zero margins, and all of them together - over
-    /// every slider stop, off-grid settings and fogs across the sanitizer's
-    /// range - are few enough to sit well inside Bevy's WebGL2 table.
+    /// However the slider and the fog are dragged, the parts are walked and
+    /// written anew for a few cuts only, each on the grid and each gone where
+    /// the cut says.
     #[test]
-    fn ranges_stay_webgl2_safe() {
+    fn the_cuts_are_few_and_on_the_grid() {
         let mut settings = stops();
         settings.extend((0..=900).map(|i| i as f32 * 0.5));
         let mut fogs: Vec<f32> = (10..=10_000).step_by(7).map(|f| f as f32).collect();
@@ -623,56 +614,21 @@ mod tests {
         let mut distinct = HashSet::new();
         for &setting in &settings {
             for &fog in &fogs {
-                let cuts = DrawDistanceCuts::resolve(setting, fog);
+                let cuts = DrawDistanceCuts::resolve(setting, fog, cfg::SOFTNESS);
                 for class in SizeClass::ALL {
-                    let Some(range) = cuts.range(class) else {
+                    let Some(fade) = cuts.fade(class) else {
                         continue;
                     };
-                    assert!(
-                        range.is_abrupt(),
-                        "a {class:?} range at {setting} m under {fog} m fog crossfades; \
-                         any margin compiles Bevy's dither shader, which quits every \
-                         WebGL2 client"
-                    );
-                    assert_eq!(range.start_margin, 0.0..0.0);
-                    assert!(!range.use_aabb);
-                    distinct.insert(range);
+                    assert_eq!(Some(fade.over_m()), cuts.cut(class));
+                    assert_eq!(fade.over_m() % cfg::STEP_M, 0.0);
+                    distinct.insert(fade);
                 }
             }
         }
-        // Every cut is on the grid, between one step and twice the last
-        // distance: at most 32 of them.
+        // Between one step and twice the last distance.
         let bound = (cfg::MAX_M * cfg::MEDIUM_MAX_M / cfg::SMALL_MAX_M / cfg::STEP_M) as usize;
         assert_eq!(bound, 32);
-        assert!(
-            distinct.len() <= bound,
-            "{} distinct ranges, the grid allows {bound}",
-            distinct.len()
-        );
-        // Half the table at most, and the hair's two tiers fit beside them
-        // with room to spare.
-        assert!(
-            distinct.len() <= cfg::WEBGL2_RANGE_SLOTS / 2,
-            "{} distinct ranges crowd a {}-slot table",
-            distinct.len(),
-            cfg::WEBGL2_RANGE_SLOTS
-        );
-
-        // The control: the same checks have to be able to FAIL. A margin of
-        // a metre is a crossfade, and an unsnapped setting mints a range per
-        // value.
-        let band = VisibilityRange {
-            start_margin: 0.0..0.0,
-            end_margin: 150.0..151.0,
-            use_aabb: false,
-        };
-        assert!(!band.is_abrupt());
-        let unsnapped: HashSet<VisibilityRange> = settings
-            .iter()
-            .filter(|s| **s >= cfg::MIN_M && **s <= cfg::MAX_M)
-            .map(|s| VisibilityRange::abrupt(0.0, *s))
-            .collect();
-        assert!(unsnapped.len() > bound);
+        assert!(distinct.len() <= bound, "{} of {bound}", distinct.len());
     }
 
     #[test]
@@ -715,6 +671,8 @@ mod ecs_tests {
     use std::collections::HashMap;
 
     use bevy::ecs::change_detection::Tick;
+
+    use bevy::camera::visibility::VisibilityRange;
 
     use super::*;
     use crate::pds::generator::{FaceKey, FaceOverride};
@@ -957,9 +915,13 @@ mod ecs_tests {
 
     fn end(part: &Part) -> Option<f32> {
         part.range.as_ref().map(|r| {
-            assert!(r.is_abrupt(), "a crossfading range quits WebGL2");
             assert_eq!(r.start_margin, 0.0..0.0);
-            r.end_margin.start
+            let softly = r.end_margin.start / r.end_margin.end;
+            // A sign's panel is drawn with Bevy's own material, and cannot fade.
+            let fades = part.generator != "sign";
+            let wanted = if fades { 1.0 - cfg::SOFTNESS } else { 1.0 };
+            assert!((softly - wanted).abs() < 0.01, "{softly} of {wanted}");
+            r.end_margin.end
         })
     }
 
@@ -1260,7 +1222,7 @@ mod ecs_tests {
                 SizeClass::Medium => 2.0 * cfg::DEFAULT_M,
             });
             assert_eq!(
-                range.as_ref().map(|r| r.end_margin.start),
+                range.as_ref().map(|r| r.end_margin.end),
                 want,
                 "a {size} m copy"
             );
@@ -1372,7 +1334,7 @@ mod ecs_tests {
         let mesh = meshes.add(Cuboid::new(1.9, 1.9, 1.9));
         let mut recorder = CopyRecorder::default();
         let mut world = World::new();
-        let cuts = DrawDistanceCuts::resolve(cfg::DEFAULT_M, 10_000.0);
+        let cuts = DrawDistanceCuts::resolve(cfg::DEFAULT_M, 10_000.0, cfg::SOFTNESS);
         let small = Some(cfg::DEFAULT_M);
         let medium = Some(2.0 * cfg::DEFAULT_M);
         // The first copy is grown by half, and measured at the generator's
@@ -1401,9 +1363,7 @@ mod ecs_tests {
             }
             queue.apply(&mut world);
             assert_eq!(world.get::<SizeClass>(part).copied(), class, "x{scale}");
-            let end = world
-                .get::<VisibilityRange>(part)
-                .map(|r| r.end_margin.start);
+            let end = world.get::<VisibilityRange>(part).map(|r| r.end_margin.end);
             assert_eq!(end, cut, "x{scale}");
         }
     }

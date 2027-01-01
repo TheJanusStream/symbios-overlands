@@ -842,6 +842,18 @@ pub fn frame_rate_app(
     keys: &[KeyCode],
     fps: f64,
 ) -> (App, Entity) {
+    frame_rate_app_with(record, at, water, keys, fps, |_| {})
+}
+
+/// [`frame_rate_app`] with whatever `more` puts into it.
+pub fn frame_rate_app_with(
+    record: &AvatarRecord,
+    at: Transform,
+    water: Option<f32>,
+    keys: &[KeyCode],
+    fps: f64,
+    more: impl FnOnce(&mut App),
+) -> (App, Entity) {
     let mut app = App::new();
     // Whole frames run avian's housekeeping too, which reads mesh events.
     app.add_plugins((
@@ -900,6 +912,7 @@ pub fn frame_rate_app(
             .chain(),
     )
     .add_systems(FixedLast, record_step_pose);
+    more(&mut app);
     let body = furnish(&mut app, record, at);
     app.finish();
     app.cleanup();
