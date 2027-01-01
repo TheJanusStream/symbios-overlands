@@ -669,11 +669,35 @@ impl Default for SovereignMaterialSettings {
     }
 }
 
+/// How much of its light's colour a lit room shows by day, when its light is out
+/// (#1782): a warm wall behind the glass, darker than the day outside, as a room seen
+/// through a window is.
+pub const ROOM_BY_DAY: f32 = 0.4;
+
 impl SovereignMaterialSettings {
     /// `true` when the whole struct equals its default - the wire-format
     /// skip predicate for prim `material` fields (#695).
     pub fn is_default(&self) -> bool {
         *self == Self::default()
+    }
+
+    /// Whether it is a window with a room behind it, as the catalogue makes one:
+    /// without a picture, lit with lamplight from dusk to dawn (#1782) and dark by
+    /// day, be it a room's own light at [`ROOM_BY_DAY`] of itself or glass.
+    ///
+    /// A lamp or a sign is as bright by day as its glow, a coloured pane glows in its
+    /// own colour, and the lamplit wall of a room that is there is a wall's colour by
+    /// day. A seeded world tints what it is given toward its own mood, so nothing here
+    /// asks for an exact colour.
+    pub fn lights_a_room(&self) -> bool {
+        let [red, green, blue] = self.emission_color.0;
+        let by_day = self.base_color.0.into_iter().fold(0.0, f32::max);
+        self.dusk_to_dawn
+            && self.emission_strength.0 > 0.0
+            && self.texture == SovereignTextureConfig::None
+            && red > green
+            && green > blue
+            && by_day < red * (ROOM_BY_DAY + 0.08)
     }
 
     /// Convert to the upstream PBR settings struct
@@ -705,6 +729,45 @@ impl SovereignMaterialSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A window is told from a lamp, a sign and a coloured pane by its colours
+    /// (#2172), also as it comes back from the wire.
+    #[test]
+    fn a_window_s_light_is_known_by_its_colours() {
+        let plain = |base: [f32; 3], glow: [f32; 3], roughness: f32| SovereignMaterialSettings {
+            base_color: Fp3(base),
+            emission_color: Fp3(glow),
+            emission_strength: Fp(1.5),
+            roughness: Fp(roughness),
+            dusk_to_dawn: true,
+            ..Default::default()
+        };
+        let lamplight = [1.0, 0.56, 0.20];
+        let room = plain(lamplight.map(|c| c * ROOM_BY_DAY), lamplight, 0.9);
+        let sky_glass = plain([0.13, 0.29, 0.38], lamplight, 0.1);
+        // As a seeded world tints one.
+        let tinted = plain([0.4182, 0.2663, 0.1586], [1.0, 0.52, 0.18], 0.23);
+        for window in [&room, &sky_glass, &tinted] {
+            assert!(window.lights_a_room());
+            let wire = serde_json::to_string(window).expect("serialises");
+            let back: SovereignMaterialSettings = serde_json::from_str(&wire).expect("reads");
+            assert!(back.lights_a_room(), "{wire}");
+        }
+        let lamp = plain(lamplight, lamplight, 0.4);
+        let coloured = plain([0.1, 0.3, 0.9], [0.1, 0.3, 0.9], 0.1);
+        let lit_wall = plain([0.62, 0.44, 0.24], lamplight, 0.9);
+        let by_day = SovereignMaterialSettings {
+            dusk_to_dawn: false,
+            ..room.clone()
+        };
+        let out = SovereignMaterialSettings {
+            emission_strength: Fp(0.0),
+            ..sky_glass
+        };
+        for other in [lamp, coloured, lit_wall, by_day, out] {
+            assert!(!other.lights_a_room(), "{other:?}");
+        }
+    }
 
     /// #957 wire discipline: the uv_transform knobs elide at their defaults
     /// (so every already-published material fingerprint is unchanged) and

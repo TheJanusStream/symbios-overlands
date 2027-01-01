@@ -23,6 +23,9 @@
 //! browser, to draw, and the buildings of the later theme sets have them by
 //! the hundred (#2117): one bath house alone was 3,256 drawn parts.
 //!
+//! What shows a room behind a window merges apart from what else wears its material,
+//! and that mesh is given its rooms (#2172, [`super::super::rooms`]).
+//!
 //! What stays a terminal of its own ([`merging`]): an alpha card, whose
 //! texture spans its face once; a material only one terminal wears, which
 //! merging would only copy; and what a node has past [`MERGE_MAX_BOXES`], or
@@ -37,6 +40,7 @@ use bevy::mesh::{Indices, Mesh, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::{Assets, Handle};
 
 use super::ShapeInstance;
+use crate::world_builder::rooms::{self, RoomKind};
 
 /// The vertices of a box as the mesher makes it: what a merged mesh is
 /// counted in ([`boxes`]).
@@ -87,6 +91,18 @@ pub(super) enum Merging {
     Anchored,
     /// With the mesher's own UVs, which wrap its texture round it.
     Wrapped,
+    /// Into a mesh of rooms behind windows (#2172).
+    Room(RoomKind),
+}
+
+impl Merging {
+    /// The rooms it goes to, if it does.
+    fn room(self) -> Option<RoomKind> {
+        match self {
+            Merging::Room(kind) => Some(kind),
+            _ => None,
+        }
+    }
 }
 
 /// How a terminal the mesher draws with `stretch_uvs` and `round_segments`
@@ -108,8 +124,8 @@ fn boxes(mesh: Option<&Mesh>) -> usize {
     })
 }
 
-/// A material slot and the terminals that wear it.
-type Slot = (Option<String>, Vec<usize>);
+/// A material slot, the rooms it shows (#2172), and the terminals that wear it.
+type Slot = ((Option<String>, Option<RoomKind>), Vec<usize>);
 
 /// The terminals that merge, by the material slot they wear, each slot of two
 /// or more, and what they are counted as together ([`boxes`]); its turned
@@ -127,15 +143,17 @@ fn slots_of(
             Merging::Wrapped if !turned => continue,
             _ => {}
         }
+        let room = merging[i].room();
         match slots
             .iter_mut()
-            .find(|(slot, _)| *slot == instance.material_id)
+            .find(|((slot, rooms), _)| *rooms == room && *slot == instance.material_id)
         {
             Some((_, members)) => members.push(i),
-            None => slots.push((instance.material_id.clone(), vec![i])),
+            None => slots.push(((instance.material_id.clone(), room), vec![i])),
         }
     }
-    slots.retain(|(_, members)| members.len() > 1);
+    // A room is drawn from a mesh made for it, be it the only one.
+    slots.retain(|((_, room), members)| room.is_some() || members.len() > 1);
     let all = slots
         .iter()
         .flat_map(|(_, members)| members)
@@ -178,7 +196,7 @@ pub(super) fn merge(
     }
     let slots = chosen;
     let mut parts = Vec::with_capacity(slots.len());
-    for (material_id, members) in slots {
+    for ((material_id, room), members) in slots {
         let mut merged = Merged::default();
         let boxes = members
             .iter()
@@ -199,8 +217,12 @@ pub(super) fn merge(
         for &i in &members {
             instances[i].merged = true;
         }
+        let mut mesh = merged.into_mesh();
+        if let Some(kind) = room {
+            rooms::furnish(&mut mesh, kind);
+        }
         parts.push(MergedPart {
-            mesh: meshes.add(merged.into_mesh()),
+            mesh: meshes.add(mesh),
             material_id,
             boxes,
         });
@@ -296,7 +318,7 @@ impl Merged {
             let ends = corners.map(|i| i as usize);
             let own = ends.map(|i| uvs[i]);
             let at = match how {
-                Merging::Wrapped => own,
+                Merging::Wrapped | Merging::Room(_) => own,
                 _ => anchored(ends.map(|i| placed[i]), own),
             };
             for (k, &v) in ends.iter().enumerate() {
@@ -635,6 +657,42 @@ mod tests {
         assert!(parts.is_empty(), "a node past the cap merges nothing");
         assert_eq!(starved, 0, "however much room it is given");
         assert!(many.iter().all(|i| !i.merged));
+    }
+
+    /// **A room behind a window merges apart** (#2172): from what else wears its
+    /// material, and be it the only one, into a mesh that holds its panes - each where
+    /// it stands in the house, so that two windows look into two rooms.
+    #[test]
+    fn the_rooms_merge_into_a_mesh_of_their_own() {
+        let mut meshes = Assets::<Mesh>::default();
+        let unit = meshes.add(box_mesh(Vec3::ONE));
+        let mut instances = vec![
+            instance(unit.clone(), 0.0, Some("RoomLit")),
+            instance(unit.clone(), 1.0, Some("RoomLit")),
+            instance(unit.clone(), 2.0, Some("RoomLit")),
+            instance(unit.clone(), 3.0, Some("ShopLit")),
+        ];
+        let [home, shop] = [RoomKind::Home, RoomKind::Shop].map(Merging::Room);
+        let merging = [home, home, Merging::Wrapped, shop];
+        let (parts, _) = merge(&mut instances, &merging, usize::MAX, &mut meshes);
+        let slots: Vec<(Option<&str>, usize)> = parts
+            .iter()
+            .map(|p| (p.material_id.as_deref(), p.boxes))
+            .collect();
+        assert_eq!(slots, [(Some("RoomLit"), 2), (Some("ShopLit"), 1)]);
+        let lots = |mesh: &Handle<Mesh>| -> std::collections::BTreeSet<u32> {
+            let mesh = meshes.get(mesh).expect("a mesh");
+            match mesh.attribute(Mesh::ATTRIBUTE_UV_1) {
+                Some(VertexAttributeValues::Float32x2(pairs)) => (pairs.iter())
+                    .filter(|pair| pair[0] > 0.0)
+                    .map(|pair| (pair[0] / rooms::STEP) as u32)
+                    .collect(),
+                _ => panic!("a mesh of rooms"),
+            }
+        };
+        // A unit box's four sides are panes, and two of the boxes' meet in one place.
+        assert_eq!(lots(&parts[0].mesh).len(), 7);
+        assert_eq!(lots(&parts[1].mesh).len(), 4);
     }
 
     /// **The turned ones give way first** (#2117): a turned terminal counts

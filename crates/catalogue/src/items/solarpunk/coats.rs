@@ -13,7 +13,8 @@
 //! more, and [`bind`](crate::items::util::bind) packs only the
 //! plain ones.
 
-use crate::items::util::{finish, textured, tile, tiles_per_metre, tint};
+use crate::items::street::lit_from_dusk;
+use crate::items::util::{finish, glow, textured, tile, tiles_per_metre, tint};
 use crate::pds::{
     Fp, Fp3, Fp64, SovereignCobblestoneConfig, SovereignForestFloorConfig,
     SovereignMaterialSettings, SovereignMossConfig, SovereignPlankConfig, SovereignShingleConfig,
@@ -127,7 +128,7 @@ impl From<Coat> for SovereignMaterialSettings {
             Coat::Water => finish([0.035, 0.34, 0.36], 0.06, 0.25),
             Coat::Copper => finish([0.78, 0.40, 0.20], 0.35, 0.65),
             Coat::Shade => finish([0.030, 0.032, 0.028], 0.95, 0.0),
-            Coat::Room => dusk(finish([0.70, 0.44, 0.17], 0.9, 0.0), LAMPLIGHT, 0.9),
+            Coat::Room => lit_from_dusk(glow(LAMPLIGHT, 1.3)),
         }
     }
 }

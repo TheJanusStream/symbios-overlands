@@ -55,6 +55,7 @@ use bevy::prelude::*;
 use crate::pds::GeneratorKind;
 
 use super::generator_cache::GeneratorCache;
+use super::rooms::RoomKind;
 use crate::mesher::{FacePlan, FaceTable};
 
 /// Entry ceiling per primitive cache. A room's distinct primitive geometries
@@ -106,6 +107,16 @@ pub fn prim_mesh_key(kind: &GeneratorKind, plan: &FacePlan) -> u64 {
     let mut hasher = DefaultHasher::new();
     geometry.hash(&mut hasher);
     plan.signature().hash(&mut hasher);
+    hasher.finish()
+}
+
+/// The mesh-cache key of the primitive keyed `mesh_key` where it shows a room behind a
+/// window (#2172): its mesh brings what the room is drawn from, which the same box in
+/// another material does without.
+pub(crate) fn furnished_key(mesh_key: u64, room: RoomKind) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    mesh_key.hash(&mut hasher);
+    room.hash(&mut hasher);
     hasher.finish()
 }
 

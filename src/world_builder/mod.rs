@@ -119,6 +119,7 @@ pub(crate) mod media_rebuild;
 pub mod particles;
 pub mod portal;
 pub mod prim_cache;
+pub(crate) mod rooms;
 mod shape;
 mod sign;
 pub mod spatial_audio;

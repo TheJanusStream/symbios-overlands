@@ -15,7 +15,8 @@ use std::f32::consts::TAU;
 use bevy_symbios_texture::encaustic::EncausticPattern;
 use bevy_symbios_texture::foliage::FoliageConfig;
 
-use crate::items::util::{finish, from_dusk, glow, leafage, textured, tint};
+use crate::items::street::lit_from_dusk;
+use crate::items::util::{finish, glow, leafage, textured, tint};
 use crate::pds::{
     Fp, Fp3, Fp64, SovereignAshlarConfig, SovereignBrickConfig, SovereignCorrugatedConfig,
     SovereignEncausticConfig, SovereignLavaConfig, SovereignMarbleConfig,
@@ -160,11 +161,7 @@ impl From<Coat> for SovereignMaterialSettings {
             Coat::Purple => finish([0.21, 0.028, 0.15], 0.8, 0.0),
             Coat::Lichen => finish([0.50, 0.36, 0.075], 0.95, 0.0),
             Coat::Flame => glow([1.0, 0.50, 0.13], 1.7),
-            Coat::Room => from_dusk(SovereignMaterialSettings {
-                emission_color: Fp3([1.0, 0.50, 0.16]),
-                emission_strength: Fp(0.9),
-                ..finish([0.13, 0.060, 0.035], 0.6, 0.0)
-            }),
+            Coat::Room => lit_from_dusk(glow([1.0, 0.50, 0.16], 1.3)),
             Coat::Water => finish([0.045, 0.34, 0.42], 0.06, 0.25),
         }
     }

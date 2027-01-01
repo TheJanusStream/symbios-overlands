@@ -40,6 +40,11 @@
 // lit room behind a window) takes its glow by how dark the drawn world is,
 // the block's `lights`: none by day, all of it at night.
 //
+// A mesh that brings a second pair of UVs holds the panes of rooms behind windows
+// (#2172, `ROOMS`): each pixel shows what its line of sight meets in there
+// (`rooms.wesl`), which neither stains nor rain reach. They are laid on first and
+// painted over.
+//
 // A part whose level of detail hands over to another, or ends, over a stretch
 // of distance (#2168, `FADES`) leaves out the samples the other takes
 // (`fade_common.wesl`).
@@ -59,6 +64,11 @@ import bevy_pbr::{
 
 @if(FADES)
 import super::fade_common::samples_drawn;
+
+@if(ROOMS)
+import super::rooms::{room_seen, ROOM_STEP};
+@if(ROOMS)
+import bevy_pbr::render::mesh_view_bindings::lights;
 
 @if(BINDLESS)
 import bevy_pbr::render::pbr_bindings::material_indices;
@@ -166,7 +176,7 @@ const STAIN_PATCH: f32 = 0.34;
 @if(WEATHERED)
 const STAIN_RUN: f32 = 0.30;
 // `crate::weathered::MOVES`, which a test pins.
-@if(WEATHERED)
+@if(WEATHERED || ROOMS)
 const MOVES: u32 = 1u;
 
 // The stain at `p` (m) on a surface that is a wall by `wall`, 0 to 1, where a
@@ -263,7 +273,7 @@ fn fragment(
     apply_decals(&pbr_input);
 
     // Its own derivative, taken before any branch, as derivatives must be.
-    @if(WEATHERED)
+    @if(WEATHERED || ROOMS)
     let pixel = length(fwidth(in.world_position.xyz));
     @if(WEATHERED)
     {
@@ -326,6 +336,52 @@ fn fragment(
             pbr_input.material.base_color = vec4<f32>(albedo, pbr_input.material.base_color.a);
             pbr_input.material.perceptual_roughness = rough;
         }
+    }
+
+    @if(ROOMS)
+    // A face of such a mesh that is no pane has nothing in its second pair.
+    if in.uv_b.x > 0.0 {
+        // The room's frame: to the viewer's right along the pane, up it, and out.
+        let out_of = normalize(in.world_normal);
+        let right = normalize(in.world_tangent.xyz);
+        let upward = cross(out_of, right);
+        let steps = floor(in.uv_b / ROOM_STEP);
+        let size = in.uv_b - steps * ROOM_STEP;
+        let place = vec2<f32>(in.uv.x - 0.5 * size.x, size.y - in.uv.y);
+        let into = -vec3<f32>(dot(pbr_input.V, right), dot(pbr_input.V, upward), dot(pbr_input.V, out_of));
+        var to_sun = vec3<f32>(0.0, 1.0, 0.0);
+        if lights.n_directional_lights > 0u {
+            to_sun = lights.directional_lights[0].direction_to_light;
+        }
+        let sun = vec3<f32>(dot(to_sun, right), dot(to_sun, upward), dot(to_sun, out_of));
+        // Each copy of a building furnishes its rooms for itself, but what moves keeps
+        // its furniture as it goes.
+        var lot = steps.x;
+        if (get_tag(in.instance_index) & MOVES) == 0u {
+            let stands = get_world_from_local(in.instance_index)[3].xyz;
+            lot += 256.0 * fract(dot(floor(stands.xz), vec2<f32>(0.1273, 0.3571)));
+        }
+        let seen = room_seen(place, size, lot, u32(steps.y), into, sun, pixel);
+
+        pbr_input.material.base_color = vec4<f32>(seen.albedo, 1.0);
+        // The lamp's light is paler than the glow of a whole window was, or nothing in
+        // the room would have a colour of its own.
+        let lamp = pbr_input.material.emissive.rgb;
+        let pale = mix(vec3<f32>(dot(lamp, vec3<f32>(0.3, 0.55, 0.15))), lamp, 0.62);
+        pbr_input.material.emissive = vec4<f32>(
+            pale * seen.albedo * 1.7 * seen.glow,
+            pbr_input.material.emissive.a,
+        );
+        pbr_input.material.perceptual_roughness = 1.0;
+        pbr_input.material.metallic = 0.0;
+        pbr_input.material.reflectance = vec3<f32>(0.0);
+        pbr_input.diffuse_occlusion = vec3<f32>(seen.sky);
+        pbr_input.specular_occlusion = 0.0;
+        // Where the sun does not come in the surface is turned from it, as far as it
+        // takes for it to get none.
+        let faces = right * seen.normal.x + upward * seen.normal.y + out_of * seen.normal.z;
+        let to = dot(faces, to_sun) * (1.0 - seen.sun);
+        pbr_input.N = normalize(faces - to_sun * (max(to, 0.0) + 0.001 * (1.0 - seen.sun)));
     }
 
     var out: Drawn;

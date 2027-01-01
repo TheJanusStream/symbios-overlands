@@ -544,6 +544,9 @@ const TUNNEL: Mesh = Mesh {
     uv1: true,
     ..PLAIN
 };
+/// The panes of rooms behind windows (`src/world_builder/shape/merge.rs`): a
+/// wall's, with each pane's size and lot as second UVs.
+const ROOMS: Mesh = TUNNEL;
 const COLOURED: Mesh = Mesh {
     colors: true,
     ..PLAIN
@@ -791,6 +794,19 @@ fn uses() -> Vec<Use> {
                     "DUSK_TO_DAWN",
                     "STANDARD_MATERIAL_NORMAL_MAP",
                 ]),
+                // The rooms behind windows (`rooms.wesl`): a house's, a copy's
+                // that fades, and one in a preview, which weathers not.
+                pipeline("rooms", Forward(GAME_CAMERA), ROOMS, Opaque).material(&[
+                    "WEATHERED",
+                    "DUSK_TO_DAWN",
+                    "ROOMS",
+                ]),
+                pipeline("rooms-fade", Forward(GAME_CAMERA), ROOMS, Opaque).material(&[
+                    "WEATHERED",
+                    "ROOMS",
+                    "FADES",
+                ]),
+                pipeline("rooms-bare", Forward(BARE_CAMERA), ROOMS, Opaque).material(&["ROOMS"]),
                 // A part whose level of detail fades (src/fade.rs).
                 pipeline("forward-fades", Forward(GAME_CAMERA), TANGENT, Opaque)
                     .material(&["WEATHERED", "FADES"]),

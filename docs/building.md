@@ -456,7 +456,7 @@ sources the build resolved (found with `cargo metadata`), under the def sets
 the game's pipelines ask for on the desktop and on both web bundles - the
 forward pass through the game camera and a bare one, the depth prepass,
 shadow maps with and without clipped-depth emulation, deferred, our
-`WEATHERED` and `DUSK_TO_DAWN` - and validates each composition with naga
+`WEATHERED`, `DUSK_TO_DAWN` and `ROOMS` - and validates each composition with naga
 as wgpu would, with no GPU. A WESL syntax error, an import that names no
 module, a type error or missing field only naga sees, a pipeline stage left
 without its entry point, a breakage only the WebGL2 defs reach, and a prepass

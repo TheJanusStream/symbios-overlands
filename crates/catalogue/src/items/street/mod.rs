@@ -98,7 +98,9 @@
 use std::collections::HashMap;
 
 use crate::items::util::{attach, footing, footing_rule, foundation_mat};
-use crate::pds::{Fp, Fp3, Generator, GeneratorKind, GrammarParams, SovereignMaterialSettings};
+use crate::pds::{
+    Fp, Fp3, Generator, GeneratorKind, GrammarParams, ROOM_BY_DAY, SovereignMaterialSettings,
+};
 use crate::seeded::{ProsperityBand, ThemeArchetype};
 use crate::{CatalogueEntry, Footprint, StructureRole};
 
@@ -427,11 +429,6 @@ pub(crate) const OPENINGS: [&str; 10] = [
     "Wall --> Extrude(WallD) I(\"Wall\")",
 ];
 
-/// How much of its light's colour a lit room shows by day, when its light
-/// is out (#1782): a warm wall behind the glass, darker than the day
-/// outside, as a room seen through a window is.
-pub(crate) const ROOM_BY_DAY: f32 = 0.4;
-
 /// `room`, a lit room behind a window, as one lit from dusk to dawn
 /// (#1782): its light on only while the world is dark, its colour by day
 /// [`ROOM_BY_DAY`] of its own. Every building's `RoomLit` is one - the
@@ -571,6 +568,10 @@ mod tests {
         assert!(room.emission_strength.0 > 0.0);
         assert_eq!(room.emission_color.0, glazing.room);
         assert_eq!(room.base_color.0, glazing.room.map(|c| c * ROOM_BY_DAY));
+        // By which the world knows it for a room, and a lamp for none (#2172).
+        assert!(room.lights_a_room());
+        let lamp = crate::items::util::glow(glazing.room, 1.5);
+        assert!(!lamp.lights_a_room() && !crate::items::util::from_dusk(lamp).lights_a_room());
         let shop = &materials["ShopLit"];
         assert!(!shop.dusk_to_dawn && shop.emission_strength.0 > 0.0);
         let dark = &materials["RoomDark"];

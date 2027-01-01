@@ -151,7 +151,9 @@ pub(super) fn draw_dusk_to_dawn_row(
             .checkbox(&mut m.dusk_to_dawn, "Glow from dusk to dawn")
             .on_hover_text(
                 "The emission shows only while the world is dark, as a lit room behind a \
-             window does: out by day, coming on at dusk. Off, it glows at every hour.",
+                 window does: out by day, coming on at dusk. Off, it glows at every hour. \
+                 A warm light on an upright face of 0.45 m or more that has no texture \
+                 and a dark base colour shows a furnished room behind it.",
             )
             .changed()
     {

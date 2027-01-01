@@ -619,6 +619,8 @@ fn placed(source: &Mesh, affine: Affine3A) -> Option<Mesh> {
             *t = [v.x, v.y, v.z, w];
         }
     }
+    // Each pane of a room knows only itself (#2172).
+    crate::world_builder::rooms::let_anew(&mut mesh, affine.translation.into());
     let indices: Vec<u32> = match mesh.try_indices_option().ok()? {
         Some(indices) => indices.iter().map(|i| i as u32).collect(),
         None => (0..mesh.count_vertices() as u32).collect(),

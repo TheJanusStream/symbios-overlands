@@ -303,6 +303,7 @@ pub use swell::{Swell, SwellTerm};
 pub use terrain::{
     SovereignGeneratorKind, SovereignMaterialConfig, SovereignSplatRule, SovereignTerrainConfig,
 };
+pub use texture::ROOM_BY_DAY;
 pub use texture::{
     SovereignAshlarConfig, SovereignAsphaltConfig, SovereignBarkConfig, SovereignBrickConfig,
     SovereignBroadleafConfig, SovereignCactusSkinConfig, SovereignChainLinkConfig,

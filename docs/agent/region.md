@@ -1395,6 +1395,19 @@ A forest is a few generators and a scatter placement each:
   colour by day 0.4 of its light's. Give it to a lit room or a lamp, not
   to a sign or a neon line meant to glow at noon. A sign, and anything an
   avatar wears or rides, glows at every hour whatever it says.
+- **A window shows a room** (#2172): walls, a floor, furniture and a lamp
+  behind it that shift as one walks past, drawn on one flat plane, so
+  nothing has to be built there. In a grammar the plane is a piece that
+  wears the slot `RoomLit`, `RoomDark` or `ShopLit` (shelves of goods, a
+  counter). Anywhere else it is a box without a texture that is lit from
+  dusk to dawn in a warm colour and is dark by day: a `base_color` of 0.4
+  of its `emission_color`, or the blue of glass. It has to stand
+  upright and measure 0.45 m or more each way; over 2.9 m high it is a hall
+  with piers and crates. Hang a window's frame and glazing bars in front of
+  it, 10 to 20 cm off. The room's colours are its own: of the material only
+  the light shows. A light that is greener or bluer than it is red gives a
+  bare room of no people's. A wall behind furniture you have built yourself
+  must not be one: give it a base colour of its own.
 - **A node can give off light** (#1921): `light` on any node is a real
   light every client draws, lighting the ground and parts round it - a glow
   alone (emission) lights nothing. `"light": {}` is a warm lamp: sRGB

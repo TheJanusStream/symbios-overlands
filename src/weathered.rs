@@ -293,7 +293,7 @@ impl MaterialExtension for WeatherExtension {
     fn specialize(
         _pipeline: &MaterialExtensionPipeline,
         descriptor: &mut RenderPipelineDescriptor,
-        _layout: &MeshVertexBufferLayoutRef,
+        layout: &MeshVertexBufferLayoutRef,
         key: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         let (mesh_key, key) = (key.mesh_key, key.bind_group_data);
@@ -304,6 +304,14 @@ impl MaterialExtension for WeatherExtension {
             if key.dusk_to_dawn {
                 fragment.shader_defs.push("DUSK_TO_DAWN".into());
             }
+        }
+        // A second pair of UVs is the rooms' own (#2172): no other mesh that wears
+        // this material brings one.
+        if layout.0.contains(Mesh::ATTRIBUTE_UV_1)
+            && layout.0.contains(Mesh::ATTRIBUTE_TANGENT)
+            && let Some(fragment) = descriptor.fragment.as_mut()
+        {
+            fragment.shader_defs.push("ROOMS".into());
         }
         // A part that fades (#2168) leaves pixels out, here and in the
         // depth prepass.

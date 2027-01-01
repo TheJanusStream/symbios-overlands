@@ -50,6 +50,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use avian3d::prelude::Collider;
+use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 use bevy_symbios_shape::cache::ShapeMeshCache as UpstreamShapeMeshCache;
 use symbios_shape::FaceProfile;
@@ -70,6 +71,7 @@ use super::grammar_budget::{
     Account, Cost, GrammarLedger, Paid, Reduced, STAND_IN_UNITS, TERMINAL_UNITS,
 };
 use super::material::spawn_procedural_material;
+use super::rooms::{self, RoomKind};
 
 mod merge;
 #[cfg(test)]
@@ -690,6 +692,19 @@ fn shape_geometry_fingerprint(def: &ShapeDef<'_>) -> u64 {
     for name in cards {
         h.field(name);
     }
+    // So is which slots show rooms, and what sort (#2172): their meshes bring what
+    // the rooms are drawn from. Left out when there are none.
+    let mut rooms: Vec<(&str, RoomKind)> = def
+        .materials
+        .iter()
+        .filter_map(|(name, s)| Some((name.as_str(), rooms::kind_of(Some(name), s)?)))
+        .collect();
+    rooms.sort_unstable_by_key(|(name, _)| *name);
+    for (name, kind) in rooms {
+        h.field("room");
+        h.field(name);
+        h.field(kind as u64);
+    }
     // Which terminals are turned is a geometry input too - a round shaft
     // and a square pier of identical size are different meshes. Sorted so
     // a re-ordered list reuses the same bake.
@@ -808,7 +823,10 @@ fn build_shape_geometry(
     for (terminal, bake) in model.terminals.iter().zip(&bakes) {
         let bake = bake.with_sides(sides);
         let mesh = upstream_cache.get_or_insert_with(bake.cache_key(), || meshes.add(bake.mesh()));
-        merging.push(merge::merging(bake.stretch_uvs, bake.round_segments));
+        merging.push(match room_behind(def, terminal, &bake) {
+            Some(kind) => merge::Merging::Room(kind),
+            None => merge::merging(bake.stretch_uvs, bake.round_segments),
+        });
         instances.push(ShapeInstance {
             transform: bake.transform,
             mesh,
@@ -828,6 +846,21 @@ fn build_shape_geometry(
         starved,
         paid,
     })
+}
+
+/// The room behind a window that `terminal` shows (#2172), if its slot is one's: on a
+/// straight box or a flat face, for a turned one has no panes and a tapered one leans.
+fn room_behind(
+    def: &ShapeDef<'_>,
+    terminal: &symbios_shape::Terminal,
+    bake: &TerminalBake<'_>,
+) -> Option<RoomKind> {
+    let straight = !matches!(bake.profile, FaceProfile::Taper(t) if *t > 0.0);
+    if !straight || bake.round_segments > 0 || bake.stretch_uvs {
+        return None;
+    }
+    let slot = terminal.material.as_ref()?.id.as_str();
+    rooms::kind_of(Some(slot), def.materials.get(slot)?)
 }
 
 /// What drawing a terminal is counted as (#2069): the triangles of its mesh, or
@@ -1170,6 +1203,12 @@ pub(super) fn spawn_shape_entity(
             .spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material), local))
             .id();
         ctx.commands.entity(parent).add_child(child);
+        if ctx.avatar_mode {
+            // A house that somebody is keeps its rooms as it walks about (#2172).
+            ctx.commands
+                .entity(child)
+                .insert(MeshTag::new(crate::weathered::MOVES));
+        }
         // A scattered copy's part takes its draw distance (#1480).
         ctx.note_part(child, mesh, &local);
         *ctx.entities_spawned = ctx.entities_spawned.saturating_add(1);

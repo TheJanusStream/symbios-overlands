@@ -17,7 +17,9 @@ use super::super::lsystem::spawn_lsystem_entity;
 use super::super::material::{spawn_procedural_material, spawn_water_body, spawn_water_volume};
 use super::super::particles::{snapshot_from_record, spawn_particle_emitter_entity};
 use super::super::portal::{portal_opening, spawn_portal_entity};
-use super::super::prim_cache::{CachedGroup, bound_capacity, get_and_touch, prim_mesh_key};
+use super::super::prim_cache::{
+    CachedGroup, bound_capacity, furnished_key, get_and_touch, prim_mesh_key,
+};
 use super::super::shape::spawn_shape_entity;
 use super::super::sign::spawn_sign_entity;
 use super::super::{
@@ -661,7 +663,16 @@ fn spawn_primitive_entity(
     // Content-addressed dedup (#918): every instance of a scattered prop
     // hashes identically, so a scatter of N cards shares one mesh handle and
     // one material handle instead of allocating N of each.
-    let mesh_key = prim_mesh_key(kind, &plan);
+    //
+    // One that shows a room behind a window (#2172) draws a mesh of its own beside
+    // the plain one of its shape. Not on an avatar, whose boxes are no house's.
+    let room = (plan.is_whole() && !ctx.avatar_mode)
+        .then(|| crate::world_builder::rooms::kind_of(None, parts.material))
+        .flatten();
+    let mesh_key = match room {
+        Some(room) => furnished_key(prim_mesh_key(kind, &plan), room),
+        None => prim_mesh_key(kind, &plan),
+    };
 
     // Avatar mode strips colliders unconditionally - the locomotion preset's
     // chassis collider is the only physics body on the avatar, and per-prim
@@ -685,6 +696,12 @@ fn spawn_primitive_entity(
         None => {
             let groups: Arc<[CachedGroup]> = build_primitive_groups(kind, &plan)
                 .into_iter()
+                .map(|mut g| {
+                    if let Some(kind) = room {
+                        crate::world_builder::rooms::furnish(&mut g.mesh, kind);
+                    }
+                    g
+                })
                 .map(|g| CachedGroup {
                     mesh: ctx.meshes.add(g.mesh),
                     faces: Arc::new(g.faces),
