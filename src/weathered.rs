@@ -161,10 +161,13 @@ pub struct WorldWeatherUniforms {
     /// How far the lights that show from dusk to dawn are on, 0 by day to
     /// 1 in the dark (#1782, `DrawnEnvironment::lights`).
     pub lights: f32,
+    /// How much of the sky's light a place under a roof lacks that no
+    /// daylight gets to (`ground_cover::daylight`, #2174): 0 in a region that
+    /// is indoors, whose light is already a room's.
+    pub dims: f32,
     /// Padding to a whole 16 bytes: WebGL2 lays a uniform block out std140,
     /// which rounds the block up so, and a buffer bound short of it fails
     /// the draw.
-    pub _pad0: f32,
     pub _pad1: f32,
     pub _pad2: f32,
 }
@@ -333,7 +336,8 @@ pub fn follow_world_weather(
     let wanted = wanted_weather(
         ground.map_or_else(Default::default, |g| g.0),
         cover.as_deref(),
-        drawn.map_or(0.0, |drawn| drawn.lights()),
+        drawn.as_deref().map_or(0.0, |drawn| drawn.lights()),
+        drawn.is_some_and(|drawn| drawn.inside.is_some()),
     );
     if *world == wanted {
         return;
@@ -370,11 +374,13 @@ pub fn mark_moving_parts(
 }
 
 /// What the world's parts draw under `ground`'s weather and `cover`'s
-/// shelter, their lights from dusk to dawn on by `lights`.
+/// shelter, their lights from dusk to dawn on by `lights`, in a region that
+/// is `indoors` or not.
 fn wanted_weather(
     ground: crate::terrain::GroundWeather,
     cover: Option<&crate::ground_cover::GroundCover>,
     lights: f32,
+    indoors: bool,
 ) -> WorldWeather {
     let (shelter, origin, texel, size) = match cover {
         Some(cover) => (
@@ -395,6 +401,11 @@ fn wanted_weather(
             shelter_texel: texel,
             shelter_size: size,
             lights,
+            dims: if indoors {
+                0.0
+            } else {
+                crate::config::terrain::daylight::DIMS
+            },
             ..Default::default()
         },
         shelter,
@@ -509,7 +520,7 @@ mod tests {
             ("shelter_texel", "f32"),
             ("shelter_size", "f32"),
             ("lights", "f32"),
-            ("_pad0", "f32"),
+            ("dims", "f32"),
             ("_pad1", "f32"),
             ("_pad2", "f32"),
         ]
@@ -561,6 +572,17 @@ mod tests {
             crate::config::terrain::ground_cover::SHELTER_CLEARANCE
         );
         assert!(SHADER.contains(&line), "weathered.wesl lacks `{line}`");
+    }
+
+    /// The ground under a roof is as dark as the floor laid on it (#2174).
+    #[test]
+    fn the_ground_s_dark_under_a_roof_is_the_parts() {
+        let ground = include_str!("../assets/shaders/splat.wesl");
+        let line = format!(
+            "const UNDER_A_ROOF: f32 = {:?};",
+            crate::config::terrain::daylight::DIMS
+        );
+        assert!(ground.contains(&line), "splat.wesl lacks `{line}`");
     }
 
     /// Whether a material weathers, and whether its glow shows from dusk to
@@ -616,6 +638,7 @@ mod tests {
             mask: CoverMask::open(frame.cover_texels as usize, texel, origin),
             built: CoverMask::open(frame.cover_texels as usize, texel, origin),
             shelter: add(),
+            daylight: Vec::new(),
             shelter_map: ShelterMap::open(frame.cover_texels as usize, texel, origin),
             weight_layer: None,
             lakes: None,

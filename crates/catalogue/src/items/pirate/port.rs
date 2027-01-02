@@ -86,13 +86,30 @@ pub(in crate::items) fn sentry_box(
 pub(in crate::items) fn window(
     at: [f32; 3],
     yaw: f32,
+    size: [f32; 2],
+    shutters: Option<Coat>,
+) -> Vec<Generator> {
+    let light = slab([size[0], size[1], 0.05], [0.0, 0.0, -0.008], room_light());
+    let mut parts = open_window(at, yaw, size, shutters);
+    parts.extend(carried(vec![light], at, quat_y(yaw), 1.0));
+    parts
+}
+
+/// The same before a hole in the wall, with a room behind it instead of a
+/// light: bars and no glass, as the coast is warm.
+pub(in crate::items) fn open_window(
+    at: [f32; 3],
+    yaw: f32,
     [w, h]: [f32; 2],
     shutters: Option<Coat>,
 ) -> Vec<Generator> {
-    let light = slab([w, h, 0.05], [0.0, 0.0, -0.008], room_light());
     let mut parts = vec![
         slab([0.045, h, 0.05], [0.0, 0.0, -0.030], CREAM),
-        slab([w + 0.34, 0.10, 0.20], [0.0, -h / 2.0 - 0.05, -0.07], CREAM),
+        slab(
+            [w + 0.34, 0.10, 0.20],
+            [0.0, -h / 2.0 - 0.045, -0.07],
+            CREAM,
+        ),
         slab([w + 0.30, 0.13, 0.15], [0.0, h / 2.0 + 0.06, -0.055], CREAM),
     ];
     for u in [-1.0, 1.0] {
@@ -120,9 +137,7 @@ pub(in crate::items) fn window(
             }
         }
     }
-    let mut parts = stamped(parts, at, quat_y(yaw));
-    parts.extend(carried(vec![light], at, quat_y(yaw), 1.0));
-    parts
+    stamped(parts, at, quat_y(yaw))
 }
 
 /// An arch of dressed stones round an opening `2 * r` wide that springs at

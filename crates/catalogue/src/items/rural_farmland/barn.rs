@@ -1,15 +1,21 @@
 //! Barn - the Rural/Farmland landmark (#972). A gambrel barn in barn red on
 //! fieldstone, its eaves flared like a skirt, a lone star as big as a wagon
 //! in its gable, a hex sign over either window, a louvred turret with a
-//! turning cock. One door stands open on the hay floor and the lamp is lit.
-//! Along one side the cows look out of their half doors, on the other a dry
+//! turning cock. One door stands open on the hay floor, the other runs back
+//! for who comes (#2174); the lamps are lit by day as well, a table is laid
+//! between two bales, and whoever farms here is about. Along one side the cows look out of their half doors, on the other a dry
 //! wall keeps the geese in, or out. The back has its own star, for the
 //! fields.
 
+use std::f32::consts::PI;
+
+use crate::items::indoors::{Joinery, OVER, burning, keeper, slid};
 use crate::items::solarpunk::plants::{Garden, Plant};
 use crate::items::util::{
-    attach, bind, bind_walls, cushion, firm, footing, nest, quat_x, slab, tipped,
+    attach, bind_walls, boss, carried, cushion, firm, footing, id_quat, nest, plus, quat_x, quat_y,
+    seat, slab, tipped,
 };
+use crate::making::bind_tight;
 use crate::pds::Generator;
 use crate::seeded::ThemeArchetype;
 use crate::{CatalogueEntry, Footprint, StructureRole};
@@ -53,6 +59,10 @@ impl CatalogueEntry for Barn {
             clearance: 14.0,
             min_spawn_dist: 45.0,
         }
+    }
+
+    fn walk_in(&self) -> Option<f32> {
+        Some(FLOOR - OVER)
     }
 
     fn build(&self, _local_did: &str) -> Generator {
@@ -189,20 +199,20 @@ fn front() -> Vec<Generator> {
         small.extend(window.of([e * 3.20, 2.20, Z0], -0.005));
         // Above the pent: a sign over each window.
         let turn = if e < 0.0 { Hex::Rosette } else { Hex::Compass };
-        parts.extend(bind(turn.sign(
+        parts.extend(turn.sign(
             0.66,
             [e * 3.05, EAVE + 1.02, Z0 - 0.02],
             [Coat::Milk, Coat::Indigo],
             [Coat::Gold, Coat::Milk, Coat::Red],
-        )));
+        ));
     }
     // The star.
-    parts.extend(bind(Block::LoneStar.board(
+    parts.extend(Block::LoneStar.board(
         1.28,
         [0.0, EAVE + 1.92, Z0 - 0.02],
         [Coat::Milk, Coat::Indigo],
         [Coat::Red, Coat::Gold, Coat::Milk],
-    )));
+    ));
     // The hay door in the peak, its hood and its beam.
     let sill = EAVE + 3.40;
     small.push(slab(
@@ -253,7 +263,7 @@ fn front() -> Vec<Generator> {
         [0.0, RIDGE - 0.60, Z0 - 0.80],
         [Coat::Shakes(CEDAR), Coat::Milk],
     ));
-    parts.extend(bind(small));
+    parts.extend(small);
     parts.push(cushion(
         [0.44, 0.26, 0.20],
         [1.0, 0.7],
@@ -264,7 +274,8 @@ fn front() -> Vec<Generator> {
     parts
 }
 
-/// The doors on their rail, one run wide open, and the ramp up to them.
+/// The doors on their rail, one run wide open and one that runs back for who
+/// comes, and the ramp up to them.
 fn doors() -> Vec<Generator> {
     let mut parts = Vec::new();
     let z = Z0 - 0.09;
@@ -279,25 +290,29 @@ fn doors() -> Vec<Generator> {
     };
     // Seen from the road: the left one has run back, the right one is shut.
     parts.extend(one(DOOR + 0.98));
-    parts.extend(one(-DOOR / 2.0));
+    let wheels = |xs: [f32; 2]| {
+        xs.into_iter().flat_map(move |x| {
+            [
+                rod(
+                    [x, HEAD + 0.13, z - 0.055],
+                    [x, HEAD + 0.13, z - 0.10],
+                    [0.075; 2],
+                    Coat::Iron,
+                ),
+                slab([0.06, 0.30, 0.02], [x, HEAD - 0.02, z - 0.085], Coat::Iron),
+            ]
+        })
+    };
+    parts.extend(wheels([2.1, 3.2]));
+    let mut shut = one(-DOOR / 2.0);
+    let boards = shut.remove(0);
+    shut.extend(wheels([-0.2, -1.5]));
+    let shut = slid(boards, -DOOR - 0.13, bind_tight(shut));
     parts.push(slab(
-        [4.0 * DOOR + 0.30, 0.09, 0.06],
-        [0.85, HEAD + 0.08, z - 0.01],
+        [4.0 * DOOR + 2.0, 0.09, 0.06],
+        [0.0, HEAD + 0.08, z - 0.01],
         Coat::Iron,
     ));
-    for x in [2.1f32, 3.2, -0.2, -1.5] {
-        parts.push(rod(
-            [x, HEAD + 0.13, z - 0.055],
-            [x, HEAD + 0.13, z - 0.10],
-            [0.075; 2],
-            Coat::Iron,
-        ));
-        parts.push(slab(
-            [0.06, 0.30, 0.02],
-            [x, HEAD - 0.02, z - 0.085],
-            Coat::Iron,
-        ));
-    }
     for e in [-1.0f32, 1.0] {
         parts.push(slab(
             [0.16, HEAD - FLOOR + 0.02, 0.20],
@@ -306,11 +321,70 @@ fn doors() -> Vec<Generator> {
         ));
     }
     let mut parts = bind_walls(parts);
+    parts.push(shut);
     // The bank up to the hay floor: a wagon drives in.
     parts.push(firm(tipped(
         slab([3.7, 0.30, 2.06], [0.0, 0.035, Z0 - 0.92], Coat::Fieldstone),
         quat_x(-0.145),
     )));
+    parts
+}
+
+/// What is on the hay floor for who comes in: a plank table between two
+/// bales with the mid-day bread on it, the lamp over it, and the farmer.
+fn table() -> Vec<Generator> {
+    let joinery = Joinery {
+        board: Coat::Oak.into(),
+        leg: Coat::Grey.into(),
+        pad: None,
+    };
+    let at = [-2.75, FLOOR + 0.02, -4.55];
+    let mut parts = carried(joinery.table([1.70, 0.76, 0.72]), at, id_quat(), 1.0);
+    for e in [-1.0f32, 1.0] {
+        let z = at[2] + e * 0.74;
+        parts.extend(bale([1.50, 0.46, 0.48], [at[0], at[1] + 0.23, z], 0.0));
+        let turn = if e < 0.0 { PI } else { 0.0 };
+        parts.extend(carried(
+            vec![seat([0.0; 3], 2)],
+            [at[0], at[1] + 0.46, z],
+            quat_y(turn),
+            1.0,
+        ));
+    }
+    let on = |x: f32, y: f32, z: f32| plus(at, [x, 0.76 + y, z]);
+    parts.push(rod(
+        on(0.10, 0.0, 0.0),
+        on(0.10, 0.10, 0.0),
+        [0.15; 2],
+        Coat::Gold,
+    ));
+    parts.push(boss(
+        [0.15, 0.075, 0.095],
+        [6, 12],
+        on(-0.42, 0.055, 0.05),
+        Coat::Crust,
+    ));
+    parts.push(slab([0.44, 0.02, 0.26], on(-0.42, 0.01, 0.05), Coat::Grey));
+    parts.push(rod(
+        on(0.52, 0.0, 0.1),
+        on(0.52, 0.24, 0.1),
+        [0.085, 0.065],
+        Coat::Indigo,
+    ));
+    for [x, z] in [[0.34, -0.18], [-0.16, 0.22]] {
+        parts.push(rod(
+            on(x, 0.0, z),
+            on(x, 0.10, z),
+            [0.035, 0.042],
+            Coat::Milk,
+        ));
+    }
+    parts.push(keeper(
+        [0.6, FLOOR, -3.0],
+        1.2,
+        ThemeArchetype::RuralFarmland,
+        0xBA_17,
+    ));
     parts
 }
 
@@ -355,7 +429,7 @@ fn inside() -> Vec<Generator> {
         0.46,
         Coat::Oak,
     ));
-    parts.extend(bind(small));
+    parts.extend(small);
     // The mow: loose hay to the beams, squares before it.
     parts.push(firm(slab(
         [2.0 * W - 0.36, 3.3, 3.2],
@@ -389,12 +463,18 @@ fn inside() -> Vec<Generator> {
         [2.55, FLOOR, -4.6],
         Coat::Hay,
     ));
-    parts.extend(bind(pitchfork(
+    parts.extend(pitchfork(
         [2.0, FLOOR + 0.3, -5.1],
         [1.62, FLOOR + 1.62, -5.6],
-    )));
-    // It hangs from the cross beam, over whoever stacks.
-    parts.extend(lantern([1.55, 3.22, -3.4], 0.08, None));
+    ));
+    // Two may sit down on the squares that have none on them.
+    for x in [-0.95f32, 2.35] {
+        parts.push(seat([x, FLOOR + 0.48, -1.15], 1));
+    }
+    // One hangs from the cross beam, over whoever stacks, one over the table.
+    parts.extend(burning(lantern([1.55, 3.22, -3.4], 0.08, Some(2.3))));
+    parts.extend(burning(lantern([-2.35, 3.0, -4.55], 0.10, Some(1.6))));
+    parts.extend(table());
     parts
 }
 
@@ -507,7 +587,7 @@ fn stalls() -> Vec<Generator> {
             parts.extend(cow_looking_out([STALL - 0.06 + 0.42, 1.52, z], 90.0));
         }
     }
-    parts.extend(bind(small));
+    parts.extend(small);
     parts
 }
 
@@ -550,8 +630,8 @@ fn sides() -> Vec<Generator> {
         [0.0, FLOOR + 3.18, Z1 + 0.05],
         Coat::Milk,
     ));
-    let mut parts = bind(small);
-    parts.extend(bind(back(
+    let mut parts = small;
+    parts.extend(back(
         Block::Sawtooth.board(
             0.88,
             [0.0; 3],
@@ -559,7 +639,7 @@ fn sides() -> Vec<Generator> {
             [Coat::Red, Coat::Indigo, Coat::Milk],
         ),
         [0.0, EAVE + 2.75, Z1 + 0.02],
-    )));
+    ));
     parts.push(firm(slab(
         [3.4, 0.22, 0.9],
         [0.0, 0.07, Z1 + 0.42],
@@ -584,7 +664,7 @@ fn yard() -> Vec<Generator> {
             Coat::Grey,
         )));
     }
-    parts.extend(bind(small));
+    parts.extend(small);
     for (i, (x, band, flower)) in [
         (-3.80, Coat::Red, Coat::Milk),
         (-3.26, Coat::Indigo, Coat::Gold),
@@ -619,7 +699,6 @@ fn yard() -> Vec<Generator> {
     ));
     parts.extend(stood(goose(Goose::Walking), [W + 1.35, 0.0, -4.9], 20.0));
     parts.extend(stood(goose(Goose::Grazing), [W + 1.85, 0.0, -2.8], 75.0));
-    parts.extend(stood(goose(Goose::Watching), [-1.35, 0.0, Z0 - 2.75], 25.0));
     parts.extend(stood(hen(true), [STALL - 0.85, 0.0, -2.0], 80.0));
     let corn = [[W + 1.25, 0.0, 1.6], [-5.55, 0.0, Z0 + 0.55]];
     let mut bed = Garden::new(0xBA44).sides(4);
@@ -696,7 +775,7 @@ fn build_tree() -> Generator {
     parts.extend(yard());
     // The lamp under the pent roof, over the way in.
     parts.extend(lantern([0.95, EAVE - 0.50, Z0 - 0.80], 0.22, Some(3.6)));
-    let mut root = nest(root, bind(parts));
+    let mut root = nest(root, bind_tight(parts));
     // Chaff on the evening air before the hay door.
     attach(
         &mut root,

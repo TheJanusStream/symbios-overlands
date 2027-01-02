@@ -32,6 +32,36 @@ pub mod ground_cover {
     pub const SHELTER_CLEARANCE: f32 = 0.5;
 }
 
+/// How much daylight gets in under a roof (`crate::ground_cover::daylight`,
+/// #2174).
+pub mod daylight {
+    /// A roof no more than this over the ground (m) is none: a table, a bench,
+    /// a car.
+    pub const ROOM_M: f32 = 1.9;
+    /// How high over the floor light is felt (m): a head's height, over the
+    /// tables and the counters.
+    pub const HEAD_M: f32 = 1.4;
+    /// How far off what stands in the way of the light is still in its way (m).
+    pub const REACH_M: f32 = 14.0;
+    /// The same straight up, where a roof is a roof however high it is.
+    pub const OVERHEAD_M: f32 = 150.0;
+    /// What a wall in the daylight counts for, where the sky itself is 1.
+    pub const A_LIT_WALL: f32 = 0.6;
+    /// Roofs this near the eye (m) are felt and drawn first.
+    pub const NEAR_M: f32 = 70.0;
+    /// How long a frame feels for (ms).
+    pub const A_FRAME_MS: f32 = 0.7;
+    /// How much of the sky's light a place without any daylight lacks. Not all
+    /// of it: a room's own walls send back what little there is, and nobody
+    /// is to stand in the dark.
+    pub const DIMS: f32 = 0.86;
+    /// How far an eye opens up where there is no daylight at all (stops), and
+    /// how long it takes to open and to shut (s, to a third of the way left).
+    pub const EYE_STOPS: f32 = 1.7;
+    pub const EYE_OPENS_S: f32 = 0.9;
+    pub const EYE_SHUTS_S: f32 = 0.35;
+}
+
 pub mod crags;
 pub mod far;
 

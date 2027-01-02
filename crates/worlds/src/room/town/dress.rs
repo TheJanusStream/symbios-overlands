@@ -24,6 +24,14 @@ use crate::seeded::{Aspect, Recipe};
 /// The dice of the dressing, apart from the plan's.
 const DRESS_SALT: u64 = 0xD2E5_5000_2117_0002;
 
+/// The dice of the house one walks into: dice of its own, or every settlement
+/// would be another one for it, also where there is none.
+const WALK_IN_SALT: u64 = 0xD2E5_5000_2174_0003;
+
+/// How far the ground may fall under that house (m): its steps reach down
+/// further than this.
+const WALK_IN_FALLS: f32 = 0.6;
+
 /// How far age darkens a wall, as a share of what a fire does to one: a
 /// ruin is of clean stone, and its shape says that it is one.
 pub const MOST_STAIN: f32 = 0.25;
@@ -35,6 +43,10 @@ const MOST_VARIANTS: usize = 9;
 /// How many buildings of the Catalogue stand beside the landmark at the most:
 /// each is 60 KB of a record and two hundred parts.
 const MOST_BUILDINGS: usize = 3;
+
+/// The smallest a house one walks into is drawn: its door is one to stoop at
+/// under that.
+const LEAST_ROOM: f32 = 0.95;
 
 /// What the landmark, the buildings and the arrival may weigh in a record
 /// (bytes): what is left of 700 KB beside the houses, the small things, a
@@ -301,6 +313,32 @@ pub fn dress(
     let mut pool = style.buildings(land.kind);
     let mut left: Vec<&Stand> = town.stands.iter().collect();
     let mut buildings = Vec::new();
+    // Before them all one house that somebody can walk into (#2174), unless
+    // the landmark is one.
+    if style.landmark.entry.walk_in().is_none() {
+        let mut roll = Roll::new(recipe.seed_of(Aspect::Place) ^ WALK_IN_SALT);
+        let seed = roll.seed();
+        let open = |entry: &dyn CatalogueEntry, stand: &Stand| {
+            let radius = ground_radius(entry, LEAST_ROOM);
+            entry.walk_in().is_some()
+                && radius <= stand.room
+                && probe.footprint(stand.frame.at, radius).relief <= WALK_IN_FALLS
+        };
+        let first = left
+            .iter()
+            .position(|stand| pool.iter().any(|entry| open(*entry, stand)));
+        if let Some(at) = first {
+            let stand = left.remove(at);
+            let fitting: Vec<usize> = (0..pool.len()).filter(|&i| open(pool[i], stand)).collect();
+            if let Some(i) = roll.weighted(&fitting, |_| 1) {
+                let entry = pool.remove(i);
+                spent += weight(entry);
+                room_left = MOST_WEIGHT.saturating_sub(spent);
+                let scale = (stand.room / ground_radius(entry, 1.0)).min(1.0);
+                buildings.push(member(entry, stand, scale, seed));
+            }
+        }
+    }
     let mut empty = Vec::new();
     while !left.is_empty() && !pool.is_empty() && buildings.len() < MOST_BUILDINGS {
         let stand = left.remove(0);

@@ -12,7 +12,7 @@ use std::f32::consts::{FRAC_1_SQRT_2, FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 use crate::items::util::{
     bind, blade, carried, cuboid_tapered_xz, firm, id_quat, limb, nest, number, plus, prim, quat_y,
-    quat_z,
+    quat_z, slab,
 };
 use crate::pds::{Fp3, Fp4, Generator, GeneratorKind, SovereignMaterialSettings};
 
@@ -40,6 +40,9 @@ pub(in crate::items) enum Ends {
     Gablet(f32, f32),
     /// Two slopes only.
     Gable,
+    /// The front slope alone, its upper edge on the origin against a wall: a
+    /// long eave, with nothing behind the wall it hangs on.
+    Lean,
 }
 
 /// What stands at the ends of a ridge.
@@ -107,8 +110,13 @@ impl Roof {
         match self.ends {
             Ends::Hip => [self.run, 0.0],
             Ends::Gablet(deep, out) => [deep, out],
-            Ends::Gable => [0.0, 0.0],
+            Ends::Gable | Ends::Lean => [0.0, 0.0],
         }
+    }
+
+    /// Whether its slopes end in the plane of a gable, straight up.
+    fn plain(&self) -> bool {
+        matches!(self.ends, Ends::Gable | Ends::Lean)
     }
 
     /// The climb `[a, b]` of `a s + b s^2`, and how fast the corners' lift
@@ -171,7 +179,7 @@ impl Roof {
         let sag = |from: f32, to: f32| b * (to - from).powi(2) / 2.0 + 0.08;
         let foot = self.over * 0.8;
         let (first, inset) = match self.ends {
-            Ends::Gable => (self.run, 0.0),
+            Ends::Gable | Ends::Lean => (self.run, 0.0),
             _ => (deep.max(foot + 0.1), 1.0),
         };
         let low = self.foot();
@@ -189,8 +197,25 @@ impl Roof {
                 id_quat(),
             ))
         };
-        let root = core(sole, low, high, lean);
         let mut parts = Vec::new();
+        let root = if self.ends == Ends::Lean {
+            // A beam on the wall, and a board under the slope for the rest.
+            let under = |s: f32| self.height(s, far) - 0.12;
+            let sunk = sag(foot, self.run) - 0.08;
+            parts.push(firm(bar(
+                [0.0, under(foot) - sunk, -sole[1]],
+                [0.0, under(self.run) - sunk, 0.0],
+                [2.0 * sole[0], 0.05],
+                self.frame,
+            )));
+            firm(slab(
+                [2.0 * sole[0], 0.20, 0.12],
+                [0.0, self.top() - 0.34, -0.06],
+                self.frame,
+            ))
+        } else {
+            core(sole, low, high, lean)
+        };
         if let Ends::Gablet(deep, _) = self.ends {
             let top = self.top() - sag(deep, self.run);
             let foot = high - 0.04;
@@ -226,8 +251,11 @@ impl Roof {
         };
         let steps = (run / 0.95).ceil().clamp(2.0, 5.0);
         let felt = format!("pow(max(0,1-c/{}),2)", n(reach));
-        let mut faces = vec![[w, d, 1.0, 0.0, 1.0], [w, d, 0.0, 1.0, 1.0]];
-        if self.ends != Ends::Gable {
+        let mut faces = vec![[w, d, 1.0, 0.0, 1.0]];
+        if self.ends != Ends::Lean {
+            faces.push([w, d, 0.0, 1.0, 1.0]);
+        }
+        if !self.plain() {
             let r = FRAC_1_SQRT_2;
             faces.extend([[d, w, r, r, 0.0], [d, w, r, -r, 0.0]]);
         }
@@ -242,9 +270,9 @@ impl Roof {
         let whole = match self.ends {
             Ends::Hip => "f>2".to_string(),
             Ends::Gablet(..) => format!("f==1&&c>{}", n(deep - out)),
-            Ends::Gable => "f==1".to_string(),
+            Ends::Gable | Ends::Lean => "f==1".to_string(),
         };
-        let short = if self.ends == Ends::Gable { run } else { deep };
+        let short = if self.plain() { run } else { deep };
         let mut rules = vec![
             format!(
                 "Lot-->Size({},1,1) Split(X){{{}}}",
@@ -429,7 +457,7 @@ impl Roof {
 
     /// The ridge down one corner's line, on all four.
     fn hips(&self) -> Vec<Generator> {
-        if self.ends == Ends::Gable {
+        if self.plain() {
             return Vec::new();
         }
         let [w, d] = self.half;
@@ -563,11 +591,11 @@ impl Roof {
         let [deep, out] = match self.ends {
             Ends::Hip => return Vec::new(),
             Ends::Gablet(deep, out) => [deep, out],
-            Ends::Gable => [0.0, 0.0],
+            Ends::Gable | Ends::Lean => [0.0, 0.0],
         };
         let [w, d] = self.half;
         let far = self.reach.max(w);
-        let gable = self.ends == Ends::Gable;
+        let gable = self.plain();
         let from = if gable { 0.0 } else { deep - out + 0.02 };
         // One slope's boards, in the plane of the gable: from the peak down.
         let steps = ((self.run - from) / 0.6).ceil().max(3.0);
@@ -623,7 +651,9 @@ impl Roof {
             };
             // Turned half round, a slope that looked back looks to the front.
             let half_turn = quat_y(PI);
-            all.extend(carried(back.clone(), [e * edge, 0.0, 0.0], id_quat(), 1.0));
+            if self.ends != Ends::Lean {
+                all.extend(carried(back.clone(), [e * edge, 0.0, 0.0], id_quat(), 1.0));
+            }
             // A hair aside, or the two would share their sides at the peak.
             let at = [e * edge + 0.003, 0.0, 0.0];
             all.extend(carried(front.clone(), at, half_turn, 1.0));
@@ -734,7 +764,7 @@ impl Roof {
         let [deep, out] = self.sides();
         let [coat, edge] = self.straw();
         let mut parts = Vec::new();
-        if self.ends != Ends::Gable {
+        if !self.plain() {
             let end = deep - out + 0.05;
             for (e, f) in [(1.0, 1.0), (1.0, -1.0), (-1.0, -1.0), (-1.0, 1.0)] {
                 let line: Vec<[f32; 4]> = (0..=5)

@@ -92,10 +92,12 @@ pub use first_person::{CameraView, FirstPerson, OrbitHold};
 // The render tool's `--first-person` (#1745), which is native only.
 #[cfg(not(target_arch = "wasm32"))]
 pub use first_person::{EyeMount, rest_eye_line};
+/// What stands fast in the world, for whoever looks or walks past it.
+pub use under_a_roof::Solids;
 // What a roof does with the camera (#2109), for the agent's picture and the
 // render tool, both native only.
 #[cfg(not(target_arch = "wasm32"))]
-pub use under_a_roof::{Sight, Solids, UnderARoof, head_and_rise};
+pub use under_a_roof::{Sight, UnderARoof, head_and_rise};
 
 pub struct CameraPlugin;
 

@@ -126,6 +126,7 @@ impl Slide {
                     (-gale, gale)
                 }
                 SlideTerm::Waves { .. } => (-WAVES_REACH_M, WAVES_REACH_M),
+                SlideTerm::Opens { by, .. } => (by.0.min(0.0), by.0.max(0.0)),
                 SlideTerm::Unknown => (0.0, 0.0),
             };
             if near.is_finite() && far.is_finite() {
@@ -226,6 +227,18 @@ pub enum SlideTerm {
         #[serde(default = "default_waves_span")]
         span: Fp,
     },
+    /// Stand aside while somebody is near (#2174): moved `by` metres along the
+    /// axis while somebody is within `near` metres of the part's own place, and
+    /// back there when nobody is - a turn's
+    /// [`SpinTerm::Opens`](super::spin::SpinTerm::Opens) along a rail. A
+    /// sliding door, a shutter that goes up.
+    #[serde(rename = "network.symbios.slide.opens")]
+    Opens {
+        #[serde(default = "default_opens_by")]
+        by: Fp,
+        #[serde(default = "super::spin::default_opens_near")]
+        near: Fp,
+    },
 
     #[serde(other, skip_serializing)]
     Unknown,
@@ -234,11 +247,13 @@ pub enum SlideTerm {
 impl SlideTerm {
     /// The kind names the editor offers, in its order, each with a fresh
     /// term of that kind.
-    pub const KINDS: [&'static str; 6] = ["Swing", "Wobble", "Wind", "Bounce", "Belt", "Waves"];
+    pub const KINDS: [&'static str; 7] = [
+        "Swing", "Wobble", "Wind", "Bounce", "Belt", "Waves", "Opens",
+    ];
 
     /// A fresh term of the kind [`Self::label`] names, at values that show
     /// it working: a buoy's bob, a drone's hover, a hanging sign's drift, a
-    /// ball's hop, a slow conveyor, a rowing boat on the water.
+    /// ball's hop, a slow conveyor, a rowing boat on the water, a sliding door.
     pub fn fresh(kind: &str) -> Option<Self> {
         Some(match kind {
             "Swing" => Self::Swing {
@@ -264,6 +279,10 @@ impl SlideTerm {
             "Waves" => Self::Waves {
                 span: default_waves_span(),
             },
+            "Opens" => Self::Opens {
+                by: default_opens_by(),
+                near: super::spin::default_opens_near(),
+            },
             _ => return None,
         })
     }
@@ -277,6 +296,7 @@ impl SlideTerm {
             Self::Bounce { .. } => "Bounce",
             Self::Belt { .. } => "Belt",
             Self::Waves { .. } => "Waves",
+            Self::Opens { .. } => "Opens",
             Self::Unknown => "Unknown",
         }
     }
@@ -293,6 +313,7 @@ impl SlideTerm {
             Self::Bounce { height, period, .. } => height.0 != 0.0 && period.0 > 0.0,
             Self::Belt { speed, length, .. } => speed.0 != 0.0 && length.0 > 0.0,
             Self::Waves { .. } => true,
+            Self::Opens { by, near } => by.0 != 0.0 && near.0 > 0.0,
             Self::Unknown => false,
         }
     }
@@ -306,6 +327,10 @@ impl SlideTerm {
 
 fn default_belt_length() -> Fp {
     Fp(2.0)
+}
+
+fn default_opens_by() -> Fp {
+    Fp(0.95)
 }
 
 fn default_waves_span() -> Fp {

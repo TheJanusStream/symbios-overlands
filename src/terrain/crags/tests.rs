@@ -338,6 +338,7 @@ fn rock_stands_round_the_eye() {
             mask: open.clone(),
             built: open.clone(),
             shelter: Handle::default(),
+            daylight: Vec::new(),
             shelter_map: ShelterMap::open(size, texel, Vec2::splat(-frame.half)),
             weight_layer: None,
             lakes: None,

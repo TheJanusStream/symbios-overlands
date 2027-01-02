@@ -24,12 +24,17 @@ enum Piece {
     Bench,
     /// A stool at a table, with no room between the two for anybody.
     Stool,
+    /// A long table with a bench for three on either side (#2174), whose middle is
+    /// so far along from the place one sits down on.
+    Long(f32),
+    /// A cushion on the edge of a pit with a hearth in it (#2174).
+    Pit,
 }
 
 impl Piece {
     fn slug(self) -> &'static str {
         match self {
-            Self::Air | Self::Bench => "bench",
+            Self::Air | Self::Bench | Self::Long(_) | Self::Pit => "bench",
             Self::Stool => "square_chess_table",
         }
     }
@@ -49,9 +54,44 @@ impl Piece {
                 (Vec3::new(-0.64, 0.225, 0.0), Collider::cylinder(0.18, 0.45)),
                 (Vec3::new(0.64, 0.225, 0.0), Collider::cylinder(0.18, 0.45)),
             ],
+            Self::Long(along) => {
+                let x = AT.x + along;
+                let bench = |z: f32| (Vec3::new(x, 0.43, z), Collider::cuboid(2.3, 0.055, 0.34));
+                let table = Collider::cuboid(2.6, 0.05, 0.8);
+                vec![
+                    bench(AT.y),
+                    (Vec3::new(x, 0.745, AT.y - 0.68), table),
+                    bench(AT.y - 1.36),
+                ]
+            }
+            Self::Pit => {
+                let [half_x, half_z] = [0.98, 0.86];
+                let (x, z) = (AT.x + 0.46, AT.y - 0.14 - half_z);
+                let mat = |x: f32, z: f32, wide: f32, deep: f32| {
+                    let shape = Collider::cuboid(wide, MATS, deep);
+                    (Vec3::new(x, MATS / 2.0, z), shape)
+                };
+                let hearth = Collider::cuboid(1.02, 0.60, 0.78);
+                vec![
+                    (Vec3::new(x, 0.30, z), hearth),
+                    mat(x, z + half_z + 1.5, 8.0, 3.0),
+                    mat(x, z - half_z - 1.5, 8.0, 3.0),
+                    mat(x - half_x - 1.5, z, 3.0, 2.0 * half_z),
+                    mat(x + half_x + 1.5, z, 3.0, 2.0 * half_z),
+                ]
+            }
         }
     }
+
+    /// How high the floor is round it.
+    fn floor(self) -> f32 {
+        if matches!(self, Self::Pit) { MATS } else { 0.0 }
+    }
 }
+
+/// Where the bench's first place is, and mats as high as its board but for a cushion.
+const AT: Vec2 = Vec2::new(-0.3, -0.04);
+const MATS: f32 = 0.38;
 
 /// Somebody before a seat, in the game's own frames.
 struct Sitter {
@@ -84,7 +124,7 @@ impl Sitter {
             .build("did:plc:sitter");
         let place = Seats::of_piece(&bench, Transform::IDENTITY)[0];
         let (hung, body) = stood_by_the_game(record.clone());
-        let at = Transform::from_xyz(from.x, -hung.translation.y, from.y)
+        let at = Transform::from_xyz(from.x, piece.floor() - hung.translation.y, from.y)
             .looking_to(Vec3::new(-from.x, 0.0, -from.y), Vec3::Y);
         let (mut app, chassis) = frame_rate_app_with(record, at, None, &[], fps, |app| {
             app.add_plugins(bevy_symbios_avatar::AvatarPlugin)
@@ -305,6 +345,97 @@ fn one_sits_down_at_a_table_and_gets_up_again() {
             assert!(gone >= least, "{who} {leaves:?}: {gone:.2} m away");
             println!("{who} {leaves:?}: {gone:.2} m away");
         }
+    }
+}
+
+/// At a long table one gets to a place on its bench over the bench and along it, to
+/// the middle one as to the one at its end (#2174), and away from it again.
+#[test]
+fn one_sits_down_at_a_long_table() {
+    for (along, from, leaves) in [
+        (0.0, Vec2::new(0.2, 1.0), KeyCode::KeyA),
+        (0.0, Vec2::new(-0.5, 0.7), KeyCode::KeyD),
+        (-0.6, Vec2::new(1.1, 0.1), KeyCode::KeyD),
+        (-0.6, Vec2::new(0.9, -0.6), KeyCode::KeyA),
+        (0.6, Vec2::new(-1.2, 0.5), KeyCode::KeyW),
+    ] {
+        let record = super::footing_tests::person();
+        let mut it = Sitter::new(&record, from, 60.0, Piece::Long(along));
+        let mut stood = 0.0;
+        for _ in 0..90 {
+            stood = it.frame().at.y;
+        }
+        let place = it.place;
+        it.app.world_mut().resource_mut::<SitDown>().ask(place);
+        let mut through = 0.0;
+        for k in 0..60 * 6 {
+            let f = it.frame();
+            let at = format!("{along} from {from}, {k} frames on, at {}", f.at);
+            assert!(f.through >= through, "{at}: up again from {through}");
+            assert!(f.speed < 2.0, "{at}: thrown at {} m/s", f.speed);
+            assert!((f.at.y - stood).abs() < 0.06, "{at}: not on the floor");
+
+            through = f.through;
+        }
+
+        assert!(through >= 1.0, "{along} from {from}: down {through}");
+        it.app
+            .world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(leaves);
+        let mut last = Vec3::ZERO;
+        for k in 0..60 * 4 {
+            let f = it.frame();
+            let at = format!("{along}, {leaves:?}, {k} frames on, at {}", f.at);
+            assert!(f.speed < 7.0, "{at}: thrown at {} m/s", f.speed);
+            assert!((f.at.y - stood).abs() < 0.25, "{at}: not on the floor");
+            last = f.at;
+        }
+        let gone = last.xz().distance(place.before);
+        assert!(gone > 1.0, "{along}, {leaves:?}: {gone:.2} m away");
+    }
+}
+
+/// Onto a cushion on the edge of a pit one sits down from the mats, with one's feet in
+/// the pit (#2174), and walks out of it again.
+#[test]
+fn one_sits_down_on_the_edge_of_a_pit() {
+    for (from, leaves) in [
+        (Vec2::new(-0.3, 0.7), KeyCode::KeyA),
+        (Vec2::new(0.4, 0.3), KeyCode::KeyD),
+    ] {
+        let record = super::footing_tests::person();
+        let mut it = Sitter::new(&record, from, 60.0, Piece::Pit);
+        assert!(it.place.at.xz().distance(AT) < 0.01, "{}", it.place.at);
+        let mut stood = 0.0;
+        for _ in 0..90 {
+            stood = it.frame().at.y;
+        }
+        let place = it.place;
+        it.app.world_mut().resource_mut::<SitDown>().ask(place);
+        let (mut through, mut last) = (0.0, Vec3::ZERO);
+        for k in 0..60 * 6 {
+            let f = it.frame();
+            let at = format!("from {from}, {k} frames on, at {}", f.at);
+            assert!(f.through >= through, "{at}: up again from {through}");
+            assert!(f.speed < 3.0, "{at}: thrown at {} m/s", f.speed);
+            (through, last) = (f.through, f.at);
+        }
+
+        assert!(through >= 1.0, "from {from}: down {through} at {last}");
+        assert!((stood - last.y - MATS).abs() < 0.04, "{last}: in the pit");
+        it.app
+            .world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(leaves);
+        for k in 0..60 * 4 {
+            let f = it.frame();
+            let at = format!("{leaves:?}, {k} frames on, at {}", f.at);
+            assert!(f.speed < 7.0, "{at}: thrown at {} m/s", f.speed);
+            last = f.at;
+        }
+        let gone = last.xz().distance(place.before);
+        assert!(gone > 1.0, "{leaves:?}: {gone:.2} m away at {last}");
     }
 }
 

@@ -8,8 +8,8 @@
 //! it is on the crowns, the gate, the garage and the bus shelter.
 //!
 //! Two prosperity registers share that one identity: the established kit
-//! ([`CITY_BAND`]) and the inner city's ([`CITY_POOR`]): [`tenement`],
-//! [`corner_store`], [`trash_bags`].
+//! ([`CITY_BAND`]), its [`corner_cafe`] to walk into, and the inner city's
+//! ([`CITY_POOR`]): [`tenement`], [`corner_store`], [`trash_bags`].
 //!
 //! What a part is finished in is a `Coat` of `coats`; what the pieces share
 //! beyond their walls - sunbursts, globes, eagles, flags, cats - is in
@@ -22,6 +22,7 @@
 //! [`parked_car`] and some pieces of other themes are finished in them.
 
 mod coats;
+pub mod corner_cafe;
 pub mod dumpster;
 pub mod gateway;
 pub mod glass_skyscraper;

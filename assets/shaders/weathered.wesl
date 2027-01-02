@@ -91,8 +91,10 @@ struct WorldWeather {
     shelter_size: f32,
     // How far the lights that show from dusk to dawn are on, 0 to 1.
     lights: f32,
+    // How much of the sky's light a place under a roof lacks that no daylight
+    // gets to.
+    dims: f32,
     // To a whole 16 bytes, as WebGL2's std140 block is.
-    _pad0: f32,
     _pad1: f32,
     _pad2: f32,
 }
@@ -133,6 +135,60 @@ fn open_sky(p: vec3<f32>, up: f32) -> f32 {
     let gradient = sqrt(max(1.0 - up * up, 0.0)) / abs(up);
     let allowed = SHELTER_CLEARANCE + gradient * weather.shelter_texel * 0.7072;
     return select(1.0, 0.0, top - p.y > allowed);
+}
+
+// The share of the sky's light that reaches a surface at `p` facing `n` under a
+// roof (#2174, `ground_cover::daylight`): 1 in the open. The map says it for each
+// of its texels, a metre across, and a wall is thinner than that. So a wall asks
+// before itself, `BEFORE_A_WALL` off: its inside asks the room and its outside
+// the street. What lies flat asks where it is, and takes the word of the roofed
+// texels about it alone: the open one behind the wall is none of its business.
+// But where hardly one of them is roofed it is the pavement before the wall, and
+// the room behind it is none of its own. Texels nobody can stand in say nothing
+// (below 0).
+@if(WEATHERED)
+const BEFORE_A_WALL: f32 = 0.85;
+@if(WEATHERED)
+fn daylight(p: vec3<f32>, n: vec3<f32>) -> f32 {
+    if weather.shelter_size < 1.0 || weather.dims <= 0.0 {
+        return 1.0;
+    }
+    let level = length(n.xz);
+    let wall = smoothstep(0.55, 0.8, level);
+    let at = p.xz + n.xz / max(level, 1e-4) * (BEFORE_A_WALL * wall);
+    let g = (at - weather.shelter_origin) / weather.shelter_texel - 0.5;
+    if any(g < vec2<f32>(0.0)) || any(g >= vec2<f32>(weather.shelter_size - 1.0)) {
+        return 1.0;
+    }
+    let low = floor(g);
+    let f = g - low;
+    // A roof does not stand under itself: its top is the map's at the middle of a
+    // texel, and its own slope takes a surface some way under that.
+    let slope = min(level / max(abs(n.y), 0.05), 3.0) * (1.0 - wall);
+    let clear = SHELTER_CLEARANCE + slope * weather.shelter_texel * 0.7072;
+    let open = mix(0.02, 1.0, wall);
+    var light = 0.0;
+    var met = 0.0;
+    var roofed = 0.0;
+    for (var k = 0; k < 4; k++) {
+        let step = vec2<f32>(f32(k & 1), f32(k >> 1u));
+        let told = textureLoad(shelter, vec2<i32>(low + step), 0);
+        let near = mix(1.0 - f, f, step);
+        let share = near.x * near.y + 1e-4;
+        if told.g - p.y <= clear {
+            light += share * open;
+            met += share * open;
+        } else if told.b >= 0.0 {
+            light += share * told.b;
+            met += share;
+            roofed += share;
+        }
+    }
+    if met <= 0.0 {
+        return 1.0;
+    }
+    let before = (1.0 - wall) * (1.0 - smoothstep(0.0, 0.3, roofed));
+    return 1.0 - weather.dims * (1.0 - light / met) * (1.0 - before);
 }
 
 // Slow stains (#2095): what a texture's tile cannot hold, since it would
@@ -382,6 +438,13 @@ fn fragment(
         let faces = right * seen.normal.x + upward * seen.normal.y + out_of * seen.normal.z;
         let to = dot(faces, to_sun) * (1.0 - seen.sun);
         pbr_input.N = normalize(faces - to_sun * (max(to, 0.0) + 0.001 * (1.0 - seen.sun)));
+    }
+
+    // Under a roof the sky sends less light, and a gloss has less of it to mirror.
+    @if(WEATHERED) {
+        let day = daylight(in.world_position.xyz, pbr_input.world_normal);
+        pbr_input.diffuse_occlusion *= day;
+        pbr_input.specular_occlusion *= day;
     }
 
     var out: Drawn;

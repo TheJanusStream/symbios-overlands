@@ -706,10 +706,25 @@ pub fn bind(parts: Vec<Generator>) -> Vec<Generator> {
     bound(parts, false)
 }
 
+/// `parts` with what is stamped more than once side by side: [`bind`] then
+/// writes its rules in one book and not in each. What is no drawing comes
+/// first, and either keeps its order.
+pub fn side_by_side(mut parts: Vec<Generator>) -> Vec<Generator> {
+    fn stamp(part: &Generator) -> &str {
+        match &part.kind {
+            GeneratorKind::Shape { grammar_source, .. } => grammar_source,
+            _ => "",
+        }
+    }
+    parts.sort_by(|a, b| stamp(a).cmp(stamp(b)));
+    parts
+}
+
 /// [`bind`] with the rules of every book, and of every drawing that hangs on
 /// a part, in fewer bytes ([`tight`](mod@crate::making::tight)). The books are fuller for
 /// it, and there are fewer.
 pub fn bind_tight(parts: Vec<Generator>) -> Vec<Generator> {
+    let parts = side_by_side(parts);
     let long = |part: &Generator| match &part.kind {
         GeneratorKind::Shape { grammar_source, .. } => grammar_source.len(),
         _ => 0,

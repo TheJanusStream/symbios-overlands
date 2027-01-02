@@ -102,6 +102,11 @@ impl Sanitize for SpinTerm {
                 // points counts, and a zero one turns nothing.
                 *facing = Fp3(facing.0.map(|v| clamp_finite(v, -1.0, 1.0, 0.0)));
             }
+            SpinTerm::Opens { turn, near } => {
+                let most = limits::MAX_OPENS_TURN_DEG;
+                clamp(turn, -most, most, 0.0);
+                clamp(near, 0.0, limits::MAX_OPENS_NEAR_M, 0.0);
+            }
             SpinTerm::Unknown => {}
         }
     }
@@ -146,8 +151,9 @@ mod tests {
                     gain: Fp(99.0),
                     period: Fp(0.0),
                 },
-                SpinTerm::Wind {
-                    amplitude: Fp(-400.0),
+                SpinTerm::Opens {
+                    turn: Fp(-400.0),
+                    near: Fp(99.0),
                 },
                 SpinTerm::Vane {
                     facing: Fp3([2.0, f32::NAN, -0.25]),
@@ -165,8 +171,9 @@ mod tests {
                     gain: Fp(limits::MAX_LEAN_GAIN),
                     period: Fp(limits::MIN_SWING_PERIOD_S),
                 },
-                SpinTerm::Wind {
-                    amplitude: Fp(-limits::MAX_WIND_AMPLITUDE_DEG),
+                SpinTerm::Opens {
+                    turn: Fp(-limits::MAX_OPENS_TURN_DEG),
+                    near: Fp(limits::MAX_OPENS_NEAR_M),
                 },
                 SpinTerm::Vane {
                     facing: Fp3([1.0, 0.0, -0.25]),

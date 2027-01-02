@@ -472,7 +472,9 @@ pub(crate) fn build_member_generator(
 /// is drawn ([`SettlementMember::ground_radius`](crate::SettlementMember::ground_radius)).
 /// Sunk [`MEMBER_SINK`] below the snap so
 /// foundations bite into slopes instead of leaving daylight gaps under the
-/// downhill edge.
+/// downhill edge - and one that can be walked into no deeper than its floor
+/// allows (`CatalogueEntry::walk_in`, #2174), or the grass would stand in its
+/// room.
 ///
 /// Where the member's tree `draws_a_grammar`, the placement carries the
 /// member's grammar seed (#1505), which every Shape node in the tree draws
@@ -487,10 +489,13 @@ pub(super) fn member_placement(
 ) -> Placement {
     // libm's (#1132): a member's yaw is derived, and every peer writes it.
     let half_yaw = member.yaw_rad * 0.5;
+    let sink = crate::catalogue::by_slug(member.slug)
+        .and_then(|entry| entry.walk_in())
+        .map_or(MEMBER_SINK, |deep| (deep * member.scale).min(MEMBER_SINK));
     Placement::Absolute {
         generator_ref,
         transform: TransformData {
-            translation: Fp3([member.offset[0], -MEMBER_SINK, member.offset[1]]),
+            translation: Fp3([member.offset[0], -sink, member.offset[1]]),
             rotation: Fp4([0.0, libm::sinf(half_yaw), 0.0, libm::cosf(half_yaw)]),
             scale: Fp3([1.0, 1.0, 1.0]),
         },

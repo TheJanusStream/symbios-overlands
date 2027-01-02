@@ -9,7 +9,7 @@
 //! washing dries.
 
 use crate::items::util::{
-    carried, firm, limb, quat_mul, quat_x, quat_y, slab, thrown, turning, windblown,
+    carried, centred, firm, limb, quat_mul, quat_x, quat_y, slab, thrown, turning, windblown,
 };
 use crate::pds::Generator;
 use crate::seeded::ThemeArchetype;
@@ -110,7 +110,12 @@ fn washing([x, y, z]: [f32; 3], long: f32) -> Vec<Generator> {
         hung(0.29, [0.10, 0.34], Coat::Gold),
         hung(0.41, [0.34, 0.66], Coat::RedCloth),
     ];
-    parts.push(turning(line, [1.0, 0.0, 0.0], windblown(7.0), cloths));
+    parts.push(turning(
+        centred(line),
+        [1.0, 0.0, 0.0],
+        windblown(7.0),
+        cloths,
+    ));
     parts
 }
 

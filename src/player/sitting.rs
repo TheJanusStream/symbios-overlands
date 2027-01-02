@@ -302,6 +302,7 @@ mod tests {
             looks: Vec2::X,
             before: Vec2::new(4.46, 1.0),
             lies: None,
+            in_a_row: false,
         };
         let mut app = App::new();
         app.insert_resource(Time::<Fixed>::from_duration(STEP))

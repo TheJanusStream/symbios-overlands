@@ -2465,7 +2465,8 @@ mod tests {
     }
 
     /// Round every seat of the catalogue there is room to stand for whoever goes to it,
-    /// so near that nothing of the piece holds them from there on (#2170).
+    /// where they are asked to sit down and so near that nothing of the piece holds them
+    /// from there on (#2170, #2174).
     #[test]
     fn there_is_room_by_every_seat_of_the_catalogue() {
         use crate::life::seats::{Place, Seats};
@@ -2498,8 +2499,7 @@ mod tests {
             let slug = entry.slug();
             let without = app
                 .world_mut()
-                .run_system_once(move |query: SpatialQuery| {
-                    // Their feet well over the floor, whose own plate is no matter.
+                .run_system_once(move |query: SpatialQuery, solids: crate::camera::Solids| {
                     let body = Collider::capsule(0.28, 1.5 - 2.0 * 0.28);
                     let is_free = |at: Vec3| {
                         let filter = SpatialQueryFilter::default();
@@ -2507,17 +2507,30 @@ mod tests {
                             .shape_intersections(&body, at, Quat::IDENTITY, &filter)
                             .is_empty()
                     };
+                    // How high the floor is, or the ground where there is none.
+                    let floor = |at: Vec3| {
+                        let off = solids.off(at, Dir3::NEG_Y, at.y.max(0.0));
+                        off.map_or(0.0, |off| at.y - off)
+                    };
                     let mut without = Vec::new();
-                    for place in &places {
-                        let by = Vec3::new(place.before.x, place.at.y + 0.45, place.before.y);
-                        let has_room = (0..=14).any(|ring| {
+                    // A seat alone has nothing under it, and is there to be put on something.
+                    for place in places.iter().filter(|place| place.at.y > 0.1) {
+                        let by = Vec3::new(place.before.x, place.at.y + 0.3, place.before.y);
+                        let round = |k: i32, n: f32| {
+                            Quat::from_rotation_y(k as f32 * std::f32::consts::TAU / n) * Vec3::X
+                        };
+                        let has_room = (0..=21).any(|ring| {
                             (0..24).any(|k| {
-                                let way =
-                                    Quat::from_rotation_y(k as f32 * std::f32::consts::TAU / 24.0)
-                                        * Vec3::X;
-                                let off = way * (0.05 * ring as f32);
-                                let ahead = (by + off).xz() - place.at.xz();
-                                ahead.dot(place.looks) > 0.0 && is_free(by + off)
+                                let at = by + round(k, 24.0) * (0.05 * ring as f32);
+                                let feet = at.with_y(floor(at));
+                                // On no bench.
+                                let level = (0..4).all(|k| {
+                                    (floor(at + round(k, 4.0) * 0.2) - feet.y).abs() < 0.05
+                                });
+                                // Their feet well over it, whose own plate is no matter.
+                                level
+                                    && is_free(feet + Vec3::Y * 0.9)
+                                    && place.offers(feet, &solids).is_some()
                             })
                         });
                         if !has_room {
@@ -2531,6 +2544,58 @@ mod tests {
         }
         assert!(seen > 20, "{seen} places");
         assert!(none.is_empty(), "no room by {none:#?}");
+    }
+
+    /// One is asked to sit down on a bench with a back from before it and from its
+    /// side, not from behind; on the bench of a long table from behind as well; and on
+    /// a stool, which might be a chair, from all sides but that (#2174).
+    #[test]
+    fn a_seat_is_offered_over_no_back() {
+        use crate::life::seats::{Place, Seats};
+        use bevy::ecs::system::RunSystemOnce;
+        for (slug, at, over) in [
+            ("bench", 0.0, false),
+            ("harbour_tavern", 0.5, true),
+            ("square_chess_table", 0.0, false),
+        ] {
+            let piece = crate::catalogue::by_slug(slug)
+                .expect("a piece")
+                .build("did:plc:sitter");
+            let places: Vec<Place> = Seats::of_piece(&piece, Transform::IDENTITY);
+            let place = *places.iter().find(|place| place.at.y > at).expect("a seat");
+            let mut record = test_record(0);
+            record.generators.insert("piece".into(), piece);
+            record.placements.push(Placement::Absolute {
+                generator_ref: "piece".into(),
+                transform: TransformData::default(),
+                snap_to_terrain: false,
+                avoid_water: false,
+                avoid_water_clearance: Fp(0.0),
+                seed: None,
+                params: Default::default(),
+                size: Default::default(),
+            });
+            let mut app = compile_app_with_physics(record);
+            settle(&mut app);
+            for _ in 0..4 {
+                app.update();
+            }
+            let offers = move |ahead: f32, beside: f32| {
+                let off = place.looks * ahead + place.looks.perp() * beside;
+                let feet = Vec3::new(place.at.x + off.x, place.at.y - 0.45, place.at.z + off.y);
+                move |solids: crate::camera::Solids| place.offers(feet, &solids).is_some()
+            };
+            let world = app.world_mut();
+            let mut asks = |ahead, beside| {
+                world
+                    .run_system_once(offers(ahead, beside))
+                    .expect("the query runs")
+            };
+            assert!(asks(0.5, 0.0), "{slug}: from before it");
+            assert!(asks(0.1, 0.8), "{slug}: from its side");
+            assert_eq!(asks(-0.6, 0.0), over, "{slug}: from behind");
+            assert!(!asks(2.2, 0.0), "{slug}: from afar");
+        }
     }
 
     /// A half (#2101) stands where the world draws its node: in a house

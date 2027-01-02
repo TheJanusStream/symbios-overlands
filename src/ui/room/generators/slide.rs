@@ -345,6 +345,33 @@ fn draw_term(ui: &mut egui::Ui, term: &mut SlideTerm, max_dim: f32, dirty: &mut 
                  it rests. On dry ground it lies still.",
             );
         }
+        SlideTerm::Opens { by, near } => {
+            grid_number(
+                ui,
+                "Opens by",
+                by,
+                -max_dim..=max_dim,
+                0.01,
+                " m",
+                "How far it moves along the axis. Negative moves it the other way.",
+                dirty,
+            );
+            grid_number(
+                ui,
+                "For who is within",
+                near,
+                0.0..=limits::MAX_OPENS_NEAR_M,
+                0.05,
+                " m",
+                "How near somebody has to come for it to open.",
+                dirty,
+            );
+            weak(
+                ui,
+                "Moves aside as somebody comes near, and back behind them. It is \
+                 never solid, open or shut.",
+            );
+        }
         SlideTerm::Unknown => {
             unrecognised_value_line(ui, "slide term", Some("it moves nothing here"));
         }
@@ -408,6 +435,7 @@ fn term_help(kind: &str) -> &'static str {
         "Bounce" => "Hop and land again: a bouncing ball, a hopping frog.",
         "Belt" => "Ride along and start again: crates on a conveyor.",
         "Waves" => "Lie on the waves: a moored boat, a buoy, a raft.",
+        "Opens" => "Move aside when somebody comes near: a sliding door, a shutter.",
         _ => "",
     }
 }

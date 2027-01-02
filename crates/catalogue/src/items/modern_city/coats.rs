@@ -11,6 +11,7 @@
 //! A surface with a texture leaves its base colour white and lets the
 //! texture carry the colour, for a base colour multiplies its texture.
 
+use bevy_symbios_texture::encaustic::EncausticPattern;
 use bevy_symbios_texture::foliage::FoliageConfig;
 use bevy_symbios_texture::metal::MetalStyle;
 
@@ -18,9 +19,10 @@ use crate::items::street::lit_from_dusk;
 use crate::items::util::{finish, glow, leafage, textured, tint};
 use crate::pds::{
     Fp, Fp3, Fp64, SovereignAshlarConfig, SovereignBrickConfig, SovereignConcreteConfig,
-    SovereignCorrugatedConfig, SovereignCreviceDirt, SovereignGravelConfig,
-    SovereignMaterialSettings, SovereignMetalConfig, SovereignPaversConfig, SovereignPlankConfig,
-    SovereignRoofTileConfig, SovereignTextureConfig, SovereignWeatheringConfig,
+    SovereignCorrugatedConfig, SovereignCreviceDirt, SovereignEncausticConfig,
+    SovereignGravelConfig, SovereignMaterialSettings, SovereignMetalConfig, SovereignPaversConfig,
+    SovereignPlankConfig, SovereignRoofTileConfig, SovereignTextureConfig,
+    SovereignWeatheringConfig,
 };
 
 /// The warm light of a room, a globe or a marquee.
@@ -261,6 +263,24 @@ pub(super) fn gravel(color: [f32; 3]) -> SovereignMaterialSettings {
             color_dark: Fp3(tint(color, [0.62; 3])),
             color_fines: Fp3(tint(color, [0.80; 3])),
             normal_strength: Fp(1.5),
+            ..Default::default()
+        }),
+    )
+}
+
+/// Floor tiles 0.3 m wide, light and dark by turns.
+pub(super) fn chequer(light: [f32; 3], dark: [f32; 3]) -> SovereignMaterialSettings {
+    textured(
+        0.45,
+        0.0,
+        1.0 / 1.2,
+        SovereignTextureConfig::Encaustic(SovereignEncausticConfig {
+            scale: Fp64(4.0),
+            pattern: EncausticPattern::Checkerboard,
+            grout_width: Fp64(0.015),
+            color_a: Fp3(light),
+            color_b: Fp3(dark),
+            color_grout: Fp3(tint(light, [0.45; 3])),
             ..Default::default()
         }),
     )

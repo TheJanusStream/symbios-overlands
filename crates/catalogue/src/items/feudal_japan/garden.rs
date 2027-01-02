@@ -650,11 +650,23 @@ pub(in crate::items) fn stone_lantern(
 /// lies so far below.
 pub(in crate::items) fn paper_lantern(
     at: [f32; 3],
+    size: [f32; 2],
+    cord: f32,
+    over: Option<f32>,
+) -> Vec<Generator> {
+    lantern_of(Coat::Lantern, at, size, cord, over)
+}
+
+/// The same of `paper`: a room's lanterns are paler than the street's.
+pub(super) fn lantern_of(
+    paper: Coat,
+    at: [f32; 3],
     [r, high]: [f32; 2],
     cord: f32,
     over: Option<f32>,
 ) -> Vec<Generator> {
-    let pleats = 6;
+    // A small one indoors has fewer.
+    let pleats = if paper == Coat::Lantern { 6 } else { 4 };
     let mut outline = vec![(0.0, -high / 2.0)];
     for k in 0..=2 * pleats {
         let t = k as f32 / pleats as f32 - 1.0;
@@ -663,7 +675,12 @@ pub(in crate::items) fn paper_lantern(
         outline.push((r, high / 2.0 * t));
     }
     outline.push((0.0, high / 2.0));
-    let paper = cut_round(&outline, 14, at, Coat::Lantern);
+    let tassel = if paper == Coat::Lantern {
+        Coat::Madder
+    } else {
+        Coat::DeepRed
+    };
+    let paper = cut_round(&outline, 14, at, paper);
     let paper = match over {
         Some(over) => lit(paper, Lamp::Flame { over }),
         None => paper,
@@ -691,7 +708,7 @@ pub(in crate::items) fn paper_lantern(
                 plus(at, [0.0, -high * 0.5, 0.0]),
                 plus(at, [0.0, -high * 0.5 - 0.7 * r, 0.0]),
                 [0.05, 0.05],
-                Coat::Madder,
+                tassel,
             ),
         ]);
     }

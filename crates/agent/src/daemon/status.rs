@@ -1141,6 +1141,7 @@ mod tests {
             looks: Vec2::X,
             before: Vec2::new(0.46, z),
             lies: None,
+            in_a_row: false,
         };
         world.insert_resource(Seats::with(vec![bench(8.0), bench(3.0), bench(60.0)]));
         let status = snapshot(&mut world);

@@ -1,20 +1,26 @@
 //! Dojo - a Feudal-Japan lead (#972). A hall one walks into: white plaster
 //! between dark posts under a long indigo roof with tails at its ridge, a
 //! porch with an undulating gable over the steps, a drum on the veranda,
-//! banners in the wind.
+//! banners in the wind. Its paper doors slide apart for who comes (#2174);
+//! within, daylight through paper on straw mats, benches along the walls
+//! for who looks on, and the one who teaches there.
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
+use crate::items::indoors::{Joinery, OVER, burning, joists, keeper};
 use crate::items::util::{
-    bind, cut_round, drum, firm, footing, hoop, limb, nest, slab, tipped, upright,
+    bind, carried, cut_round, drum, firm, footing, hoop, limb, nest, quat_y, slab, tipped, upright,
 };
+use crate::making::bind_tight;
 use crate::pds::Generator;
 use crate::seeded::ThemeArchetype;
 use crate::{CatalogueEntry, Footprint, StructureRole};
 
 use super::coats::Coat;
-use super::garden::{paper_lantern, rock};
-use super::joinery::{Mon, SIDES, around, banner, bracket, screen, set, timber_frame};
+use super::garden::{lantern_of, paper_lantern, rock};
+use super::joinery::{
+    Mon, SIDES, around, banner, bracket, screen, set, sliding_leaf, timber_frame,
+};
 use super::roofs::{Crest, Ends, Roof, bar, cusped_gable};
 
 pub struct Dojo;
@@ -49,6 +55,10 @@ impl CatalogueEntry for Dojo {
         }
     }
 
+    fn walk_in(&self) -> Option<f32> {
+        Some(FLOOR - OVER)
+    }
+
     fn build(&self, _local_did: &str) -> Generator {
         build_tree()
     }
@@ -58,6 +68,9 @@ impl CatalogueEntry for Dojo {
 const HALF: [f32; 2] = [5.1, 3.2];
 const FLOOR: f32 = 0.72;
 const HEAD: f32 = 3.42;
+/// The underside of the ceiling's boards, and the lintel of the way in.
+const CEILING: f32 = 3.30;
+const LINTEL: f32 = 2.86;
 /// The veranda's half sides, and half the way in between two posts.
 const PORCH: [f32; 2] = [6.0, 4.05];
 const DOOR: f32 = 1.02;
@@ -94,11 +107,153 @@ fn walls() -> Vec<Generator> {
         )));
     }
     parts.push(slab(
-        [2.0 * DOOR, HEAD - 2.86, 0.10],
-        [0.0, (HEAD + 2.86) / 2.0, -d + 0.02],
+        [2.0 * DOOR, HEAD - LINTEL, 0.10],
+        [0.0, (HEAD + LINTEL) / 2.0, -d + 0.02],
         Coat::Plaster,
     ));
     parts
+}
+
+/// The paper on the inside of the front: a screen in every bay beside the
+/// way in, and two leaves before them that slide apart.
+fn paper_front() -> Vec<Generator> {
+    let wall = -HALF[1] + 0.08;
+    let high = LINTEL - FLOOR - 0.05;
+    let mut parts = Vec::new();
+    for x in [-4.08, -2.04, 2.04, 4.08] {
+        // These do not run: their feet stand in the floor.
+        parts.extend(sliding_leaf(
+            [1.84, high + 0.04],
+            [x, FLOOR - 0.01, wall + 0.027],
+            [6, 5],
+            0.0,
+        ));
+    }
+    for e in [-1.0, 1.0] {
+        // These run in the sill, a hair deep.
+        parts.extend(sliding_leaf(
+            [DOOR + 0.02, high + 0.01],
+            [e * (DOOR + 0.02) / 2.0, FLOOR + 0.02, wall + 0.085],
+            [3, 5],
+            e * (DOOR - 0.06),
+        ));
+    }
+    // The sill they run on, and the rail over them.
+    for y in [FLOOR + 0.008, LINTEL + 0.045] {
+        parts.push(slab(
+            [4.0 * DOOR + 0.1, if y > 1.0 { 0.12 } else { 0.04 }, 0.10],
+            [0.0, y, wall + 0.07],
+            Coat::CedarPlain,
+        ));
+    }
+    parts
+}
+
+/// What the hall has beside its mats: a ceiling of pale boards on beams, two
+/// lanterns that burn by day, benches to look on from, a low chest with a
+/// branch in a jar under the scroll, a post wound in straw to strike, and
+/// who teaches.
+fn hall() -> Vec<Generator> {
+    let [w, d] = HALF;
+    let mut parts = vec![slab(
+        [2.0 * w - 0.16, 0.05, 2.0 * d - 0.16],
+        [0.0, CEILING + 0.025, 0.0],
+        Coat::Hinoki(0.24),
+    )];
+    parts.extend(joists(
+        [-3.06, -1.02, 1.02, 3.06],
+        CEILING,
+        [-d + 0.1, d - 0.1],
+        [0.15, 0.17],
+        Coat::CedarPlain,
+    ));
+    for x in [-2.04, 2.04] {
+        parts.extend(burning(lantern_of(
+            Coat::RoomLantern,
+            [x, 2.58, 0.15],
+            [0.24, 0.56],
+            CEILING - 2.58,
+            Some(1.9),
+        )));
+    }
+    let joinery = Joinery {
+        board: Coat::HinokiPlain.into(),
+        leg: Coat::CedarPlain.into(),
+        pad: None,
+    };
+    for e in [-1.0, 1.0] {
+        parts.extend(carried(
+            joinery.bench(2.20, 3),
+            [e * (w - 0.36), FLOOR, 0.45],
+            quat_y(e * FRAC_PI_2),
+            1.0,
+        ));
+    }
+    let chest = [0.0, FLOOR, d - 0.30];
+    let on = |x: f32, y: f32, z: f32| [chest[0] + x, chest[1] + y, chest[2] + z];
+    parts.push(firm(slab(
+        [1.30, 0.34, 0.34],
+        on(0.0, 0.17, 0.0),
+        Coat::Black,
+    )));
+    for y in [0.05, 0.31] {
+        parts.push(slab([1.31, 0.025, 0.35], on(0.0, y, 0.0), Coat::Gold));
+    }
+    parts.push(cut_round(
+        &[
+            (0.0, 0.0),
+            (0.06, 0.0),
+            (0.095, 0.08),
+            (0.05, 0.18),
+            (0.06, 0.21),
+            (0.0, 0.21),
+        ],
+        14,
+        on(0.40, 0.34, 0.0),
+        Coat::Tile,
+    ));
+    parts.push(limb(
+        &[
+            on3(on(0.40, 0.50, 0.0), 0.014),
+            on3(on(0.46, 0.78, -0.02), 0.012),
+            on3(on(0.34, 1.00, -0.03), 0.010),
+            on3(on(0.44, 1.18, -0.02), 0.010),
+        ],
+        [5, 3],
+        Coat::CedarPlain,
+    ));
+    for [x, y, z] in [
+        [0.47, 0.80, -0.05],
+        [0.36, 0.96, -0.06],
+        [0.43, 1.17, -0.04],
+        [0.38, 1.08, 0.0],
+    ] {
+        parts.push(tipped(
+            slab([0.07, 0.07, 0.07], on(x, y, z), Coat::Cherry),
+            quat_y(7.0 * x),
+        ));
+    }
+    // Who strikes it stands before it: a post on a foot, straw round its head.
+    let post = [-3.60, FLOOR, d - 0.95];
+    let at = |y: f32| [post[0], post[1] + y, post[2]];
+    parts.push(firm(slab([0.60, 0.07, 0.60], at(0.035), Coat::CedarPlain)));
+    parts.push(firm(slab([0.13, 1.36, 0.10], at(0.72), Coat::HinokiPlain)));
+    parts.push(drum(0.115, 0.42, 12, at(1.20), Coat::StrawPlain));
+    for y in [1.02, 1.20, 1.38] {
+        parts.push(drum(0.122, 0.03, 12, at(y), Coat::Cord));
+    }
+    parts.push(keeper(
+        [0.0, FLOOR, 1.30],
+        1.6,
+        ThemeArchetype::FeudalJapan,
+        0xD0_10,
+    ));
+    parts
+}
+
+/// A point with a thickness.
+fn on3([x, y, z]: [f32; 3], thick: f32) -> [f32; 4] {
+    [x, y, z, thick]
 }
 
 /// A drum on its stand, its skin to the front, its foot at the origin.
@@ -194,6 +349,8 @@ fn build_tree() -> Generator {
         ));
     }
     parts.extend(walls());
+    parts.extend(paper_front());
+    parts.extend(hall());
     plain.extend(timber_frame(
         HALF,
         [FLOOR, HEAD + 0.05],
@@ -384,5 +541,5 @@ fn build_tree() -> Generator {
         [6, 2],
         Coat::HinokiPlain,
     ));
-    nest(root, parts)
+    nest(root, bind_tight(parts))
 }

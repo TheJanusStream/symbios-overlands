@@ -3,25 +3,30 @@
 //! leaded windows with a cupola at either corner, held up over the door by
 //! two mermaids. Her quarterdeck is a terrace under a striped sail, her
 //! mizzen mast still stands, and by the quay a kraken's arm with a tankard
-//! swings for a sign.
+//! swings for a sign. Two doors open onto the taproom for who comes: a bar
+//! before three casks, and two long tables to sit down at.
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
+use crate::items::indoors::{
+    Joinery, OVER, Opening, Swing, Wall, burning, hung, joists, keeper, row, stoop,
+};
 use crate::items::util::{
     attach, battered, bind, boss, carried, cut_round, drum, firm, footing, id_quat, limb, nest,
-    quat_mul, quat_x, quat_y, slab, worn,
+    plus, quat_mul, quat_x, quat_y, seat, slab, worn,
 };
+use crate::making::bind_tight;
 use crate::pds::Generator;
 use crate::seeded::{ProsperityBand, ThemeArchetype};
 use crate::{CatalogueEntry, Footprint, SitePreference, StructureRole};
 
-use super::cargo::{bottle, cask, keg, palm};
+use super::cargo::{bottle, keg};
 use super::coats::{BLUE, CREAM, Coat, Hue, OAK, RED, TEAL, YELLOW};
 use super::figures::{AT_REST, Mark, RAISED, kraken_arm, mermaid, parrot};
-use super::port::{creeper, pot, quay, window};
+use super::port::{creeper, open_window, pot, quay, window};
 use super::rig::{
-    Awning, band, bound, furled, hanging_lantern, knob, pennant, plate, rod, rope, shrouds, spar,
-    stamped, swinging, turned_up,
+    Awning, band, furled, hanging_lantern, knob, pennant, plate, rod, rope, shrouds, spar, stamped,
+    swinging, turned_up,
 };
 use super::stern::{PROUD, Stern, bullseye, gunport};
 use super::{PORT_BAND, fx};
@@ -57,6 +62,10 @@ impl CatalogueEntry for HarbourTavern {
         }
     }
 
+    fn walk_in(&self) -> Option<f32> {
+        Some(QUAY - OVER)
+    }
+
     fn build(&self, _local_did: &str) -> Generator {
         build_tree()
     }
@@ -72,6 +81,12 @@ const HEAD: f32 = 3.42;
 /// Half the doorway, and how high it is.
 const DOOR: f32 = 1.05;
 const LINTEL: f32 = 2.85;
+/// How thick its walls are, and the boards over the taproom.
+const THICK: f32 = 0.42;
+const CEILING: f32 = 3.27;
+/// An open window of it, and how high the middle of one is over the quay.
+const WINDOW: [f32; 2] = [1.0, 1.22];
+const EYE: f32 = 1.62;
 /// The quarterdeck, and where the stern's own deck ends.
 const DECK: f32 = 5.75;
 const BREAK: f32 = -0.62;
@@ -107,37 +122,53 @@ fn quoins() -> Vec<Generator> {
         .collect()
 }
 
-/// The coral ground floor: an open doorway in the middle, a shuttered window
-/// to either side, and the taproom behind.
+/// The coral ground floor: a doorway in the middle, an open window to either
+/// side, and the taproom behind.
 fn ground_floor() -> Vec<Generator> {
     let mid = (HEAD + QUAY) / 2.0;
     let tall = HEAD - QUAY + 0.10;
     let deep = BACK - FRONT;
-    let mut parts = Vec::new();
+    let foot = QUAY - 0.05;
+    let light = |x: f32| {
+        let middle = QUAY + EYE - foot;
+        Opening::window(
+            x,
+            WINDOW[0],
+            [middle - WINDOW[1] / 2.0, middle + WINDOW[1] / 2.0],
+        )
+    };
+    let door = Opening::door(0.0, 2.0 * DOOR, LINTEL - 0.02 - foot);
+    let front = Wall {
+        wide: 2.0 * HALF,
+        tall,
+        thick: THICK,
+        openings: &[light(-2.55), door, light(2.55)],
+    };
+    let mut parts = carried(
+        front.of(Coat::White, Coat::White),
+        [0.0, foot, FRONT],
+        id_quat(),
+        1.0,
+    );
     for e in [-1.0, 1.0] {
         let wide = HALF - DOOR;
+        parts.extend(open_window(
+            [e * 2.55, QUAY + EYE, FRONT],
+            0.0,
+            WINDOW,
+            Some(TEAL),
+        ));
         parts.push(firm(slab(
-            [wide, tall, 0.42],
-            [e * (DOOR + wide / 2.0), mid, FRONT + 0.21],
-            Coat::White,
-        )));
-        parts.push(firm(slab(
-            [0.42, tall - 0.01, deep - 0.45],
+            [THICK, tall - 0.01, deep - 0.45],
             [e * (HALF - 0.23), mid, (FRONT + BACK) / 2.0 + 0.2],
             Coat::White,
         )));
-        parts.extend(window(
-            [e * 2.55, QUAY + 1.62, FRONT],
-            0.0,
-            [1.0, 1.22],
-            Some(TEAL),
-        ));
         let out = if e > 0.0 { -FRAC_PI_2 } else { FRAC_PI_2 };
         for z in [-0.6, 2.4] {
             parts.extend(window(
-                [e * (HALF - 0.02), QUAY + 1.62, z],
+                [e * (HALF - 0.02), QUAY + EYE, z],
                 out,
-                [1.0, 1.22],
+                WINDOW,
                 Some(TEAL),
             ));
         }
@@ -167,11 +198,6 @@ fn ground_floor() -> Vec<Generator> {
             CREAM,
         ));
     }
-    parts.push(firm(slab(
-        [2.0 * DOOR + 0.1, HEAD - LINTEL + 0.08, 0.44],
-        [0.0, (HEAD + LINTEL) / 2.0 + 0.02, FRONT + 0.23],
-        Coat::White,
-    )));
     parts.push(slab(
         [2.0 * DOOR + 0.62, 0.26, 0.62],
         [0.0, LINTEL + 0.09, FRONT + 0.20],
@@ -185,55 +211,131 @@ fn ground_floor() -> Vec<Generator> {
     parts
 }
 
-/// The taproom one sees through the door: a counter of ship's planks, three
-/// casks on their stillage, a lamp.
+/// The two leaves of the door, teal boards with a porthole each.
+fn doors() -> Vec<Generator> {
+    const WIDE: f32 = 0.95;
+    const TALL: f32 = 2.43;
+    [-1.0_f32, 1.0]
+        .into_iter()
+        .map(|e| {
+            let hinge = [e * WIDE, QUAY + 0.01, FRONT + THICK];
+            let at = |x: f32, y: f32| plus(hinge, [-e * x, y, 0.0]);
+            let mut leaf = vec![slab(
+                [WIDE - 0.01, TALL, 0.060],
+                at(WIDE / 2.0, TALL / 2.0),
+                Coat::Upright(Hue::Teal, 0.16),
+            )];
+            for y in [0.30, 1.14, 2.20] {
+                leaf.push(slab(
+                    [WIDE * 0.84, 0.07, 0.084],
+                    at(WIDE * 0.43, y),
+                    Coat::Iron,
+                ));
+            }
+            leaf.push(plate(at(WIDE / 2.0, 1.66), 0.22, 0.10, Coat::Brass));
+            leaf.push(plate(
+                at(WIDE / 2.0, 1.66),
+                0.165,
+                0.11,
+                Coat::Plain(Hue::Sky),
+            ));
+            leaf.push(slab(
+                [0.045, 0.26, 0.15],
+                at(WIDE - 0.10, 1.05),
+                Coat::Brass,
+            ));
+            hung(hinge, TALL, -e, Swing::Inward, Coat::Iron, leaf)
+        })
+        .collect()
+}
+
+/// The taproom: a counter of ship's planks before three casks on their
+/// stillage, two long tables with a lantern over each, boards on beams.
 fn taproom() -> Vec<Generator> {
+    const BAR: f32 = 1.35;
+    const STILLAGE: f32 = 3.5;
+    let inside = [HALF - THICK, FRONT + THICK, BACK - THICK];
     let mut parts = vec![
         firm(slab(
             [4.6, 1.02, 0.62],
-            [0.0, QUAY + 0.50, 1.55],
+            [0.0, QUAY + 0.50, BAR],
             Coat::Upright(Hue::Blue, 0.16),
         )),
         firm(slab(
             [4.8, 0.09, 0.82],
-            [0.0, QUAY + 1.05, 1.55],
+            [0.0, QUAY + 1.05, BAR],
             Coat::Lying(Hue::Sun, 0.18),
         )),
-        slab(
-            [8.1, 2.9, 0.06],
-            [0.0, QUAY + 1.45, BACK - 0.45],
-            super::port::room_light(),
-        ),
-        slab(
-            [5.6, 0.12, 0.7],
-            [0.0, QUAY + 0.90, 3.3],
-            Coat::Plain(Hue::Oak),
-        ),
+        firm(slab(
+            [2.0 * inside[0] + 0.3, 0.10, inside[2] - inside[1] + 0.3],
+            [0.0, CEILING + 0.05, (inside[1] + inside[2]) / 2.0],
+            Coat::Lying(Hue::Bone, 0.22),
+        )),
+        firm(slab([5.6, 0.12, 0.7], [0.0, QUAY + 0.90, STILLAGE], OAK)),
     ];
+    parts.extend(joists(
+        row(5, 1.95),
+        CEILING,
+        [inside[1] - 0.02, inside[2] + 0.02],
+        [0.17, 0.17],
+        OAK,
+    ));
     for x in [-2.5, -0.88, 0.88, 2.5] {
-        parts.push(slab(
-            [0.16, 0.86, 0.56],
-            [x, QUAY + 0.42, 3.3],
-            Coat::Plain(Hue::Oak),
-        ));
+        parts.push(slab([0.16, 0.86, 0.56], [x, QUAY + 0.42, STILLAGE], OAK));
     }
+    let joinery = Joinery {
+        board: Coat::Plain(Hue::Sun).into(),
+        leg: OAK.into(),
+        pad: None,
+    };
+    for e in [-1.0, 1.0] {
+        let [x, z] = [e * 2.75, -0.72];
+        let stand = |parts, z: f32, turn: f32| carried(parts, [x, QUAY, z], quat_y(turn), 1.0);
+        parts.extend(stand(joinery.table([1.90, 0.76, 0.74]), z, 0.0));
+        // Whoever sits on this side of it looks at whoever sits on that.
+        parts.extend(stand(joinery.bench(1.80, 3), z + 0.62, 0.0));
+        parts.extend(stand(joinery.bench(1.80, 3), z - 0.62, PI));
+        let top = QUAY + 0.76;
+        parts.extend(bottle([x + 0.12, top, z + 0.06], 0.32, Coat::Leaf));
+        for (u, v) in [(-0.55, -0.20), (0.62, 0.18), (-0.20, 0.22)] {
+            parts.push(drum(
+                0.055,
+                0.15,
+                10,
+                [x + u, top + 0.07, z + v],
+                Coat::Brass,
+            ));
+        }
+        parts.extend(burning(hanging_lantern(
+            [x, CEILING, z],
+            0.40,
+            0.26,
+            Some(2.1),
+        )));
+    }
+    parts.extend(burning(hanging_lantern(
+        [0.0, CEILING, 1.9],
+        0.40,
+        0.16,
+        Some(2.2),
+    )));
     for (i, x) in [-1.75, 0.0, 1.75].into_iter().enumerate() {
         parts.extend(carried(
             keg([0.0, -0.575, 0.0], [0.60, 1.15], Hue::Sun, Coat::Brass),
-            [x, QUAY + 1.55, 3.3],
+            [x, QUAY + 1.55, STILLAGE],
             quat_x(FRAC_PI_2),
             1.0,
         ));
         parts.push(plate(
-            [x, QUAY + 1.55, 3.3 - 0.56],
+            [x, QUAY + 1.55, STILLAGE - 0.56],
             0.42,
             0.05,
             [RED, YELLOW, TEAL][i],
         ));
         parts.extend(bottle(
-            [x + 0.45, QUAY + 1.09, 1.5],
+            [x + 0.45, QUAY + 1.09, BAR - 0.05],
             0.34,
-            [Coat::Leaf, Coat::Amber, BLUE][i],
+            [Coat::Leaf, Coat::Plain(Hue::Clay), BLUE][i],
         ));
     }
     parts
@@ -307,7 +409,7 @@ fn after_body() -> Vec<Generator> {
         ));
     }
     // The back of the ground floor: her sawn end hangs over a door and a
-    // window, a stack of casks between them.
+    // window.
     parts.extend(window(
         [-2.3, QUAY + 1.62, BACK],
         PI,
@@ -327,13 +429,6 @@ fn after_body() -> Vec<Generator> {
             quat_y(PI),
             1.0,
         ));
-    }
-    for (x, y, z, hue) in [
-        (0.35, QUAY, BACK + 0.60, Hue::Sun),
-        (-0.50, QUAY, BACK + 0.62, Hue::Red),
-        (-0.05, QUAY + 0.92, BACK + 0.60, Hue::Sun),
-    ] {
-        parts.extend(keg([x, y, z], [0.38, 0.92], hue, Coat::Iron));
     }
     parts
 }
@@ -415,7 +510,7 @@ fn decks() -> Vec<Generator> {
     ));
     for e in [-1.0, 1.0] {
         let feet = [0.55, 1.20, 1.85].map(|z| [e * (HALF + 0.10), HEAD + 1.85, z]);
-        parts.extend(shrouds([e * 0.10, 10.6, 1.35], &feet, 8, 0.022));
+        parts.extend(shrouds([e * 0.10, 10.6, 1.35], &feet, 6, 0.022));
         parts.push(slab(
             [0.34, 0.09, 1.75],
             [e * (HALF + 0.02), HEAD + 1.82, 1.20],
@@ -466,16 +561,23 @@ fn decks() -> Vec<Generator> {
         Coat::Lying(Hue::Sun, 0.20),
     )));
     // Two tables with their stools.
-    for (tx, tz) in [(-2.2, 3.0), (2.1, 2.4)] {
-        parts.extend(keg(
-            [tx, DECK + 0.04, tz],
-            [0.30, 0.74],
-            Hue::Sun,
-            Coat::Brass,
-        ));
-        parts.push(drum(0.52, 0.06, 18, [tx, DECK + 0.80, tz], TEAL));
-        parts.extend(bottle([tx + 0.1, DECK + 0.81, tz], 0.30, Coat::Leaf));
+    for at in [[-2.2, DECK + 0.04, 3.0], [2.1, DECK + 0.04, 2.4]] {
+        parts.extend(cask_table(at, TEAL));
     }
+    parts
+}
+
+/// A round board on a keg, a bottle on it.
+fn cask_table(at: [f32; 3], board: Coat) -> Vec<Generator> {
+    let mut parts = keg(at, [0.30, 0.74], Hue::Sun, Coat::Brass);
+    parts.push(firm(drum(
+        0.55,
+        0.06,
+        18,
+        plus(at, [0.0, 0.76, 0.0]),
+        board,
+    )));
+    parts.extend(bottle(plus(at, [-0.12, 0.79, 0.05]), 0.32, Coat::Leaf));
     parts
 }
 
@@ -576,6 +678,12 @@ fn at3([x, y, z, _]: [f32; 4]) -> [f32; 3] {
 fn build_tree() -> Generator {
     let (root, paving) = quay([13.4, 12.6], QUAY);
     let mut parts = vec![paving];
+    parts.extend(carried(
+        stoop(QUAY, 2.6, CREAM),
+        [0.0, 0.0, -6.3],
+        id_quat(),
+        1.0,
+    ));
     parts.extend(ground_floor());
     parts.extend(taproom());
     parts.extend(STERN.build());
@@ -626,30 +734,24 @@ fn build_tree() -> Generator {
     }
     let (post, hung) = sign();
     parts.extend(post);
-    // A table by the quay, a palm, flowers up the corner.
-    parts.extend(cask(
-        [3.9, QUAY - 0.01, -4.75],
-        [0.36, 0.84],
-        Hue::Sun,
-        Coat::Brass,
-    ));
-    parts.push(drum(0.60, 0.07, 18, [3.9, QUAY + 0.855, -4.75], BLUE));
+    // A table by the quay, flowers up the corner.
+    parts.extend(cask_table([3.9, QUAY - 0.01, -4.75], BLUE));
     for (x, z, coat) in [(3.05, -4.55, RED), (4.72, -4.95, YELLOW)] {
         parts.extend(turned_up(
             [x, QUAY - 0.01, z],
             &[(0.19, 0.0), (0.15, 0.24), (0.22, 0.42), (0.22, 0.47)],
             coat,
         ));
+        parts.push(seat([x, QUAY + 0.46, z], 1));
     }
-    parts.extend(bottle([3.78, QUAY + 0.87, -4.70], 0.34, Coat::Leaf));
     parts.push(drum(
-        0.06,
+        0.055,
         0.15,
-        12,
-        [4.06, QUAY + 0.96, -4.83],
+        10,
+        [4.06, QUAY + 0.85, -4.83],
         Coat::Brass,
     ));
-    parts.extend(palm([5.75, QUAY - 0.05, 2.6], 7.4, [1.0, -0.7]));
+
     parts.extend(creeper(
         [-HALF - 0.10, QUAY, 3.6],
         &[
@@ -663,7 +765,15 @@ fn build_tree() -> Generator {
         Mark::yawed([-5.55 + 1.75, 4.49, -4.35], 0.3, 0.9),
         true,
     ));
-    let mut parts = bound(parts);
+    let mut parts = bind_tight(parts);
+    parts.extend(doors());
+    // Out before the bar: a cask keeps nobody from standing in it.
+    parts.push(keeper(
+        [0.0, QUAY, 0.45],
+        1.0,
+        ThemeArchetype::Pirate,
+        0x7A4,
+    ));
     parts.push(hung);
     let mut root = nest(root, parts);
     attach(&mut root, footing(12.8, 12.0, [0.0, 0.0], 9.0));

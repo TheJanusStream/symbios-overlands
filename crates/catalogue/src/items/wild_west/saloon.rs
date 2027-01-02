@@ -4,22 +4,25 @@
 //! runs over the boardwalk, hung with bunting; a bull swings on an iron arm
 //! from the gallery's corner post, clear of its rail.
 //!
-//! The doors swing on their hinges and one may walk in: a bar with a brass
-//! rail before a gilt back-bar, card tables, a piano, a wagon wheel of
-//! lamps. Behind the front it is honest raw boards, a stair to the upper
-//! door, barrels and empties.
+//! The doors swing open for who comes, and one walks in (#2174): a bar with
+//! a brass rail, somebody behind it and a gilt back-bar, card tables to sit
+//! down at, a piano, a wagon wheel of lamps that burns by day as well.
+//! Behind the front it is honest raw boards, a stair to the upper door,
+//! barrels and empties.
 //!
 //! The house is one grammar (`saloon.cga`) over the street's shared rules;
 //! what is lit, what moves and what stands about is built here.
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
+use crate::items::indoors::{OVER, burning, joists, keeper};
 use crate::items::util::{
     attach, bind, boss, carried, cushion, drum, firm, footing, id_quat, plus, quat_mul, quat_x,
-    quat_y, quat_z, slab, tipped, turning, turns, windblown, wobbling,
+    quat_y, quat_z, seat, slab, tipped, turning, turns, windblown, wobbling,
 };
+use crate::making::bind_tight;
 use crate::making::light::{Lamp, lit};
-use crate::pds::Generator;
+use crate::pds::{Fp, Generator, SpinTerm};
 use crate::seeded::ThemeArchetype;
 use crate::{CatalogueEntry, Footprint, StructureRole};
 
@@ -47,6 +50,15 @@ const EAVE: f32 = 6.1;
 const RUBY: [f32; 3] = [0.620, 0.050, 0.040];
 const AMBER: [f32; 3] = [0.950, 0.520, 0.120];
 const SEA: [f32; 3] = [0.040, 0.360, 0.420];
+
+/// The underside of the barroom's ceiling, and where its side walls stand.
+const CEILING: f32 = UPPER - 0.12;
+const SIDE: f32 = LOT[0] / 2.0 - 0.30;
+
+/// How far a leaf of the doors turns into the room (degrees), and from how
+/// near somebody opens it (m): they stand on a boardwalk people pass along.
+const PUSHED: f32 = 84.0;
+const NEAR_M: f32 = 1.9;
 
 /// The middles of the barroom's windows.
 const WINDOWS: [f32; 4] = [-3.4875, -1.8625, 1.8625, 3.4875];
@@ -81,13 +93,18 @@ impl CatalogueEntry for Saloon {
         }
     }
 
+    fn walk_in(&self) -> Option<f32> {
+        Some(FLOOR - OVER)
+    }
+
     fn build(&self, _local_did: &str) -> Generator {
         build_tree()
     }
 }
 
 /// One leaf of the swinging doors, hinged at `side` of the way in: five
-/// slats in a frame that sweeps up to its hinge.
+/// slats in a frame that sweeps up to its hinge. It goes into the room for
+/// who comes, and never hangs quite still.
 fn batwing(side: f32) -> Generator {
     let hinge = [side * 0.70, 1.62, FRONT + 0.14];
     let on = |x: f32, y: f32| plus(hinge, [-side * x, y, 0.0]);
@@ -132,8 +149,16 @@ fn batwing(side: f32) -> Generator {
         plus(on(0.335, -0.23), [0.0, 0.0, -0.022]),
         Coat::Gilt,
     ));
-    let pin = rod(on(0.0, -0.55), on(0.0, 0.60), [0.022; 2], Coat::Brass);
-    turning(pin, [0.0, 1.0, 0.0], wobbling(15.0, 2.6), bind(parts))
+    let pin = drum(0.022, 1.15, 8, plus(hinge, [0.0, 0.025, 0.0]), Coat::Brass);
+    let pushed = SpinTerm::Opens {
+        turn: Fp(side * PUSHED),
+        near: Fp(NEAR_M),
+    };
+    let mut leaf = turning(pin, [0.0, 1.0, 0.0], pushed, bind_tight(parts));
+    if let Some(spin) = &mut leaf.spin {
+        spin.terms.push(wobbling(4.0, 2.6));
+    }
+    leaf
 }
 
 /// Bottles in a row on X from `from`, each `step` on.
@@ -279,14 +304,31 @@ fn bar() -> Vec<Generator> {
         }
     }
     small.extend(bottles([-1.6, FLOOR + 0.95, 3.38], 8, 0.19));
+    // Three stools to sit up at it.
+    for x in [-1.75, -0.85, 0.05] {
+        small.extend(carried(stool(), [x, FLOOR, 1.02], quat_y(PI), 1.0));
+    }
     parts.extend(small);
     parts
+}
+
+/// A bar stool with a brass ring for the feet, looking to the front.
+fn stool() -> Vec<Generator> {
+    let post =
+        |from: f32, to: f32, r: [f32; 2], coat| rod([0.0, from, 0.0], [0.0, to, 0.0], r, coat);
+    vec![
+        firm(drum(0.18, 0.07, 14, [0.0, 0.705, 0.0], Coat::Leather)),
+        post(0.05, 0.67, [0.040, 0.035], Coat::Walnut),
+        post(0.0, 0.06, [0.20, 0.07], Coat::Walnut),
+        drum(0.155, 0.025, 14, [0.0, 0.27, 0.0], Coat::Brass),
+        seat([0.0, 0.74, 0.0], 1),
+    ]
 }
 
 /// A card table with its chairs, a hand half played.
 fn table(at: [f32; 3], turn: f32) -> Vec<Generator> {
     let mut parts = vec![
-        drum(0.56, 0.05, 20, [0.0, 0.76, 0.0], Coat::Walnut),
+        firm(drum(0.56, 0.05, 20, [0.0, 0.76, 0.0], Coat::Walnut)),
         drum(0.49, 0.01, 20, [0.0, 0.79, 0.0], Coat::Sage),
         rod(
             [0.0, 0.05, 0.0],
@@ -328,7 +370,8 @@ fn table(at: [f32; 3], turn: f32) -> Vec<Generator> {
     ] {
         parts.push(drum(0.028, 0.05, 8, [x, 0.815, z], coat));
     }
-    let mut chair = vec![slab([0.42, 0.045, 0.40], [0.0, 0.45, 0.0], Coat::Saddle)];
+    let board = slab([0.42, 0.045, 0.40], [0.0, 0.45, 0.0], Coat::Saddle);
+    let mut chair = vec![firm(board), seat([0.0, 0.4725, 0.0], 1)];
     for e in [-1.0, 1.0] {
         chair.push(rod(
             [e * 0.17, 0.0, -0.17],
@@ -354,10 +397,10 @@ fn table(at: [f32; 3], turn: f32) -> Vec<Generator> {
     carried(bind(parts), at, quat_y(turn), 1.0)
 }
 
-/// The piano at the wall, its lid up, and its stool.
+/// The piano at the wall, its lid up, and the stool of who plays it.
 fn piano(at: [f32; 3], turn: f32) -> Vec<Generator> {
     let mut parts = vec![
-        slab([1.42, 1.22, 0.38], [0.0, 0.61, 0.16], Coat::Walnut),
+        firm(slab([1.42, 1.22, 0.38], [0.0, 0.61, 0.16], Coat::Walnut)),
         slab([1.50, 0.06, 0.46], [0.0, 1.25, 0.14], Coat::Saddle),
         slab([1.40, 0.08, 0.34], [0.0, 0.66, -0.18], Coat::Walnut),
         slab([1.22, 0.02, 0.17], [0.0, 0.71, -0.22], Coat::Bone),
@@ -386,6 +429,12 @@ fn piano(at: [f32; 3], turn: f32) -> Vec<Generator> {
             Coat::Cream,
         ));
     }
+    parts.extend(carried(
+        vec![seat([0.0; 3], 1)],
+        [0.0, 0.515, -0.66],
+        quat_y(PI),
+        1.0,
+    ));
     carried(bind(parts), at, quat_y(turn), 1.0)
 }
 
@@ -414,16 +463,60 @@ fn wheel_of_lamps() -> Vec<Generator> {
         });
         small.push(rod(
             on(0.0),
-            [at[0], UPPER - 0.12, at[2]],
+            [at[0], CEILING, at[2]],
             [0.010; 2],
             Coat::Iron,
         ));
     }
     parts.extend(small);
+    burning(parts)
+}
+
+/// What the side walls wear: a panelling as high as a chair's back, paper
+/// over it, and a picture on either.
+fn papered() -> Vec<Generator> {
+    let middle = (FRONT + BACK) / 2.0;
+    // Their ends lie in the front's and the back's boards.
+    let long = LOT[1] - 0.56;
+    let mut parts = Vec::new();
+    for (e, picture, size) in [
+        (-1.0, Picture::Bull, [0.86, 0.72]),
+        (1.0, Picture::Horseshoe, [0.44, 0.50]),
+    ] {
+        let x = e * SIDE;
+        let on = |off: f32, y: f32| [x - e * off, FLOOR + y, middle];
+        parts.push(slab([0.06, 1.0, long], on(0.03, 0.5), Coat::Oxblood));
+        parts.push(slab([0.10, 0.07, long], on(0.04, 1.03), Coat::Mustard));
+        let paper = CEILING - FLOOR - 1.0;
+        parts.push(slab(
+            [0.04, paper, long],
+            on(0.02, 1.0 + paper / 2.0),
+            Coat::Sage,
+        ));
+        parts.push(slab(
+            [0.09, 0.14, long],
+            on(0.04, CEILING - FLOOR - 0.07),
+            Coat::Walnut,
+        ));
+        // Hung on the origin, looking to the front, then turned to the room.
+        let mut framed = vec![
+            slab([1.24, 0.98, 0.04], [0.0, 0.0, 0.0], Coat::Gilt),
+            slab([1.10, 0.84, 0.04], [0.0, 0.0, -0.012], Coat::Cream),
+        ];
+        framed.extend(picture.of(size, [0.0, -size[1] / 2.0, -0.036], Coat::Oxblood));
+        let z = if e < 0.0 { -0.2 } else { 1.45 };
+        parts.extend(carried(
+            framed,
+            [x - e * 0.06, FLOOR + 2.10, z],
+            quat_y(e * FRAC_PI_2),
+            1.0,
+        ));
+    }
     parts
 }
 
-/// The barroom: its floor and ceiling and all that stands in it.
+/// The barroom: its floor and ceiling, all that stands in it, and who keeps
+/// it and who drinks there.
 fn barroom() -> Vec<Generator> {
     let middle = (FRONT + BACK) / 2.0;
     let mut parts = vec![
@@ -434,15 +527,44 @@ fn barroom() -> Vec<Generator> {
         )),
         slab(
             [LOT[0] - 0.62, 0.10, LOT[1] - 0.62],
-            [0.0, UPPER - 0.07, middle],
-            Coat::Walnut,
+            [0.0, CEILING + 0.05, middle],
+            Coat::Cream,
         ),
     ];
     let mut small = bar();
+    small.extend(papered());
+    // The back door from within: panels between the posts one sees of it.
+    let door = [3.05, FLOOR, BACK - 0.315];
+    for (size, [x, y], coat) in [
+        ([1.16, 2.22, 0.05], [0.0, 1.11], Coat::Oxblood),
+        ([1.40, 0.14, 0.09], [0.0, 2.29], Coat::Cream),
+        ([0.42, 0.70, 0.065], [-0.27, 1.62], Coat::Mustard),
+        ([0.42, 0.70, 0.065], [0.27, 1.62], Coat::Mustard),
+        ([0.96, 0.72, 0.065], [0.0, 0.62], Coat::Mustard),
+    ] {
+        small.push(slab(size, plus(door, [x, y, 0.0]), coat));
+    }
+    small.push(boss(
+        [0.035; 3],
+        [6, 10],
+        plus(door, [-0.50, 1.10, -0.05]),
+        Coat::Brass,
+    ));
+    small.extend(joists(
+        [-3.0, -1.2, 1.2, 3.0],
+        CEILING,
+        [FRONT + 0.30, BACK - 0.30],
+        [0.14, 0.15],
+        Coat::Walnut,
+    ));
     small.extend(table([-2.75, FLOOR, -0.45], 0.4));
     small.extend(table([1.55, FLOOR, 0.10], 1.3));
     small.extend(piano([3.86, FLOOR, 1.45], FRAC_PI_2));
     small.extend(wheel_of_lamps());
+    small.extend(burning(lantern([-0.9, CEILING, 2.66], 0.50, Some(1.6))));
+    for (at, seed) in [([-0.9, FLOOR, 2.78], 0x5A_10), ([0.2, FLOOR, 0.5], 0x5A_11)] {
+        small.push(keeper(at, 1.0, ThemeArchetype::WildWest, seed));
+    }
     parts.extend(small);
     parts
 }
@@ -599,8 +721,10 @@ fn walk() -> Vec<Generator> {
         (0.70, 0.22, 0.13, 0.04),
         (0.88, 0.25, 0.13, 0.04),
     ] {
-        parts.push(slab([1.70, tall, deep], on(0.0, y, z), Coat::Mustard));
+        let board = slab([1.70, tall, deep], on(0.0, y, z), Coat::Mustard);
+        parts.push(if y < 0.5 { firm(board) } else { board });
     }
+    parts.push(seat(on(0.0, 0.465, -0.01), 3));
     for e in [-1.0, 1.0] {
         parts.push(slab(
             [0.06, 0.42, 0.34],
@@ -826,7 +950,7 @@ fn build_tree() -> Generator {
         [0.0, 0.11, FRONT - 2.08],
         Coat::Silver,
     )));
-    for part in bind(small) {
+    for part in bind_tight(small) {
         attach(&mut root, part);
     }
     for part in swinging_bull() {

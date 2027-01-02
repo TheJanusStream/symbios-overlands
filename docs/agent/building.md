@@ -267,8 +267,18 @@ The record's wire form, as the World Editor's Raw JSON tab shows it:
   `.wind` (`amplitude` deg: sways in the world's wind, the one its trees
   sway in) and `.vane` (`facing`, scaled like the axis - `[0, 0, 10000]` is
   the part's own +Z - the direction that turns to point downwind: a flag, a
-  windmill's head). For
-  `.lean` and `.wind` a positive number means the part HANGS from its axis
+  windmill's head) and `.opens` (`turn` deg, left out 95, `near` m, left out
+  2.4: turned by so much while a visitor or a person who lives there is so
+  near to the part's own place, and back behind them - a house door; put its
+  origin on the hinge, hang the leaf, its boards and its handle under it, and
+  let the sign of `turn` send it to the side nobody stands on; who has sat
+  down or stood still for four seconds holds it open only from half as near).
+  A room behind a door is dim by itself (#2174): every client feels how much
+  sky each square metre under a solid roof sees, past the solid walls round it,
+  so leave the panes of its windows and its door without a collider, and give
+  it a lamp. The map has one number for each square metre, the lowest storey's
+  that one can stand in (1.9 m high): a room over another, or over a space
+  under the house that high, takes that one's light. For `.lean` and `.wind` a positive number means the part HANGS from its axis
   (its bottom swings), a negative one that it stands on it (its top moves);
   "forward" for `.speed` and `.steer` is the parent's +Z. A node turns
   about its own ORIGIN, so put the spin on a part centred on the pivot - a
@@ -293,7 +303,8 @@ The record's wire form, as the World Editor's Raw JSON tab shows it:
   is: it lies on the water it is in, up and down with the drawn waves and
   leaning as they do, whatever the axis; still on dry ground; what the waves
   alone move stays solid, where it rests - any other motion takes a part out
-  of the physics). A buoy bobbing 0.3 m every 4 s is
+  of the physics) and `.opens` (`by` m, left out 0.95, and `near` m as a
+  spin's: a sliding door, a shutter that goes up). A buoy bobbing 0.3 m every 4 s is
   `"slide": {"terms": [{"$type": "network.symbios.slide.swing", "amplitude":
   3000, "period": 40000}]}`. A conveyor of four crates is four crates at ONE
   place, each with `{"$type": "network.symbios.slide.belt", "speed": 5000,

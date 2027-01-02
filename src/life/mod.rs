@@ -39,6 +39,7 @@ use crate::pds::sanitize::limits;
 use crate::pds::{Generator, GeneratorKind, RoomRecord};
 use crate::state::{CurrentRoomDid, LiveRoomRecord, LocalPlayer, RemotePeer};
 use crate::world_builder::compile::{CompileJob, SpawnCtx};
+use crate::world_builder::doors::Comes;
 use crate::world_builder::instances::InstanceBuilds;
 use crate::world_builder::spin::SpinClock;
 use crate::world_builder::{PlacementUnit, WorldCompiled, WorldRebuilds};
@@ -675,6 +676,7 @@ type Lives = (
 
 /// Somebody who visits without being a player: whom a drawing has walk about.
 #[derive(Component)]
+#[require(Comes)]
 pub struct Visits;
 
 /// Whoever visits: the player and everybody else who is here.

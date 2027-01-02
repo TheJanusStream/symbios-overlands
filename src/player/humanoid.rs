@@ -3868,6 +3868,7 @@ mod first_person_facing {
             looks: Vec2::NEG_Y,
             before: Vec2::ZERO,
             lies: None,
+            in_a_row: false,
         });
         app.insert_resource(to_seat);
         let facing = |app: &App| {

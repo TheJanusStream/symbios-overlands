@@ -53,6 +53,7 @@ pub mod wild_west;
 pub mod foundation;
 pub mod fx;
 pub mod gateway_fit;
+pub(crate) mod indoors;
 pub(crate) mod life;
 pub(crate) mod util;
 
@@ -98,6 +99,7 @@ pub const ENTRIES: &[&dyn CatalogueEntry] = &[
     &medieval::lake_castle::LakeCastle,
     &medieval::chapel::Chapel,
     &medieval::blacksmith::Blacksmith,
+    &medieval::alehouse::Alehouse,
     &medieval::market_hall::MarketHall,
     &medieval::well_house::WellHouse,
     &medieval::handcart::Handcart,
@@ -159,6 +161,7 @@ pub const ENTRIES: &[&dyn CatalogueEntry] = &[
     &feudal_japan::torii_gate::ToriiGate,
     &feudal_japan::tea_house::TeaHouse,
     &feudal_japan::dojo::Dojo,
+    &feudal_japan::dumpling_house::DumplingHouse,
     &feudal_japan::machiya_row::MachiyaRow,
     &feudal_japan::lakeside_shrine::LakesideShrine,
     &feudal_japan::stone_lantern::StoneLantern,
@@ -212,6 +215,7 @@ pub const ENTRIES: &[&dyn CatalogueEntry] = &[
     &modern_city::dumpster::Dumpster,
     // Buildings - Modern City poor (inner-city) variants, prosperity Poor.
     &modern_city::tenement::Tenement,
+    &modern_city::corner_cafe::CornerCafe,
     &modern_city::corner_store::CornerStore,
     &modern_city::trash_bags::TrashBags,
     // Buildings - Suburban theme (landmark + secondaries + props).
@@ -1049,6 +1053,22 @@ mod tests {
                 let Some(spin) = &p.node.spin else {
                     continue;
                 };
+                // A bar drawn from place to place turns about itself, not
+                // about the foot of its piece (`util::centred`).
+                if let crate::pds::GeneratorKind::Spine { points, .. } = &p.node.kind {
+                    let about = bevy::prelude::Vec3::from_array(spin.axis.0).normalize();
+                    let at = |p: &crate::pds::generator::SpinePoint| {
+                        bevy::prelude::Vec3::from_array(p.position.0)
+                    };
+                    let middle =
+                        points.iter().map(at).sum::<bevy::prelude::Vec3>() / points.len() as f32;
+                    let off = middle.reject_from_normalized(about).length();
+                    assert!(
+                        off < 0.25,
+                        "{} turns about a place {off:.2} m off",
+                        e.slug()
+                    );
+                }
                 let axis = (p.world.rotation * bevy::prelude::Vec3::from_array(spin.axis.0))
                     .normalize()
                     .to_array()
@@ -1075,6 +1095,9 @@ mod tests {
                             format!("lean {}/{}s", gain.0, period.0)
                         }
                         SpinTerm::Vane { facing } => format!("vane {:?}", world(facing.0)),
+                        SpinTerm::Opens { turn, near } => {
+                            format!("opens {}/{}m", turn.0, near.0)
+                        }
                         other => other.label().to_string(),
                     })
                     .collect();
@@ -1085,6 +1108,8 @@ mod tests {
         let want = [
             "airship_dock [0, 1, 0] vane [1, 0, 0]",
             "airship_dock [1, 0, 0] steady 60",
+            "alehouse [0, 0, 1] wind 9",
+            "alehouse [0, 1, 0] opens -98/2.3m",
             "aqueduct [1, 0, 0] wind 16",
             "aqueduct [1, 0, 0] wind 18",
             "aqueduct [1, 0, 0] wind 20",
@@ -1143,6 +1168,8 @@ mod tests {
             "community_center [1, 0, 0] wind 24",
             "community_center [1, 0, 0] wind 24",
             "community_center [1, 0, 0] wind 24",
+            "corner_cafe [0, 1, 0] opens -98/2.3m",
+            "corner_cafe [0, 1, 0] opens 98/2.3m",
             "craftsman_bungalow [1, 0, 0] wobble 4/4.1s",
             "crate_conveyor [0, 0, -1] steady 597",
             "crate_conveyor [0, 0, -1] steady 597",
@@ -1164,6 +1191,8 @@ mod tests {
             "drone_perch [0, 1, 0] steady 900",
             "drone_perch [0, 1, 0] wobble 8/7s",
             "drying_rack [1, 0, 0] wind 7",
+            "dumpling_house [1, 0, 0] wind 6",
+            "dumpling_house [1, 0, 0] wind 7",
             "enchanted_library [0, 0, 1] sway -16/1.8s",
             "enchanted_library [0, 0, 1] sway -16/1.8s",
             "enchanted_library [0, 0, 1] sway -16/1.8s",
@@ -1196,6 +1225,8 @@ mod tests {
             "gym [0, 1, 0] vane [1, 0, 0]",
             "habitat_dome [0, 1, 0] steady 10",
             "harbour_battery [0, 1, 0] vane [1, 0, 0]",
+            "harbour_tavern [0, 1, 0] opens -98/2.3m",
+            "harbour_tavern [0, 1, 0] opens 98/2.3m",
             "harbour_tavern [0, 1, 0] vane [1, 0, 0]",
             "harbour_tavern [1, 0, 0] wind 12",
             "headland_redoubt [0, 1, 0] vane [1, 0, 0]",
@@ -1252,13 +1283,14 @@ mod tests {
             "radio_mast [1, 0, 0] wind 9",
             "river_landing [0, 1, 0] vane [0, 0, 1]",
             "river_landing [1, 0, 0] wind 5",
+            "roadside_diner [0, 1, 0] opens -98/2.3m",
             "rotting_hulk [1, 0, 0] wind 7",
             "rowing_boathouse [0, 1, 0] vane [1, 0, 0]",
             "rubble_barricade [1, 0, 0] wind 9",
             "rural_farmland_gateway [0, 1, 0] vane [1, 0, 0]",
             "saloon [0, 0, 1] wind 9",
-            "saloon [0, 1, 0] wobble 15/2.6s",
-            "saloon [0, 1, 0] wobble 15/2.6s",
+            "saloon [0, 1, 0] opens -84/1.9m + wobble 4/2.6s",
+            "saloon [0, 1, 0] opens 84/1.9m + wobble 4/2.6s",
             "salvage_shack [0, 0, 1] steady 40",
             "scarecrow [1, 0, 0] wind 16",
             "scarecrow [1, 0, 0] wind 16",
@@ -1405,6 +1437,9 @@ mod tests {
                                 length,
                                 start,
                             } => format!("belt {}/{} from {}", speed.0, length.0, start.0),
+                            SlideTerm::Opens { by, near } => {
+                                format!("opens {}/{}m", by.0, near.0)
+                            }
                             other => other.label().to_string(),
                         })
                         .collect();
@@ -1437,6 +1472,7 @@ mod tests {
             "alien_organic_monument swell [1.0, 1.0, 1.0] swing 0.03/4.5s at 100",
             "alien_organic_monument swell [1.0, 1.0, 1.0] swing 0.03/4.5s at 270",
             "alien_organic_monument swell [1.0, 1.0, 1.0] swing 0.03/4.5s at 50",
+            "barn slide [1, 0, 0] opens -1.83/2.3m",
             "buoy slide [0, 1, 0] Waves",
             "carousel slide [0, 1, 0] swing 0.3/3s at 0",
             "carousel slide [0, 1, 0] swing 0.3/3s at 135",
@@ -1464,6 +1500,12 @@ mod tests {
             "crate_conveyor slide [1, 0, 0] belt 0.625/7.5 from 3.75",
             "crate_conveyor slide [1, 0, 0] belt 0.625/7.5 from 5",
             "crate_conveyor slide [1, 0, 0] belt 0.625/7.5 from 6.25",
+            "dojo slide [1, 0, 0] opens -0.96/2.3m",
+            "dojo slide [1, 0, 0] opens 0.96/2.3m",
+            "dumpling_house slide [1, 0, 0] opens -0.77/2.3m",
+            "dumpling_house slide [1, 0, 0] opens -0.83/2.3m",
+            "dumpling_house slide [1, 0, 0] opens 0.77/2.3m",
+            "dumpling_house slide [1, 0, 0] opens 0.83/2.3m",
             "egg_sac swell [1.0, 1.0, 1.0] swing 0.025/4.5s at 0",
             "egg_sac swell [1.0, 1.0, 1.0] swing 0.03/3.6s at 140",
             "egg_sac swell [1.0, 1.0, 1.0] swing 0.03/3.6s at 216",

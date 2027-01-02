@@ -84,7 +84,8 @@ import bevy_pbr::render::{
 
 /// RGBA weight map - one texel per heightmap vertex, full-terrain coverage,
 /// two layers. Layer 0: R = Grass, G = Dirt, B = Rock, A = Snow. Layer 1:
-/// R = how sheltered from what falls (#1685), 1 under a roof.
+/// R = how sheltered from what falls (#1685), 1 under a roof; A = how dark it is
+/// there, 1 where no daylight gets to (#2174).
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var splat_weight_map: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var splat_weight_sampler: sampler;
 
@@ -352,6 +353,9 @@ fn past_the_edge(uv: vec2<f32>) -> f32 {
 // What is left of the sky's light where no day gets: enough to see that there
 // is a wall (`terrain::tunnels::INSIDE`).
 const INSIDE: f32 = 0.26;
+// How much of the sky's light the ground under a roof lacks that no daylight
+// gets to (`config::terrain::daylight::DIMS`, which a test pins).
+const UNDER_A_ROOF: f32 = 0.86;
 // The rock on a cliff (`terrain::crags`) has its beds and its stones itself:
 // none are painted on it. And the shades of its stone, the darkest bed's and
 // the lightest's.
@@ -398,7 +402,8 @@ fn fragment(
     // when its damp-ground margin is on (#913).
     // Ground under a roof stays dry and bare (#1685): what falls reaches
     // only the open share of it, from the weight map's second layer.
-    var open = 1.0 - textureSample(splat_weight_map, splat_weight_sampler, in.uv, 1).r;
+    let over = textureSample(splat_weight_map, splat_weight_sampler, in.uv, 1);
+    var open = 1.0 - over.r;
     // The far land takes what the edge's last texels say for its first
     // metres only: they would streak outward for kilometres.
     @if(VERTEX_COLORS && !VERTEX_UVS_B)
@@ -933,6 +938,12 @@ fn fragment(
         pbr_input.N = normalize(mix(pbr_input.N, normalize(in.world_normal), max(puddle, 0.7 * settled)));
         pbr_input.material.base_color = vec4<f32>(albedo, pbr_input.material.base_color.a);
         pbr_input.material.perceptual_roughness = rough;
+    }
+
+    // Little of the sky's light gets in under a roof (#2174).
+    @if(!VERTEX_COLORS && !VERTEX_UVS_B) {
+        pbr_input.diffuse_occlusion *= 1.0 - UNDER_A_ROOF * over.a;
+        pbr_input.specular_occlusion *= 1.0 - UNDER_A_ROOF * over.a;
     }
 
     // The sky lights a tunnel through its mouths alone. The sun is kept out by

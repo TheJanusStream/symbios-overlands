@@ -95,6 +95,12 @@ impl Solids<'_, '_> {
 
     /// Whether something stands within `far` of `from`, that way.
     fn shut(&self, from: Vec3, way: Dir3, far: f32) -> bool {
+        self.off(from, way, far).is_some()
+    }
+
+    /// How far off something stands within `far` of `from`, that way: nought
+    /// where `from` is inside of it.
+    pub(crate) fn off(&self, from: Vec3, way: Dir3, far: f32) -> Option<f32> {
         self.spatial
             .cast_ray_predicate(
                 from,
@@ -104,7 +110,7 @@ impl Solids<'_, '_> {
                 &SpatialQueryFilter::default(),
                 &|collider| self.stands_fast(collider),
             )
-            .is_some()
+            .map(|hit| hit.distance)
     }
 
     /// Where a body dropped from `from` comes to stand, `far` under it at the

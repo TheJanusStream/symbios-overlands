@@ -57,6 +57,8 @@ pub(in crate::items) enum Coat {
     Plaster,
     White,
     Earth,
+    /// The same where a stone of a wall is small and a record full.
+    EarthPlain,
     RedEarth,
     /// Metals.
     Gold,
@@ -65,6 +67,12 @@ pub(in crate::items) enum Coat {
     /// Paper with a light behind it from dusk on, and a lit lantern's.
     Paper,
     Lantern,
+    /// A lantern's in a room, where one reads by it.
+    RoomLantern,
+    /// A screen's paper from within: white, the day behind it.
+    Screen,
+    /// Coals, seen in a stove's mouth.
+    Embers,
     /// Cloth: indigo, madder, undyed.
     Indigo,
     Madder,
@@ -103,6 +111,16 @@ pub(in crate::items) enum Coat {
     Persimmon,
     Straw,
     StrawPlain,
+    /// Mats of rush, their weave along X and along Z; beaten earth; a ceiling
+    /// of cedar boards this wide.
+    Mat,
+    MatAcross,
+    Beaten,
+    CedarBoards(f32),
+    /// Gold leaf on paper, and the colours of sweets: blossom and green tea.
+    GoldLeaf,
+    Blush,
+    Tea,
     /// The dark of a room.
     Dark,
 }
@@ -135,6 +153,7 @@ impl From<Coat> for SovereignMaterialSettings {
             Coat::Plaster => plaster(PLASTER),
             Coat::White => finish(PLASTER, 0.85, 0.0),
             Coat::Earth => plaster([0.62, 0.40, 0.17]),
+            Coat::EarthPlain => finish([0.585, 0.375, 0.158], 0.9, 0.0),
             Coat::RedEarth => plaster([0.46, 0.125, 0.062]),
             Coat::Gold => finish([1.0, 0.63, 0.16], 0.32, 0.7),
             Coat::Verdigris => finish([0.17, 0.40, 0.33], 0.62, 0.25),
@@ -218,6 +237,21 @@ impl From<Coat> for SovereignMaterialSettings {
             Coat::Persimmon => finish([0.90, 0.25, 0.020], 0.45, 0.0),
             Coat::Straw => straw(4.0, [0.42, 0.28, 0.085], [0.88, 0.68, 0.30]),
             Coat::StrawPlain => finish([0.72, 0.52, 0.21], 0.95, 0.0),
+            Coat::RoomLantern => paper([0.96, 0.84, 0.62], [1.0, 0.70, 0.36], 1.3),
+            Coat::Screen => SovereignMaterialSettings {
+                base_color: Fp3([0.90, 0.86, 0.76]),
+                roughness: Fp(0.95),
+                metallic: Fp(0.0),
+                ..glow([1.0, 0.95, 0.84], 0.10)
+            },
+            Coat::Embers => glow([1.0, 0.30, 0.05], 3.0),
+            Coat::Mat => rush(),
+            Coat::MatAcross => quarter_turn(rush()),
+            Coat::Beaten => plaster([0.30, 0.225, 0.155]),
+            Coat::CedarBoards(wide) => boards([0.21, 0.125, 0.075], wide),
+            Coat::GoldLeaf => finish([0.83, 0.59, 0.20], 0.48, 0.25),
+            Coat::Blush => finish([0.90, 0.46, 0.50], 0.55, 0.0),
+            Coat::Tea => finish([0.36, 0.50, 0.17], 0.55, 0.0),
             Coat::Dark => finish([0.020, 0.016, 0.016], 0.95, 0.0),
         }
     }
@@ -316,6 +350,23 @@ fn cloth(warp: [f32; 3], weft: [f32; 3]) -> SovereignMaterialSettings {
             fuzz: Fp64(0.4),
             color_warp: Fp3(warp),
             color_weft: Fp3(weft),
+            ..Default::default()
+        }),
+    )
+}
+
+/// Rush woven tight on a thread: fine ribs of a pale straw green.
+fn rush() -> SovereignMaterialSettings {
+    textured(
+        0.85,
+        0.0,
+        1.6,
+        SovereignTextureConfig::Fabric(SovereignFabricConfig {
+            weave: WeaveKind::Plain,
+            thread_count: Fp64(48.0),
+            fuzz: Fp64(0.15),
+            color_warp: Fp3([0.50, 0.47, 0.235]),
+            color_weft: Fp3([0.60, 0.55, 0.30]),
             ..Default::default()
         }),
     )

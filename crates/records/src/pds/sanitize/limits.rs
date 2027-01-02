@@ -540,6 +540,10 @@ pub const MAX_LEAN_GAIN: f32 = 30.0;
 pub const MAX_LEAN_PERIOD_S: f32 = 10.0;
 /// Widest a wind term may sway a part either way (degrees).
 pub const MAX_WIND_AMPLITUDE_DEG: f32 = 90.0;
+/// Furthest a part turns that opens for who comes near (degrees), either way.
+pub const MAX_OPENS_TURN_DEG: f32 = 180.0;
+/// From how far off somebody opens a part that does (m), turning or sliding.
+pub const MAX_OPENS_NEAR_M: f32 = 12.0;
 
 // --- Node slide and swell (#1935) -----------------------------------------
 // A slide's distances - a swing's or wobble's amplitude, a wind term's, a

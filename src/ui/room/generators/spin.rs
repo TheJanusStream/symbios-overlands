@@ -335,6 +335,18 @@ fn draw_term(ui: &mut egui::Ui, term: &mut SpinTerm, dirty: &mut bool) {
                  windmill's head.",
             );
         }
+        SpinTerm::Opens { turn, near } => {
+            let most = limits::MAX_OPENS_TURN_DEG;
+            number(ui, "Opens by", turn, -most..=most, 1.0, "°", dirty);
+            let nears = 0.0..=limits::MAX_OPENS_NEAR_M;
+            number(ui, "For who is within", near, nears, 0.05, " m", dirty);
+            weak_note(
+                ui,
+                "Opens as somebody comes near, and shuts behind them. It turns \
+                 about the part's own origin: put its hinge there. A door is \
+                 never solid, open or shut.",
+            );
+        }
         SpinTerm::Unknown => {
             unrecognised_value_line(ui, "spin term", Some("it turns nothing here"));
         }
@@ -432,6 +444,7 @@ fn term_help(kind: &str) -> &'static str {
         "Wind" => "Sway in the world's wind: a hanging sign, a banner.",
         "Wobble" => "Wander to and fro without a beat: a bobbing buoy, a hovering drone.",
         "Vane" => "Turn to point downwind: a weather vane, a windmill's head.",
+        "Opens" => "Open when somebody comes near: a door, a gate, a lid.",
         _ => "",
     }
 }

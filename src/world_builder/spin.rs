@@ -39,6 +39,9 @@
 //!   The slide's and the swell's wind terms read the room's wind as a turn's
 //!   do, and are sampled for it.
 //!
+//! What opens for who comes near ([`SpinTerm::Opens`], [`SlideTerm::Opens`],
+//! #2174) goes by [`super::doors`].
+//!
 //! What rides the waves ([`SlideTerm::Waves`], #2161) is laid on the water as
 //! it stands this frame ([`WaterSurfaces::ride`]) after everything else about
 //! its pose, in the world's own up and down.
@@ -60,7 +63,7 @@
 //! every slide and swell half as far ([`REDUCED_MOTION_SHARE`]), as it calms
 //! a light's flicker - except a belt, which runs at half speed over its
 //! whole length, so its jump back stays where the run hides it; a turn keeps
-//! its authored motion at Reduced.
+//! its authored motion at Reduced. A door opens whatever the setting.
 //!
 //! A spinner that has lost its parent is the gizmo's - it detaches its
 //! target into world space - and is never written.
@@ -78,6 +81,8 @@ use crate::pds::slide::{Slide, SlideTerm};
 use crate::pds::spin::{Spin, SpinTerm};
 use crate::pds::swell::{Swell, SwellTerm, axis_factors};
 use crate::water::WaterSurfaces;
+
+use super::doors::{Comers, Door, see_who_comes};
 
 /// The span a copy's time offset is drawn from (s): see [`copy_epoch`].
 const COPY_EPOCH_SPAN_S: f64 = 3600.0;
@@ -140,9 +145,11 @@ pub(crate) fn register(app: &mut App, clock: SpinClock) {
     app.insert_resource(clock)
         .init_resource::<SpinHold>()
         .init_resource::<SpinSettled>()
+        .init_resource::<Comers>()
         .add_systems(
             PostUpdate,
             (
+                see_who_comes.before(animate_spinners),
                 animate_spinners
                     .after(crate::water::sea::keep_the_tide)
                     .before(TransformSystems::Propagate),
@@ -277,6 +284,8 @@ enum Turn {
     Wobble { amplitude: f32, per_second: f64 },
     /// The unit direction, in the part's own frame, that points downwind.
     Vane { facing: Vec3 },
+    /// Radians it stands open by.
+    Opens { turn: f32 },
 }
 
 impl Turn {
@@ -327,6 +336,9 @@ impl Turn {
             SpinTerm::Vane { facing } => Self::Vane {
                 facing: Vec3::from_array(facing.0).try_normalize()?,
             },
+            SpinTerm::Opens { turn, .. } => Self::Opens {
+                turn: turn.0.to_radians(),
+            },
             SpinTerm::Unknown => return None,
         })
     }
@@ -366,6 +378,8 @@ enum Shift {
     Belt { speed: f64, length: f64, start: f64 },
     /// Laid on the waves, reaching so far over them (m).
     Waves { span: f32 },
+    /// Metres it stands aside by.
+    Opens { by: f32 },
 }
 
 impl Shift {
@@ -409,6 +423,7 @@ impl Shift {
                 start: start.0 as f64,
             },
             SlideTerm::Waves { span } => Self::Waves { span: span.0 },
+            SlideTerm::Opens { by, .. } => Self::Opens { by: by.0 },
             SlideTerm::Unknown => return None,
         })
     }
@@ -596,6 +611,8 @@ pub struct Spinner {
     rides: Option<f32>,
     /// How far the waves have lifted it where it is drawn now (m).
     lifted: f32,
+    /// Whether it stands open, for what opens for who comes near.
+    door: Option<Door>,
     /// The angle the rate terms - roll and speed - have turned (rad,
     /// wrapped).
     rolled: f32,
@@ -672,6 +689,21 @@ impl Spinner {
             Shift::Waves { span } => Some(span),
             _ => None,
         });
+        let near = spin_terms()
+            .filter_map(|term| match term {
+                SpinTerm::Opens { near, .. } if term.moves() => Some(near.0),
+                _ => None,
+            })
+            .chain(
+                slide
+                    .into_iter()
+                    .flat_map(|(slide, _)| &slide.terms)
+                    .filter_map(|term| match term {
+                        SlideTerm::Opens { near, .. } if term.moves() => Some(near.0),
+                        _ => None,
+                    }),
+            )
+            .reduce(f32::max);
         Some(Self {
             base,
             axis: spin.map_or(Vec3::Y, |(_, axis)| axis),
@@ -686,10 +718,51 @@ impl Spinner {
             reads_wind,
             rides,
             lifted: 0.0,
+            door: near.map(Door::new),
             rolled: 0.0,
             steered: 0.0,
             motion: Motion::default(),
         })
+    }
+
+    /// Where its door is in the world when it is shut, hung in `parent` -
+    /// which may itself be on its way somewhere - and drawn at `global`.
+    /// `None` before its first frame is laid out, when neither says anything.
+    fn shut_place(
+        &self,
+        global: &Ref<GlobalTransform>,
+        parent: Option<&GlobalTransform>,
+    ) -> Option<Vec3> {
+        (!global.is_added()).then(|| {
+            parent.map_or_else(
+                || global.translation(),
+                |parent| parent.transform_point(self.base.translation),
+            )
+        })
+    }
+
+    /// How far its door stands open now: the angle (rad) and the way aside (m).
+    fn opened(&self) -> (f32, f32) {
+        let Some(open) = self.door.map(|door| door.drawn()) else {
+            return (0.0, 0.0);
+        };
+        let turn: f32 = self
+            .turns
+            .iter()
+            .map(|turn| match *turn {
+                Turn::Opens { turn } => turn,
+                _ => 0.0,
+            })
+            .sum();
+        let by: f32 = self
+            .shifts
+            .iter()
+            .map(|shift| match *shift {
+                Shift::Opens { by } => by,
+                _ => 0.0,
+            })
+            .sum();
+        (turn * open, by * open)
     }
 
     /// This copy's clock offset (s).
@@ -737,7 +810,8 @@ impl Spinner {
                 | Turn::Speed { .. }
                 | Turn::Lean { .. }
                 | Turn::Wind { .. }
-                | Turn::Vane { .. } => {}
+                | Turn::Vane { .. }
+                | Turn::Opens { .. } => {}
             }
         }
         angle as f32
@@ -776,7 +850,7 @@ impl Spinner {
                     length,
                     start,
                 } => offset += belt(speed * calm as f64, length, start, t) as f64,
-                Shift::Wind { .. } | Shift::Waves { .. } => {}
+                Shift::Wind { .. } | Shift::Waves { .. } | Shift::Opens { .. } => {}
             }
         }
         let mut amount = 0.0_f64;
@@ -899,6 +973,9 @@ impl Spinner {
         for turn in &mut self.turns {
             turn.settle();
         }
+        if let Some(door) = &mut self.door {
+            door.shut();
+        }
     }
 
     /// Advance the motion terms by `dt` on the last sampled motion.
@@ -986,7 +1063,8 @@ impl Spinner {
                 | Turn::Swing { .. }
                 | Turn::Wind { .. }
                 | Turn::Wobble { .. }
-                | Turn::Vane { .. } => {}
+                | Turn::Vane { .. }
+                | Turn::Opens { .. } => {}
             }
         }
         // A teleport reads as one enormous frame of travel: the cap keeps it
@@ -1062,6 +1140,18 @@ impl Spinner {
     }
 }
 
+/// What the spinners were doing last frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Stood {
+    /// They moved.
+    #[default]
+    No,
+    /// They stood as authored, for the effects are off: all but the doors.
+    Still,
+    /// They stood as authored, for somebody has one of them in hand.
+    InHand,
+}
+
 /// Turn every spinner for this frame, or hold them all at their authored
 /// poses while an editor has a selection or effects are off. See the module
 /// docs for the freeze's rules.
@@ -1074,46 +1164,67 @@ pub(crate) fn animate_spinners(
     settings: Option<Res<crate::state::LocalSettings>>,
     wind: Option<Res<crate::wind::VegetationWind>>,
     water: Option<Res<WaterSurfaces>>,
+    comers: Res<Comers>,
     cameras: Query<(&Camera, &GlobalTransform)>,
-    mut spinners: Query<
-        (
-            &mut Spinner,
-            &mut Transform,
-            &GlobalTransform,
-            Option<&InheritedVisibility>,
-        ),
-        With<ChildOf>,
-    >,
+    frames: Query<&GlobalTransform>,
+    mut spinners: Query<(
+        &mut Spinner,
+        &mut Transform,
+        Ref<GlobalTransform>,
+        Option<&InheritedVisibility>,
+        &ChildOf,
+    )>,
     mut settled: ResMut<SpinSettled>,
-    mut frozen: Local<bool>,
+    mut stood: Local<Stood>,
 ) {
     let effects = settings.map(|s| s.effects_intensity);
-    let held = hold.editing || effects.is_some_and(|e| !e.plays());
+    let stands = if hold.editing {
+        Stood::InHand
+    } else if effects.is_some_and(|e| !e.plays()) {
+        Stood::Still
+    } else {
+        Stood::No
+    };
     // A slide and a swell are calmed at Reduced; a turn is not.
     let calm = if effects == Some(crate::state::EffectsIntensity::Reduced) {
         REDUCED_MOTION_SHARE
     } else {
         1.0
     };
-    if held {
-        if !*frozen {
-            for (mut spinner, mut tf, ..) in &mut spinners {
-                *tf = spinner.base;
-                spinner.settle();
-            }
-            *frozen = true;
-        }
-        settled.set_if_neq(SpinSettled(true));
-        return;
-    }
-    if *frozen {
+    let was = std::mem::replace(&mut *stood, stands);
+    if was == Stood::InHand && stands != Stood::InHand {
         // Whatever the editor left is the authored pose now: a committed
         // drag turns from where it was put, not from where the record said
         // before it, while its recompile is still on the way.
         for (mut spinner, tf, ..) in &mut spinners {
             spinner.base = *tf;
         }
-        *frozen = false;
+    }
+    if stands != Stood::No {
+        if was != stands {
+            for (mut spinner, mut tf, ..) in &mut spinners {
+                tf.set_if_neq(spinner.base);
+                spinner.settle();
+            }
+        }
+        let mut shut = true;
+        if stands == Stood::Still {
+            for (mut spinner, mut tf, global, _, child_of) in &mut spinners {
+                let parent = frames.get(child_of.parent()).ok();
+                let Some(place) = spinner.shut_place(&global, parent) else {
+                    continue;
+                };
+                let Some(door) = &mut spinner.door else {
+                    continue;
+                };
+                door.step(place, &comers, time.delta_secs(), true);
+                shut &= door.is_shut();
+                let (angle, offset) = spinner.opened();
+                tf.set_if_neq(spinner.posed(angle, offset, 0.0));
+            }
+        }
+        settled.set_if_neq(SpinSettled(shut));
+        return;
     }
     settled.set_if_neq(SpinSettled(spinners.is_empty()));
 
@@ -1132,7 +1243,7 @@ pub(crate) fn animate_spinners(
         .map(|(_, global)| global.translation())
         .collect();
     let range_sq = SPIN_RANGE_M * SPIN_RANGE_M;
-    for (mut spinner, mut tf, global, visibility) in &mut spinners {
+    for (mut spinner, mut tf, global, visibility, child_of) in &mut spinners {
         if spinner.follows_motion && dt > 0.0 {
             spinner.follow_motion(dt);
         }
@@ -1154,11 +1265,21 @@ pub(crate) fn animate_spinners(
             offset += blown;
             amount += filled;
         }
+        if spinner.door.is_some() {
+            let parent = frames.get(child_of.parent()).ok();
+            let place = spinner.shut_place(&global, parent);
+            if let (Some(door), Some(place)) = (&mut spinner.door, place) {
+                door.step(place, &comers, dt, false);
+            }
+            let (turned, aside) = spinner.opened();
+            angle += turned;
+            offset += aside;
+        }
         // Written only when it moved: a change tick is a promise that
         // something changed (a still belt, a held clock).
         let mut pose = spinner.posed(angle, offset, amount);
         if let Some(water) = &water {
-            pose = spinner.on_the_waves(pose, global, water);
+            pose = spinner.on_the_waves(pose, &global, water);
         }
         tf.set_if_neq(pose);
     }
@@ -1636,6 +1757,199 @@ mod tests {
             app.update();
         }
         assert_eq!(pose(&app, wheel), base);
+        assert!(settled(&app));
+    }
+
+    /// A door: a quarter turn for who comes within two metres.
+    fn door() -> Spin {
+        Spin::about(
+            [0.0, 1.0, 0.0],
+            SpinTerm::Opens {
+                turn: Fp(90.0),
+                near: Fp(2.0),
+            },
+        )
+    }
+
+    fn frames(app: &mut App, count: usize) {
+        for _ in 0..count {
+            app.update();
+        }
+    }
+
+    /// A door through the real schedule (#2174): it opens for the player who
+    /// comes near and for a person who lives there, not for one who has gone
+    /// home, and shuts to the very pose on record.
+    #[test]
+    fn a_door_turns_open_for_who_is_near_and_back_to_its_pose() {
+        let mut app = spin_app();
+        let base = Transform::from_xyz(4.0, 1.0, 0.0);
+        let (_, leaf) = spawn_spinner(&mut app, &door(), base);
+        let player = app
+            .world_mut()
+            .spawn((
+                crate::state::LocalPlayer,
+                Transform::from_xyz(9.0, 1.0, 0.0),
+            ))
+            .id();
+        let lodger = app
+            .world_mut()
+            .spawn((
+                super::super::doors::Comes,
+                InheritedVisibility::HIDDEN,
+                Transform::from_xyz(4.5, 1.0, 0.0),
+            ))
+            .id();
+        let turned = |app: &App| pose(app, leaf).rotation.angle_between(base.rotation);
+        frames(&mut app, 64);
+        assert_eq!(pose(&app, leaf), base, "nobody is there");
+
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .unwrap()
+            .translation
+            .x = 5.0;
+        frames(&mut app, 64);
+        assert!((turned(&app) - 90f32.to_radians()).abs() < 1e-3);
+        assert_eq!(pose(&app, leaf).translation, base.translation);
+
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .unwrap()
+            .translation
+            .x = 9.0;
+        frames(&mut app, 180);
+        assert_eq!(pose(&app, leaf), base, "shut behind them");
+
+        *app.world_mut().get_mut(lodger).unwrap() = InheritedVisibility::VISIBLE;
+        frames(&mut app, 64);
+        assert!((turned(&app) - 90f32.to_radians()).abs() < 1e-3);
+    }
+
+    /// A sliding door that has gone out of reach of who it opened for stays
+    /// open, and so does one in a cart on its way with somebody beside it: it
+    /// goes by where it would be if it were shut.
+    #[test]
+    fn a_door_goes_by_where_it_stands_shut() {
+        let mut app = spin_app();
+        let base = Transform::from_xyz(0.0, 1.0, 0.0);
+        let cart = app.world_mut().spawn(Transform::IDENTITY).id();
+        let mut node = Generator::default_cuboid();
+        node.slide = Some(Slide::along(
+            [1.0, 0.0, 0.0],
+            SlideTerm::Opens {
+                by: Fp(3.0),
+                near: Fp(1.0),
+            },
+        ));
+        let spinner = Spinner::of_node(&node, base, 0.0).expect("opens");
+        let leaf = app
+            .world_mut()
+            .spawn((spinner, base, InheritedVisibility::VISIBLE, ChildOf(cart)))
+            .id();
+        let player = app
+            .world_mut()
+            .spawn((
+                crate::state::LocalPlayer,
+                Transform::from_xyz(-0.9, 1.0, 0.0),
+            ))
+            .id();
+        let on = |app: &mut App, who: Entity, by: f32| {
+            app.world_mut()
+                .get_mut::<Transform>(who)
+                .unwrap()
+                .translation
+                .z += by;
+        };
+        frames(&mut app, 64);
+        let open = base.translation + Vec3::X * 3.0;
+        assert!(pose(&app, leaf).translation.abs_diff_eq(open, 1e-3));
+        for frame in 0..400 {
+            on(&mut app, cart, 0.2);
+            on(&mut app, player, 0.2);
+            app.update();
+            let at = pose(&app, leaf).translation;
+            assert!(at.abs_diff_eq(open, 1e-3), "frame {frame}: {at}");
+        }
+    }
+
+    /// A door far off does not stir for who stands at the world's middle,
+    /// where everything is before its first frame is laid out; nor does one
+    /// there for a visitor of whom no word has come yet.
+    #[test]
+    fn a_door_waits_for_its_first_frame() {
+        let mut app = spin_app();
+        let base = Transform::from_xyz(40.0, 1.0, 0.0);
+        let (_, far) = spawn_spinner(&mut app, &door(), base);
+        app.world_mut().spawn((
+            crate::state::LocalPlayer,
+            Transform::from_xyz(20.0, 1.0, 0.0),
+        ));
+        app.world_mut().spawn((
+            super::super::doors::Comes,
+            InheritedVisibility::VISIBLE,
+            Transform::from_xyz(0.0, 1.0, 0.0),
+        ));
+        for _ in 0..8 {
+            app.update();
+            assert_eq!(pose(&app, far), base);
+        }
+        let home = Transform::from_xyz(20.0, 1.0, 30.0);
+        let (_, near) = spawn_spinner(&mut app, &door(), home);
+        app.world_mut().spawn((
+            super::super::doors::Comes,
+            InheritedVisibility::HIDDEN,
+            Transform::from_translation(home.translation),
+        ));
+        for _ in 0..8 {
+            app.update();
+            assert_eq!(pose(&app, near), home);
+        }
+    }
+
+    /// With the effects off a door still opens, at a stroke, and an open one
+    /// is never taken for the pose on record: not when the effects come on
+    /// again, and not by the editor, which shuts it.
+    #[test]
+    fn an_open_door_is_never_taken_for_its_pose() {
+        let mut app = spin_app();
+        let effects = |app: &mut App, effects_intensity| {
+            app.insert_resource(crate::state::LocalSettings {
+                effects_intensity,
+                ..Default::default()
+            });
+        };
+        effects(&mut app, crate::state::EffectsIntensity::Off);
+        let base = Transform::from_xyz(0.0, 1.0, 0.0);
+        let (_, leaf) = spawn_spinner(&mut app, &door(), base);
+        let player = app
+            .world_mut()
+            .spawn((
+                crate::state::LocalPlayer,
+                Transform::from_xyz(1.0, 1.0, 0.0),
+            ))
+            .id();
+        frames(&mut app, 3);
+        let turned = |app: &App| pose(app, leaf).rotation.angle_between(base.rotation);
+        assert!((turned(&app) - 90f32.to_radians()).abs() < 1e-3);
+        assert!(!settled(&app), "a gizmo waits for it");
+
+        effects(&mut app, crate::state::EffectsIntensity::Full);
+        frames(&mut app, 64);
+        assert!((turned(&app) - 90f32.to_radians()).abs() < 1e-3);
+
+        hold(&mut app, true);
+        app.update();
+        assert_eq!(pose(&app, leaf), base, "the editor has it as written");
+        assert!(settled(&app));
+        hold(&mut app, false);
+        effects(&mut app, crate::state::EffectsIntensity::Off);
+        frames(&mut app, 3);
+        assert!((turned(&app) - 90f32.to_radians()).abs() < 1e-3);
+
+        app.world_mut().despawn(player);
+        frames(&mut app, 64);
+        assert_eq!(pose(&app, leaf), base);
         assert!(settled(&app));
     }
 

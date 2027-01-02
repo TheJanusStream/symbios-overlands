@@ -5,6 +5,7 @@
 //! Two prosperity registers share one identity: the established
 //! ([`MEDIEVAL_BAND`]) burgh ([`medieval_castle`], [`lake_castle`] and
 //! [`medieval_hill_fort`], a [`watchtower`], a [`chapel`], a [`market_hall`],
+//! an [`alehouse`] one walks into,
 //! a [`blacksmith`], a [`well_house`], a [`trade_stall`], a [`handcart`], a
 //! [`barrel_stack`] and a [`banner_pole`]) and the destitute
 //! ([`MEDIEVAL_POOR`]) cottar kit ([`wattle_hovel`], [`lean_to`],
@@ -33,6 +34,7 @@ pub mod watchtower;
 // The theme's bespoke social gateway (#760) - the walk-through Town Gate.
 pub mod gateway;
 // Established (town) secondaries + props.
+pub mod alehouse;
 pub mod banner_pole;
 pub mod barrel_stack;
 pub mod blacksmith;

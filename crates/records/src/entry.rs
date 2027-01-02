@@ -388,6 +388,18 @@ pub trait CatalogueEntry: Sync {
         None
     }
 
+    /// Whether one can walk in (#2174): a door that opens onto a room with
+    /// something in it. It says how deep (m) the building may stand in the
+    /// ground, for the floor of its room is to lie over the highest ground
+    /// under it, where a settlement sinks the rest by
+    /// [`MEMBER_SINK`](crate::foundation::MEMBER_SINK). A settlement stands
+    /// one such building of its theme before any other, on level ground and
+    /// never smaller than it was built. Its lamps may burn by day. `None`,
+    /// the default, for the rest.
+    fn walk_in(&self) -> Option<f32> {
+        None
+    }
+
     /// Section bucket - drives the row grouping in the catalogue
     /// window. Derived from [`Self::role`] so the UI grouping and the
     /// settlement taxonomy stay in lockstep; overridable for the rare

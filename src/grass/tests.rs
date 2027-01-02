@@ -157,6 +157,7 @@ fn field_app_on(vertices: usize, quality: GrassQuality, eye: Vec3) -> App {
         mask: CoverMask::open(frame.cover_texels as usize, texel, Vec2::splat(-frame.half)),
         built: CoverMask::open(frame.cover_texels as usize, texel, Vec2::splat(-frame.half)),
         shelter,
+        daylight: Vec::new(),
         shelter_map: crate::ground_cover::ShelterMap::open(
             frame.cover_texels as usize,
             texel,

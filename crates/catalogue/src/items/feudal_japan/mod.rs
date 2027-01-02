@@ -4,7 +4,7 @@
 //!
 //! Two prosperity registers share one identity: the established
 //! ([`FEUDAL_BAND`]) temple and town (pagoda, dojo, lakeside shrine, machiya
-//! row, tea house, torii gate, stone lantern, koi pond, bamboo fence,
+//! row, [`dumpling_house`], tea house, torii gate, stone lantern, koi pond, bamboo fence,
 //! bonsai) and the destitute ([`FEUDAL_POOR`]) farmstead ([`minka`],
 //! [`rice_shed`], [`straw_bales`]).
 //!
@@ -28,6 +28,7 @@
 pub mod bamboo_fence;
 pub mod bonsai;
 pub mod dojo;
+pub mod dumpling_house;
 pub mod gateway;
 pub mod koi_pond;
 pub mod lakeside_shrine;

@@ -13,6 +13,7 @@ use super::{Doing, Dweller, Dwelling, Home, Living};
 use crate::offload::{GenJob, GenResult, offload};
 use crate::pds::avatar::{EngineAvatarRecord, RiggedKind, dwellers};
 use crate::pds::life::InhabitantsParams;
+use crate::world_builder::doors::Comes;
 
 /// The most different bodies a herd of animals is made of; people are each their own.
 const LOOKS: usize = 3;
@@ -211,6 +212,7 @@ pub(super) fn land(
         let tall = super::kinds::height_of(&who) * scale;
         let graze = symbios_avatar::anim::Graze::of(&avatar.rig).map(Arc::new);
         let furred = avatar.pelt.is_some();
+        let is_person = avatar.rig.build.is_some();
         let build = avatar.rig.build.map_or(0.0, |build| build.femininity);
         let reach = reach_of(tall, furred);
         let mut avatar = Some(*avatar);
@@ -264,6 +266,9 @@ pub(super) fn land(
                     },
                 ))
                 .id();
+            if is_person {
+                commands.entity(root).insert(Comes);
+            }
             match (first, avatar.take()) {
                 (None, Some(avatar)) => {
                     spawn_avatar(

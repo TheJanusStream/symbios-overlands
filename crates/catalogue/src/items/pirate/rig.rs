@@ -11,8 +11,9 @@ use crate::items::util::{
     bind, blade, carried, cut_round, drum, id_quat, limb, planted, plus, quat_x, quat_y, quat_z,
     slab, tipped, turned, turning, up_along, vane, windblown,
 };
+use crate::making::book::side_by_side;
 use crate::making::light::{Lamp, lit};
-use crate::pds::{Fp4, Generator, GeneratorKind, SovereignMaterialSettings};
+use crate::pds::{Fp4, Generator, SovereignMaterialSettings};
 
 use super::coats::{BLUE, CREAM, Coat, Hue, OAK, RED, YELLOW};
 
@@ -26,15 +27,8 @@ pub(in crate::items) fn stamped(parts: Vec<Generator>, at: [f32; 3], turn: Fp4) 
 
 /// `bind` for a whole piece: what is stamped more than once lies side by
 /// side, so that its rules are written in one book and not in each.
-pub(in crate::items) fn bound(mut parts: Vec<Generator>) -> Vec<Generator> {
-    fn stamp(part: &Generator) -> &str {
-        match &part.kind {
-            GeneratorKind::Shape { grammar_source, .. } => grammar_source,
-            _ => "",
-        }
-    }
-    parts.sort_by(|a, b| stamp(a).cmp(stamp(b)));
-    bind(parts)
+pub(in crate::items) fn bound(parts: Vec<Generator>) -> Vec<Generator> {
+    bind(side_by_side(parts))
 }
 
 /// A tight rope, or a thin rod.

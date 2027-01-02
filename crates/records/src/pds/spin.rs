@@ -10,7 +10,8 @@
 //! [`SpinTerm::Swing`], [`SpinTerm::Wobble`]) and the wind terms
 //! ([`SpinTerm::Wind`], [`SpinTerm::Vane`]), which add the room's own wind,
 //! read the wall clock, so clients agree on them as closely as their clocks
-//! agree.
+//! agree. A door ([`SpinTerm::Opens`]) goes by who stands before it, which
+//! every client sees for itself.
 //!
 //! The node turns about its own origin, and everything below it turns with
 //! it, so compound motion is built by nesting: a steering node holding a
@@ -194,6 +195,19 @@ pub enum SpinTerm {
         #[serde(default = "default_vane_facing")]
         facing: Fp3,
     },
+    /// Stand open while somebody is near (#2174): turned by `turn` degrees
+    /// while a visitor, in whatever body, or a person who lives there is
+    /// within `near` metres of the part's own place, and back as authored when
+    /// nobody is. A door: its
+    /// origin is its hinge, and the sign of `turn` says to which side it goes.
+    /// What moves is not solid, so nobody is ever shut out or caught in it.
+    #[serde(rename = "network.symbios.spin.opens")]
+    Opens {
+        #[serde(default = "default_opens_turn")]
+        turn: Fp,
+        #[serde(default = "default_opens_near")]
+        near: Fp,
+    },
 
     #[serde(other, skip_serializing)]
     Unknown,
@@ -202,14 +216,15 @@ pub enum SpinTerm {
 impl SpinTerm {
     /// The kind names the editor offers, in its order, each with a fresh
     /// term of that kind.
-    pub const KINDS: [&'static str; 9] = [
-        "Constant", "Swing", "Roll", "Steer", "Speed", "Lean", "Wind", "Wobble", "Vane",
+    pub const KINDS: [&'static str; 10] = [
+        "Constant", "Swing", "Roll", "Steer", "Speed", "Lean", "Wind", "Wobble", "Vane", "Opens",
     ];
 
     /// A fresh term of the kind [`Self::label`] names, at values that show
     /// it working: a slow turn, a gentle swing, a wheel of half a metre, a
     /// steer that follows a vehicle's turning, a propeller's idle, a hanging
-    /// lantern's lean, a hanging sign's sway, a buoy's wander, a vane's tail.
+    /// lantern's lean, a hanging sign's sway, a buoy's wander, a vane's tail, a
+    /// house door.
     pub fn fresh(kind: &str) -> Option<Self> {
         Some(match kind {
             "Constant" => Self::Constant { rate: Fp(30.0) },
@@ -244,6 +259,10 @@ impl SpinTerm {
             "Vane" => Self::Vane {
                 facing: default_vane_facing(),
             },
+            "Opens" => Self::Opens {
+                turn: default_opens_turn(),
+                near: default_opens_near(),
+            },
             _ => return None,
         })
     }
@@ -260,6 +279,7 @@ impl SpinTerm {
             Self::Wind { .. } => "Wind",
             Self::Wobble { .. } => "Wobble",
             Self::Vane { .. } => "Vane",
+            Self::Opens { .. } => "Opens",
             Self::Unknown => "Unknown",
         }
     }
@@ -279,6 +299,7 @@ impl SpinTerm {
             Self::Wind { amplitude } => amplitude.0 != 0.0,
             Self::Wobble { amplitude, period } => amplitude.0 != 0.0 && period.0 > 0.0,
             Self::Vane { facing } => is_direction(*facing),
+            Self::Opens { turn, near } => turn.0 != 0.0 && near.0 > 0.0,
             Self::Unknown => false,
         }
     }
@@ -321,6 +342,16 @@ fn default_lean_gain() -> Fp {
 
 fn default_lean_period() -> Fp {
     Fp(1.2)
+}
+
+fn default_opens_turn() -> Fp {
+    Fp(95.0)
+}
+
+/// How near somebody opens a door when the record leaves it out (m) - a
+/// sliding one's too (`super::slide`): a step and a half before it.
+pub(super) fn default_opens_near() -> Fp {
+    Fp(2.4)
 }
 
 fn default_vane_facing() -> Fp3 {

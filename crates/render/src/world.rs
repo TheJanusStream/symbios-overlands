@@ -360,6 +360,7 @@ pub(super) struct WorldReadiness<'w, 's> {
     /// The ground's cover (#1674), drawn once the rest has held still.
     ground: Option<Res<'w, crate::ground_cover::GroundCover>>,
     cover: Option<Res<'w, crate::ground_cover::CoverDirty>>,
+    daylight: Option<Res<'w, crate::ground_cover::daylight::DaylightJob>>,
     /// What is seen through an opening (#2102).
     seeing: Option<Res<'w, crate::crossing::see_through::SeeThrough>>,
     /// Those who live there (#2160): their ground is read once the world stands, and
@@ -405,6 +406,7 @@ impl WorldReadiness<'_, '_> {
     fn cover_drawn(&self) -> bool {
         self.ground.as_ref().is_some_and(|g| g.revision > 0)
             && self.cover.as_ref().is_some_and(|c| !c.pending())
+            && self.daylight.as_ref().is_none_or(|d| !d.pending())
     }
 
     /// Whether the record is a Berlin square still to be seeded (#1647):

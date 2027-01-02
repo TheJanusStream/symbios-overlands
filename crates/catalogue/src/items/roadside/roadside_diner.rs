@@ -4,14 +4,16 @@
 //! cherry stools and the pies. On its roof a coffee cup as large as a car,
 //! drawn in neon, steams all night.
 //!
-//! Two steps lead up to the door in the middle of the front (-Z); one can
-//! walk in and stand at the counter. The kitchen is the cream box behind.
+//! Two steps lead up to the door in the middle of the front (-Z), which
+//! opens for who comes; one can walk in and sit down at the counter. The
+//! kitchen is the cream box behind.
 
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::PI;
 
+use crate::items::indoors::{OVER, Swing, burning, hung, keeper, row, stoop};
 use crate::items::util::{
-    bind_walls, boss, cut_round, drum, firm, footing, id_quat, nest, pad, planted, prim, quat_x,
-    slab, with_cut, worn,
+    bind_walls, boss, carried, cut_round, drum, firm, footing, id_quat, nest, pad, planted, prim,
+    quat_x, quat_y, seat, slab, with_cut, worn,
 };
 use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
@@ -54,6 +56,10 @@ impl CatalogueEntry for RoadsideDiner {
         }
     }
 
+    fn walk_in(&self) -> Option<f32> {
+        Some(LOT - OVER)
+    }
+
     fn build(&self, _local_did: &str) -> Generator {
         build_tree()
     }
@@ -68,24 +74,40 @@ const CAR: Body = Body {
     gap: 1.24,
 };
 const FLOOR: f32 = 0.46;
+/// The lot it stands on.
+const LOT: f32 = 0.16;
 const SILL: f32 = 1.34;
 const HEAD: f32 = 2.36;
 const EAVES: f32 = 2.92;
+/// The stools: how many, how high one sits, and the line they stand in.
+const STOOLS: usize = 7;
+const STOOL: f32 = 0.66;
+const AT_THE_BAR: f32 = -0.72;
 
 fn build_tree() -> Generator {
     let mut root = footing(11.7, 5.8, [0.0, 0.0], 7.0);
     let lot = firm(worn(
         [12.0, 0.18, 6.1],
         0.25,
-        [0.0, 0.07, 0.0],
+        [0.0, LOT - 0.09, 0.0],
         Coat::Asphalt,
     ));
     let mut parts = shell();
     parts.extend(steps());
+    parts.extend(carried(
+        stoop(LOT, 2.2, Coat::Concrete),
+        [0.0, 0.0, -3.05],
+        id_quat(),
+        1.0,
+    ));
     parts.extend(inside());
     parts.extend(kitchen());
     parts.extend(foot());
     let mut lot = nest(lot, bind_walls(parts));
+    crate::items::util::attach(&mut lot, door());
+    for part in guests() {
+        crate::items::util::attach(&mut lot, part);
+    }
     for part in sign() {
         crate::items::util::attach(&mut lot, part);
     }
@@ -111,6 +133,12 @@ fn shell() -> Vec<Generator> {
         // The eaves, with one line of neon under them all the way round.
         firm(whole.plate([EAVES - 0.04, EAVES + 0.07], 0.16, Coat::Steel)),
         whole.band([EAVES - 0.095, EAVES - 0.055], 0.10, Coat::Pink),
+        // The ceiling under them, matt, or the lamp stands in it as a streak.
+        whole.plate(
+            [EAVES - 0.08, EAVES - 0.03],
+            -0.06,
+            Coat::Faded(coats::CREAM),
+        ),
         firm(whole.plate([FLOOR - 0.14, FLOOR], -0.09, coats::checker(coats::CHERRY))),
     ];
     parts.extend(CAR.core([FLOOR - 0.02, SILL - 0.01], 0.09, Coat::Cherry));
@@ -180,9 +208,15 @@ fn shell() -> Vec<Generator> {
     parts
 }
 
-/// The steps, the door standing open, and the little roof over both.
+/// The steps, the door's posts, and the little roof over both.
 fn steps() -> Vec<Generator> {
     let z = CAR.front();
+    // What of a round thing stands before the wall.
+    let half = |mut round: Generator| {
+        round.kind = with_cut(round.kind, [0.0, 0.5], [0.0, 1.0], 0.0);
+        round.transform.rotation = quat_y(PI);
+        round
+    };
     let mut parts = vec![
         firm(drum(
             1.15,
@@ -199,7 +233,7 @@ fn steps() -> Vec<Generator> {
             Coat::Concrete,
         )),
         // The canopy: half a disc, striped at its edge.
-        firm(cut_round(
+        firm(half(cut_round(
             &[
                 (0.0, 0.0),
                 (1.00, 0.0),
@@ -211,8 +245,8 @@ fn steps() -> Vec<Generator> {
             32,
             [0.0, HEAD + 0.05, z],
             Coat::Cherry,
-        )),
-        drum(1.075, 0.035, 32, [0.0, HEAD + 0.13, z], Coat::Chrome),
+        ))),
+        half(drum(1.075, 0.035, 32, [0.0, HEAD + 0.13, z], Coat::Chrome)),
     ];
     let mut door = Pen::new();
     for x in [0.62, -0.62] {
@@ -222,26 +256,54 @@ fn steps() -> Vec<Generator> {
             [x, (HEAD + FLOOR) / 2.0, z + 0.06],
         );
     }
-    // The leaf folded back against the wall, a porthole in it.
-    door.block(
-        Coat::Mint,
-        [0.05, 1.82, 0.96],
-        [0.66, FLOOR + 0.92, z - 0.44],
-    );
-    let turn = crate::items::util::quat_y(-FRAC_PI_2);
-    door.set(
-        &streamline::porthole(0.20),
-        [0.66, FLOOR + 1.32, z - 0.46],
-        turn,
-    );
-    door.rod(
-        Coat::Chrome,
-        [0.60, FLOOR + 0.72, z - 0.82],
-        [0.60, FLOOR + 1.12, z - 0.82],
-        0.016,
-        0.0,
-    );
     parts.push(door.here());
+    parts
+}
+
+/// The door, a leaf of mint enamel with a porthole in it, which opens out
+/// over the steps.
+fn door() -> Generator {
+    const WIDE: f32 = 1.14;
+    const TALL: f32 = 1.84;
+    let hinge = [WIDE / 2.0, FLOOR + 0.01, CAR.front() + 0.06];
+    let mut leaf = Pen::new();
+    leaf.block(Coat::Mint, [WIDE - 0.02, TALL, 0.05], [0.0; 3]);
+    leaf.block(Coat::Chrome, [WIDE - 0.04, 0.16, 0.06], [0.0, -0.80, 0.0]);
+    for (look, out) in [(front(), -1.0), (back(), 1.0)] {
+        leaf.set(&streamline::porthole(0.20), [0.0, 0.42, out * 0.01], look);
+        leaf.rod(
+            Coat::Chrome,
+            [-0.42, -0.20, out * 0.065],
+            [-0.42, 0.20, out * 0.065],
+            0.016,
+            0.0,
+        );
+    }
+    let middle = [0.0, hinge[1] + TALL / 2.0, hinge[2]];
+    hung(
+        hinge,
+        TALL,
+        -1.0,
+        Swing::Outward,
+        Coat::Chrome,
+        vec![leaf.part(middle, id_quat())],
+    )
+}
+
+/// Who serves, and the places of who comes: a seat on every stool.
+fn guests() -> Vec<Generator> {
+    let mut parts = carried(
+        row(STOOLS, 1.05).map(|x| seat([x, 0.0, 0.0], 1)).collect(),
+        [0.0, FLOOR + STOOL, AT_THE_BAR],
+        quat_y(PI),
+        1.0,
+    );
+    parts.push(keeper(
+        [0.0, FLOOR, 0.62],
+        1.0,
+        ThemeArchetype::Roadside,
+        0xD1E,
+    ));
     parts
 }
 
@@ -278,10 +340,9 @@ fn inside() -> Vec<Generator> {
         0.025,
         0.0,
     );
-    let stool = streamline::stool(Coat::Cherry, 0.66);
-    for i in 0..7 {
-        let x = -3.15 + 1.05 * i as f32;
-        pen.set(&stool, [x, FLOOR - 0.004, -0.72], id_quat());
+    let stool = streamline::stool(Coat::Cherry, STOOL);
+    for (i, x) in row(STOOLS, 1.05).enumerate() {
+        pen.set(&stool, [x, FLOOR - 0.004, AT_THE_BAR], id_quat());
         if i < 4 {
             pen.rod(
                 Coat::Chrome,
@@ -389,14 +450,13 @@ fn inside() -> Vec<Generator> {
             0.35,
         );
     }
-    for x in [-2.6, 2.6] {
+    for x in [-2.6, 0.0, 2.6] {
         streamline::pendant(&mut pen, Coat::Sunset, [x, 2.90, -0.50], 0.34);
     }
-    streamline::pendant(&mut pen, Coat::Sunset, [0.0, 2.90, -0.50], 0.12);
     parts.push(pen.here());
     // The one lamp that lights the floor and, through the door, the steps.
-    let bulb = boss([0.10, 0.07, 0.10], [6, 12], [0.0, 2.60, -0.50], Coat::Opal);
-    parts.push(lit(bulb, Lamp::Bulb { over: 2.1 }));
+    let bulb = boss([0.10, 0.07, 0.10], [6, 12], [0.0, 2.38, -0.50], Coat::Opal);
+    parts.extend(burning(vec![lit(bulb, Lamp::Bulb { over: 1.9 })]));
     parts
 }
 

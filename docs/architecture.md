@@ -813,7 +813,10 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   wind), and the slide and swell it gives one that moves along an axis or
   breathes its size (a bobbing buoy, a conveyor's crates, a pulsing cap,
   #1935), all three written by one component off one clock and held at the
-  authored pose while an editor has a selection.
+  authored pose while an editor has a selection. A turn or a slide can also be
+  a door's (#2174): it opens while a visitor or a person who lives there is
+  near ([`doors.rs`](../src/world_builder/doors.rs)), which each computer sees
+  for itself, so nothing is sent; it has no clock, only how far open it is.
 - [`src/play/`](../src/play/), [`crates/records/src/pds/play.rs`](../crates/records/src/pds/play.rs) - the
   play kit (Group 30, #1986): courses and hunts. Two record kinds, a course
   zone (a start, a gate in order or a finish, with its course's name, the
@@ -877,7 +880,16 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   outline on the ground and from the water once the world settles - the
   sea's level and each lake's (#1727), whose reach it writes into the
   weight map's second layer beside the shelter for the ground's damp
-  margins.
+  margins. **Under a roof** (#2174) the sky is not all there: rays from
+  the height of a head feel how much of it each square metre sees, a few in
+  every frame ([`daylight.rs`](../src/ground_cover/daylight.rs)), and the share
+  lies in the same two maps, where the shader of built parts
+  (`assets/shaders/weathered.wesl`) and the ground's read it. So a room
+  is dim wherever somebody built one, and brighter toward its door, with no
+  word about it in a record: it wants a solid roof and solid walls, and panes
+  that are not. The picture of whoever stands in there opens up as an eye does
+  ([`eyes.rs`](../src/ground_cover/eyes.rs)). A region that says it is indoors
+  and a tunnel have a light of their own and are not felt.
 - [`src/grass/`](../src/grass/) - the GPU grass (#1675): tiles of blades
   laid around the camera, each drawing a prefix of the same blades - the
   fewest that hold what can grow in it, none where nothing can, hidden
@@ -1265,7 +1277,9 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   place ([`town/`](../crates/worlds/src/room/town/), a file a kind: streets, squares, lots
   and the arrival, which know no theme; `style.rs` answers with the theme's
   houses, landmark and paving, and `dress.rs` turns the plan into buildings and
-  instance sets of houses - #2117), what is strange about it
+  instance sets of houses - #2117; before the other buildings it stands one that
+  can be walked into, where the theme has one - `CatalogueEntry::walk_in`,
+  #2174 - at its own size, its floor over the ground), what is strange about it
   ([`strange.rs`](../crates/worlds/src/room/strange.rs), #2118: colours, then a small
   thing grown tall, then a quarter another people built, then their landmark, each coming in
   at a point of the slider the seed draws), a realistic-first palette (with a bounded exotic lean reserved for
@@ -1315,7 +1329,10 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   / secondary / prop / plant / pattern / tool, plus the per-theme gateway and
   owner monument), functionally analogous to a user inventory but always
   present; the same entries the seeded settlement deriver draws from, but for
-  the few listed in the Catalogue alone (`CatalogueEntry::seeds_worlds`, #1940). Beside them,
+  the few listed in the Catalogue alone (`CatalogueEntry::seeds_worlds`, #1940). What the
+  houses one walks into have in common - a wall with its openings, a door that
+  opens, steps down a slope, furniture to sit on, whoever keeps the house - is in
+  [`indoors.rs`](../crates/catalogue/src/items/indoors.rs) (#2174). Beside them,
   [`avatars.rs`](../src/listing/avatars.rs) lists the Catalogue's avatars
   (#1840): recipes, not stored records - each a slug, a name, its
   `AvatarPins` and a start seed, built on demand by a hunt for the first seed

@@ -10,8 +10,8 @@
 use std::f32::consts::PI;
 
 use crate::items::util::{
-    assemble, boss, cushion, cut_round, firm, hoop, limb, quat_x, quat_z, strut, tipped, turning,
-    windblown, worn,
+    assemble, boss, centred, cushion, cut_round, firm, hoop, limb, quat_x, quat_z, strut, tipped,
+    turning, windblown, worn,
 };
 use crate::pds::Generator;
 use crate::seeded::{ProsperityBand, ProsperityTier, ThemeArchetype};
@@ -249,7 +249,7 @@ fn gonfalon() -> Generator {
     parts.extend(sprig(BAR_Z - 0.016));
     parts.extend(sprig(BAR_Z - 0.001));
     parts.extend(wren(BAR_Z + 0.002));
-    turning(bar, [1.0, 0.0, 0.0], windblown(6.0), parts)
+    turning(centred(bar), [1.0, 0.0, 0.0], windblown(6.0), parts)
 }
 
 fn build_tree() -> Generator {

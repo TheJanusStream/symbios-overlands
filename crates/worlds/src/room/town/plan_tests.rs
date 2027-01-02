@@ -169,3 +169,65 @@ fn a_plan_is_drawn_alike_every_time() {
     let (a, b) = (outline(recipe), outline(recipe));
     assert_eq!(format!("{:?}", a.town), format!("{:?}", b.town));
 }
+
+/// A style with a house to walk into stands one in its settlements (#2174),
+/// at its own size; only a place with no room that large goes without. Where
+/// the landmark is one - a saloon, a dojo, a barn - it needs no other, and a
+/// style whose only one is as large as a barn has no stand for it beside
+/// another landmark.
+#[test]
+fn a_settlement_has_a_house_to_walk_into() {
+    let (mut with, mut all) = (0, 0);
+    let recipes = (0..600u64).map(Recipe::for_seed);
+    for recipe in recipes {
+        let drawn = outline(recipe);
+        let Outline {
+            style, land, town, ..
+        } = &drawn;
+        let led = style.landmark.entry.walk_in().is_some();
+        if led
+            || !style
+                .buildings(land.kind)
+                .iter()
+                .any(|one| one.walk_in().is_some() && one.footprint().clearance <= 10.0)
+        {
+            continue;
+        }
+        let dressed = dress::dress(&recipe, town, style, land, &drawn.probe, style.court);
+        let open: Vec<_> = dressed.plan.clusters[0]
+            .secondaries
+            .iter()
+            .filter(|member| {
+                crate::catalogue::by_slug(member.slug).is_some_and(|e| e.walk_in().is_some())
+            })
+            .collect();
+        assert!(
+            open.iter().all(|member| member.scale >= 0.8),
+            "seed {}: a door to stoop at",
+            recipe.seed
+        );
+        for member in &open {
+            let falls = drawn.probe.footprint(member.offset, 5.0).relief;
+            assert!(falls <= 0.9, "seed {}: {falls} m of steps", recipe.seed);
+        }
+        all += 1;
+        with += usize::from(open.iter().any(|member| member.scale >= 0.95));
+        println!(
+            "seed {} {:?} {:?}: {} of {:?}",
+            recipe.seed,
+            recipe.theme,
+            recipe.place,
+            open.len(),
+            town.stands
+                .iter()
+                .map(|one| {
+                    let falls = drawn.probe.footprint(one.frame.at, 7.0).relief;
+                    let taken = open.iter().any(|m| m.offset == one.frame.at);
+                    (one.room, falls, taken)
+                })
+                .collect::<Vec<_>>()
+        );
+    }
+    println!("{with} of {all} have one");
+    assert!(with * 10 >= all * 8, "only {with} of {all} have one");
+}

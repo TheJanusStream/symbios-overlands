@@ -40,6 +40,7 @@ const LIT: &[(&str, &str)] = &[
     ("chapel", "1F"),
     ("mudbrick_hut", "1F"),
     ("blacksmith", "1F"),
+    ("alehouse", "4F"),
     ("market_hall", "1F"),
     ("trade_stall", "1F"),
     ("wattle_hovel", "1F"),
@@ -54,8 +55,9 @@ const LIT: &[(&str, &str)] = &[
     ("sod_shelter", "1F"),
     ("pagoda", "2F"),
     ("minka", "1F"),
-    ("dojo", "1F"),
+    ("dojo", "3F"),
     ("machiya_row", "3F"),
+    ("dumpling_house", "6F"),
     ("tea_house", "1F"),
     ("lakeside_shrine", "2F"),
     ("stone_lantern", "1F"),
@@ -65,6 +67,7 @@ const LIT: &[(&str, &str)] = &[
     ("fire_bowl", "1F"),
     ("glass_skyscraper", "3B"),
     ("office_block", "2B"),
+    ("corner_cafe", "3B"),
     ("parking_garage", "1B"),
     ("rowhouse_terrace", "4B"),
     ("waterfront_concert_hall", "4B"),
@@ -79,7 +82,7 @@ const LIT: &[(&str, &str)] = &[
     ("mini_mart", "1B"),
     ("trailer_home", "2B"),
     ("carport", "1B"),
-    ("barn", "1F"),
+    ("barn", "3F"),
     ("farmhouse", "1F"),
     ("grain_silo", "1F"),
     ("greenhouse", "1B 1F"),
@@ -148,7 +151,7 @@ const LIT: &[(&str, &str)] = &[
     ("burning_wreck", "1F"),
     ("signal_fire", "1F"),
     ("survivor_lean_to", "1F"),
-    ("saloon", "2F"),
+    ("saloon", "3F"),
     ("water_tower", "1F"),
     ("river_landing", "2F"),
     ("harbour_battery", "2F"),
@@ -158,7 +161,7 @@ const LIT: &[(&str, &str)] = &[
     ("prospector_shack", "1F"),
     ("boot_hill", "1F"),
     ("headland_redoubt", "1F"),
-    ("harbour_tavern", "2F"),
+    ("harbour_tavern", "5F"),
     ("prize_warehouse", "1F"),
     ("careening_slip", "1F"),
     ("powder_magazine", "1F"),
@@ -591,14 +594,26 @@ fn entry_of(slug: &str) -> &'static dyn CatalogueEntry {
 
 /// What is wrong with how the lamps of `tree` glow, each line led by `tag`,
 /// seen by eyes on the item's ground (its origin); and every light must hang
-/// on a part it draws, or it is not read at all.
+/// on a part it draws, or it is not read at all. A lamp that burns by day is a
+/// room's (#2174) and is seen in there: of that one only the glow is asked.
 fn lamp_faults(tag: &str, tree: &Generator, min_glow: f32) -> Vec<String> {
     use crate::faults::lamp_sight::{glow_faults, lamp_glows};
-    let mut faults: Vec<String> = glow_faults(tree, 0.0, min_glow)
+    fn street_only(node: &mut Generator) {
+        if node.light.as_ref().is_some_and(|light| !light.dusk_to_dawn) {
+            node.light = None;
+        }
+        node.children.iter_mut().for_each(street_only);
+    }
+    let mut street = tree.clone();
+    street_only(&mut street);
+    let mut faults: Vec<String> = glow_faults(&street, 0.0, min_glow)
         .into_iter()
         .map(|fault| format!("{tag}: {fault}"))
         .collect();
-    let read = lamp_glows(tree).len();
+    let glows = lamp_glows(tree);
+    let dim = glows.iter().filter(|(_, least)| *least < min_glow);
+    faults.extend(dim.map(|(path, least)| format!("{tag}: the lamp at {path} glows at {least}")));
+    let read = glows.len();
     // A light on standing flames is seen by them: they glow and hide nothing.
     let lit = lights(tree)
         .iter()
@@ -638,7 +653,7 @@ fn every_lamp_in_the_catalogue_carries_its_lights() {
 
 /// Each light hangs on a glowing part and takes that part's glow for its
 /// colour, and shows only from dusk to dawn: none of the catalogue's lamps
-/// is lit by day.
+/// is lit by day, but in a house one walks into.
 #[test]
 fn every_light_shines_its_own_glow_and_only_by_night() {
     use crate::making::light::{FIRELIGHT, FLAMELIGHT, firelight};
@@ -661,7 +676,12 @@ fn every_light_shines_its_own_glow_and_only_by_night() {
                 "{}: a light not of its glow's colour",
                 entry.slug()
             );
-            assert!(light.dusk_to_dawn, "{}: a light lit by day", entry.slug());
+            // A room is dim at noon.
+            assert!(
+                light.dusk_to_dawn || entry.walk_in().is_some(),
+                "{}: a light lit by day",
+                entry.slug()
+            );
         }
     }
     let want: usize = LIT

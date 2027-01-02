@@ -25,8 +25,8 @@
 use std::f32::consts::FRAC_PI_2;
 
 use crate::items::util::{
-    assemble, blade, boss, cut_round, firm, hoop, limb, planted, prim, quat_x, quat_y, round,
-    round_x, strut, tipped, turning, windblown, worn,
+    assemble, blade, boss, centred, cut_round, firm, hoop, limb, planted, prim, quat_x, quat_y,
+    round, round_x, strut, tipped, turning, windblown, worn,
 };
 use crate::pds::{
     AlphaModeKind, Fp, Fp2, Fp3, Generator, GeneratorKind, SignSource, SovereignMaterialSettings,
@@ -188,7 +188,7 @@ fn cloth_on_its_bar() -> Generator {
             round_x(),
         ));
     }
-    turning(bar, [1.0, 0.0, 0.0], windblown(3.5), parts)
+    turning(centred(bar), [1.0, 0.0, 0.0], windblown(3.5), parts)
 }
 
 /// Ribbons that those who came have tied round the pole.

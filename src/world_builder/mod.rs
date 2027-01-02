@@ -91,6 +91,8 @@
 //! * [`draw_distance`] - the player's ground-cover draw distance (#1480):
 //!   small scattered copies sized once per generator and cut by distance
 //!   with a zero-margin `VisibilityRange`, kept on the setting and the fog.
+//! * `doors` - the parts that open for who comes near (#2174), worked by
+//!   [`spin`].
 //! * [`media_rebuild`] - the shown world built again when the outside-media
 //!   policy switches (#1976), the player held behind the arrival gate.
 
@@ -102,6 +104,7 @@ pub mod blade;
 pub(crate) mod blob_fetch;
 pub mod compile;
 mod crown;
+pub(crate) mod doors;
 pub(crate) mod draw_distance;
 pub mod far_tree;
 pub mod gateway;

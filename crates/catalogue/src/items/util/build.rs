@@ -170,6 +170,9 @@ pub(in crate::items) fn attach(root: &mut Generator, child: Generator) {
 /// then the prop's own. A turned rotor part - a blade, a rim disc - is a
 /// child like any other.
 ///
+/// A rod or a cord drawn from one place to another has its origin where its
+/// piece has: [`centred`] first.
+///
 /// A spin is visual only: the hub and its parts spawn without colliders.
 pub(in crate::items) fn turning(
     hub: Generator,
@@ -184,6 +187,22 @@ pub(in crate::items) fn turning(
     let mut hub = nest(hub, parts);
     hub.spin = Some(crate::pds::Spin::about(axis, term));
     hub
+}
+
+/// A swept `part` with its origin in its own middle, drawn where it was: a
+/// bar that is to turn turns about itself, and not about its piece's foot.
+pub(in crate::items) fn centred(mut part: Generator) -> Generator {
+    if let GeneratorKind::Spine { points, .. } = &mut part.kind {
+        let count = points.len().max(1) as f32;
+        for axis in 0..3 {
+            let middle = points.iter().map(|p| p.position.0[axis]).sum::<f32>() / count;
+            for point in points.iter_mut() {
+                point.position.0[axis] -= middle;
+            }
+            part.transform.translation.0[axis] += middle;
+        }
+    }
+    part
 }
 
 /// `part` afloat (#2161): it lies on the waves, `long` metres of it, and is

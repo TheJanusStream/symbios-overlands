@@ -97,6 +97,10 @@ fn sanitize_term(term: &mut SlideTerm, max_dim: f32) {
             }
         }
         SlideTerm::Waves { span } => clamp(span, 0.0, max_dim, 0.0),
+        SlideTerm::Opens { by, near } => {
+            clamp(by, -max_dim, max_dim, 0.0);
+            clamp(near, 0.0, limits::MAX_OPENS_NEAR_M, 0.0);
+        }
         SlideTerm::Unknown => {}
     }
 }

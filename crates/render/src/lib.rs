@@ -876,7 +876,7 @@ struct WalkerArgs {
     /// structure on the structure, as in the game (#1833, #1834); see
     /// `--walker-level`. A person walks the terrain, and a road or a deck
     /// built over it (#2059).
-    /// The world runs avian while anything walks, for the walkers to rest on.
+
     #[arg(long, value_name = "SEED|RECIPE", action = clap::ArgAction::Append)]
     walker: Vec<String>,
     /// With `--world`: the first walker - the one `--focus walker` follows -
@@ -2016,8 +2016,6 @@ pub fn run() {
     if args.look.bench.is_some() {
         app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin);
     }
-    // Whether there are walkers, for the physics they rest on (#1833).
-    let walks = walker.is_some() || !args.walk.cast.is_empty();
     if let Subject::World(spec) = &subject {
         world::register(&mut app, spec, walker);
         if let Some(quality) = args.look.grass {
@@ -2119,9 +2117,9 @@ pub fn run() {
         // `Underfoot`, over avian's collider trees. So walking runs avian as a
         // drive or the editor already does, unless one of them brought it.
         // Those who live in a world go about on what is built there (#2160): the same
-        // colliders. A Berlin square's record is seeded after its ground has landed.
-        let lives = spec.record.is_lived_in() || spec.record.geo_source.is_some();
-        if (walks || lives) && !app.is_plugin_added::<avian3d::prelude::PhysicsSchedulePlugin>() {
+        // colliders. And the daylight under its roofs is felt by rays among them
+        // (#2174), so every world has them.
+        if !app.is_plugin_added::<avian3d::prelude::PhysicsSchedulePlugin>() {
             app.add_plugins(crate::player::GamePhysics);
         }
         if let Some(way) = args.walk.walk_path.as_deref() {

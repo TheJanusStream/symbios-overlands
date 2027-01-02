@@ -13,6 +13,7 @@ use bevy::prelude::*;
 use bevy_symbios_avatar::{AvatarBody, AvatarPose, Drive};
 use symbios_avatar::anim::{Lie, Pose, Sit};
 
+use crate::camera::Solids;
 use crate::pds::generator::{Generator, GeneratorKind, Placement};
 use crate::pds::life::{SeatParams, SeatPose};
 use crate::player::rigged::RiggedRoot;
@@ -65,6 +66,9 @@ pub struct Place {
     pub before: Vec2,
     /// For lying down on: whether the head comes to the right of whoever stands there.
     pub lies: Option<bool>,
+    /// Whether it is one of several side by side. A bench has no back, or a solid one;
+    /// a chair's may be rods nobody bumps into.
+    pub in_a_row: bool,
 }
 
 /// Where the board of a seat is from the feet of whoever stands before it (m).
@@ -102,6 +106,7 @@ impl Place {
                             looks: side,
                             before: at.xz() + side * BEDSIDE,
                             lies: Some(side == beside),
+                            in_a_row: last > 0,
                         });
                     }
                 }
@@ -111,6 +116,7 @@ impl Place {
                     looks: ahead,
                     before: at.xz() + ahead * Sit::BEFORE,
                     lies: None,
+                    in_a_row: last > 0,
                 });
             }
         }
@@ -126,6 +132,41 @@ impl Place {
     /// enough to sit down from.
     pub(crate) fn reached(&self, here: Vec2) -> Option<f32> {
         Some(here.distance(self.before)).filter(|far| *far < NEAR)
+    }
+
+    /// How far from [`Self::before`] somebody is whose feet stand at `feet`, if they
+    /// can be asked to sit down from there (#2174): over a bench from behind as from
+    /// its table's side, but over no chair's back, and through no wall.
+    pub(crate) fn offers(&self, feet: Vec3, solids: &Solids) -> Option<f32> {
+        let here = feet.xz();
+        let far = self.before.distance(here);
+        if far >= BY {
+            return None;
+        }
+        let high = self.at.y - feet.y;
+        // Or they stand where the cushion lies, on the edge of a pit for their feet.
+        let on_its_edge = || {
+            let knees = Vec3::new(self.before.x, self.at.y + 0.05, self.before.y);
+            (-0.05..*HIGH.start()).contains(&high)
+                && solids
+                    .off(knees, Dir3::NEG_Y, *HIGH.end())
+                    .is_some_and(|off| HIGH.contains(&(off - 0.05)))
+        };
+        let beside_it = (here - self.at.xz()).dot(self.looks) > -0.05;
+        if HIGH.contains(&high) {
+            if !beside_it && !self.in_a_row {
+                return None;
+            }
+        } else if !on_its_edge() {
+            return None;
+        }
+        // Over the board and a table before it, and under the top of a back.
+        let over = Vec3::Y * OVER;
+        let from = Vec3::new(here.x, self.at.y, here.y) + over;
+        let Ok((way, off)) = Dir3::new_and_length(self.at + over - from) else {
+            return Some(far);
+        };
+        solids.off(from, way, off).is_none().then_some(far)
     }
 
     /// Where its board is from `feet`.
@@ -224,6 +265,9 @@ impl Seats {
 /// How near one is to a seat to be asked to sit down on it (m).
 const BY: f32 = 1.5;
 
+/// How high over its board nothing may stand between them and it (m).
+const OVER: f32 = 0.35;
+
 /// Whoever may sit there but the player.
 type Others = Or<(With<super::Dweller>, With<RemotePeer>)>;
 
@@ -231,6 +275,7 @@ type Others = Or<(With<super::Dweller>, With<RemotePeer>)>;
 #[derive(SystemParam)]
 pub struct FreeSeats<'w, 's> {
     seats: Res<'w, Seats>,
+    solids: Solids<'w, 's>,
     others: Query<'w, 's, (Entity, &'static GlobalTransform), Others>,
 }
 
@@ -238,14 +283,10 @@ impl FreeSeats<'_, '_> {
     /// The free place nearest `player`, whose feet stand at `feet`, that they can sit
     /// down on from there.
     pub fn near(&self, player: Entity, feet: Vec3) -> Option<Place> {
-        let here = feet.xz();
         self.seats
             .all
             .iter()
-            .filter(|place| HIGH.contains(&(place.at.y - feet.y)))
-            .map(|place| (place, place.before.distance(here)))
-            // Not over the back of it.
-            .filter(|(place, far)| *far < BY && (here - place.at.xz()).dot(place.looks) > -0.05)
+            .filter_map(|place| Some((place, place.offers(feet, &self.solids)?)))
             .filter(|(place, _)| {
                 !self.others.iter().any(|(other, at)| {
                     let at = at.translation();

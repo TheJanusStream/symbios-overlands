@@ -8,9 +8,13 @@
 
 use std::f32::consts::{PI, TAU};
 
+use crate::items::indoors::slid;
 use crate::items::util::{
     bind, boss, carried, drum, id_quat, limb, number, plus, prim, quat_y, slab, turning, windblown,
+    with_face,
 };
+use crate::making::bind_tight;
+use crate::pds::generator::FaceKey;
 use crate::pds::{Fp3, Fp4, Generator};
 
 use super::coats::Coat;
@@ -217,6 +221,68 @@ pub(super) fn screen(
     }
     paper.extend(bars);
     paper
+}
+
+/// A sliding leaf `wide` by `high`, its foot's middle at `foot`: paper on a
+/// frame, a board below, seen from both sides. It goes `by` metres, or stands
+/// where it is.
+pub(super) fn sliding_leaf(
+    [wide, high]: [f32; 2],
+    foot: [f32; 3],
+    [cols, rows]: [usize; 2],
+    by: f32,
+) -> Vec<Generator> {
+    let at = |x: f32, y: f32, z: f32| [x, y, z];
+    let board = 0.36;
+    let mut panel = slab(
+        [wide - 0.03, high - 0.03, 0.022],
+        plus(foot, at(0.0, high / 2.0, 0.0)),
+        Coat::Screen,
+    );
+    // Lit from within by night, toward the street and the garden alike.
+    let out = if foot[2] < 0.0 {
+        FaceKey::SideNz
+    } else {
+        FaceKey::SidePz
+    };
+    panel.kind = with_face(panel.kind, out, Coat::Paper.into());
+    let wood = Coat::CedarPlain;
+    let mut bars = vec![slab(
+        [wide - 0.02, board, 0.030],
+        at(0.0, board / 2.0, 0.0),
+        wood,
+    )];
+    for e in [-1.0, 1.0] {
+        bars.push(slab(
+            [0.05, high, 0.046],
+            at(e * (wide / 2.0 - 0.025), high / 2.0, 0.0),
+            wood,
+        ));
+    }
+    for (y, tall) in [(0.035, 0.07), (board + 0.02, 0.04), (high - 0.034, 0.06)] {
+        bars.push(slab([wide - 0.01, tall, 0.042], at(0.0, y, 0.0), wood));
+    }
+    for c in 1..cols {
+        let x = wide * (c as f32 / cols as f32 - 0.5);
+        bars.push(slab(
+            [0.018, high - board, 0.036],
+            at(x, (high + board) / 2.0, 0.0),
+            wood,
+        ));
+    }
+    for r in 1..rows {
+        let y = board + (high - board) * r as f32 / rows as f32;
+        bars.push(slab([wide - 0.04, 0.018, 0.034], at(0.0, y, 0.0), wood));
+    }
+    // Drawn round their own origin, so that two leaves alike are one drawing.
+    let bars = carried(bind_tight(bars), foot, id_quat(), 1.0);
+    if by == 0.0 {
+        let mut parts = vec![panel];
+        parts.extend(bars);
+        parts
+    } else {
+        vec![slid(panel, by, bars)]
+    }
 }
 
 /// Upright bars side by side over `wide` by `high`, their feet at the

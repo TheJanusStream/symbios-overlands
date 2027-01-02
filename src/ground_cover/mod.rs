@@ -28,13 +28,16 @@
 //!   lake's at its own level (#1727) - or within [`WATER_MARGIN`] of it.
 //!   Sample it linearly, and its edges fade
 //!   across a metre. [`GroundCover::mask`] is the same on the CPU.
-//! * **`shelter`** - on the cover's grid, one `Rg16Float` texel each: red
+//! * **`shelter`** - on the cover's grid, one `Rgba16Float` texel each: red
 //!   the top of the highest static shape over it, minus infinity under the
 //!   open sky ([`shelter`], #1685), which what falls folds away below
 //!   (`crate::weather::precipitation`); green the same but for instance
 //!   sets' voxel shells, which the world's parts stand dry under (#1686,
-//!   `crate::weathered`). [`GroundCover::shelter_map`] is the same on the
-//!   CPU.
+//!   `crate::weathered`); blue how much daylight gets in there
+//!   ([`daylight`], #2174), 1 under the open sky, by which the picture is
+//!   opened up for who comes in (`eyes`).
+//!   [`GroundCover::shelter_map`] and [`GroundCover::daylight`] are the same
+//!   on the CPU.
 //!
 //! **What blocks the cover.** Every static collider the world stands up -
 //! a placement's parts (lot buildings among them), a road's deck and curbs,
@@ -63,6 +66,8 @@
 //! [`REBUILD_DEBOUNCE`]: crate::config::terrain::ground_cover::REBUILD_DEBOUNCE
 //! [`SHELTER_CLEARANCE`]: crate::config::terrain::ground_cover::SHELTER_CLEARANCE
 
+pub mod daylight;
+mod eyes;
 pub(crate) mod footprint;
 pub(crate) mod height;
 pub mod mask;
@@ -108,12 +113,16 @@ pub struct GroundCover {
     /// and nothing smaller than `config::terrain::crags::BUILT_M`, or every
     /// boulder on it would clear the face from top to bottom.
     pub built: CoverMask,
-    /// What shelters the ground from what falls (#1685), `Rg16Float`, GPU
-    /// only: the highest static shape's top over each cover texel, and the
-    /// highest but a voxel shell's (#1686).
+    /// What shelters the ground from what falls (#1685), `Rgba16Float`, GPU
+    /// only: the highest static shape's top over each cover texel, the
+    /// highest but a voxel shell's (#1686), and the daylight under it (#2174).
     pub shelter: Handle<Image>,
     /// The shelter on the CPU, as last uploaded.
     pub shelter_map: ShelterMap,
+    /// The daylight on the CPU ([`daylight`]), a number a texel of the
+    /// shelter map: 1 under the open sky, less under a roof,
+    /// [`daylight::CLOSED`] where nobody can stand.
+    pub daylight: Vec<f32>,
     /// The weight map's own layer, kept on the CPU to write the shelter
     /// beside it ([`weight_image`]), with the weights.
     pub(crate) weight_layer: Option<Arc<WeightLayer>>,
@@ -199,26 +208,28 @@ pub(crate) struct WeightLayer {
 
 /// The splat weight map as the image the ground and the grass sample: a
 /// two-layer array, `layer` the weights and the second layer's red
-/// `sheltered` (one byte a texel, 0 open to 255 sheltered; open everywhere
-/// when `None`), its green and blue the `lakes` ([`lake_layer`]; none when
-/// `None`) - linear between texels, clamped at the edges, GPU only. The same
-/// size each time, so a rewrite is copied into the texture already bound
-/// ([`replace`]).
+/// `sheltered` (two bytes a texel: 0 open to 255 sheltered, and for its alpha
+/// 0 as bright as the open to 255 without any daylight, [`sheltered_layer`];
+/// open everywhere when `None`), its green and blue the `lakes`
+/// ([`lake_layer`]; none when `None`) - linear between texels, clamped at the
+/// edges, GPU only. The same size each time, so a rewrite is copied into the
+/// texture already bound ([`replace`]).
 pub(crate) fn weight_image(
     layer: &WeightLayer,
-    sheltered: Option<&[u8]>,
+    sheltered: Option<&[[u8; 2]]>,
     lakes: Option<&[[u8; 2]]>,
 ) -> Image {
     use bevy::render::render_resource::{TextureViewDescriptor, TextureViewDimension};
     let texels = (layer.width * layer.height) as usize;
     let mut bytes = Vec::with_capacity(texels * 8);
     bytes.extend_from_slice(&layer.bytes);
-    let sheltered = |i: usize| sheltered.map_or(0, |s| s[i]);
+    let sheltered = |i: usize| sheltered.map_or([0, 0], |s| s[i]);
     let lakes = lakes.filter(|lakes| lakes.len() == texels);
     let lake = |i: usize| lakes.map_or([0, 0], |l| l[i]);
     bytes.extend((0..texels).flat_map(|i| {
         let [level, shore] = lake(i);
-        [sheltered(i), level, shore, 0]
+        let [dry, dark] = sheltered(i);
+        [dry, level, shore, dark]
     }));
     let mut image = Image::new(
         Extent3d {
@@ -245,8 +256,10 @@ pub(crate) fn weight_image(
     image
 }
 
-/// How sheltered each heightmap vertex of `hm` is from what falls (#1685),
-/// one byte each in the weight map's order: the share of the four
+/// How sheltered each heightmap vertex of `hm` is from what falls (#1685) and
+/// how dark it is there (#2174), two bytes each in the weight map's order. The
+/// dark is what the same four texels lack of `daylight`. The shelter is the
+/// share of the four
 /// `shelter` texels round the vertex whose top stands at least
 /// [`cfg::SHELTER_CLEARANCE`] over the ground under that texel - not the
 /// vertex's, which on a steep slope lies a hand's breadth off. A roof's
@@ -264,26 +277,43 @@ fn sheltered_layer(
     frame: &GroundFrame,
     hm: &bevy_symbios_ground::HeightMap,
     shelter: &ShelterMap,
-) -> Vec<u8> {
+    daylight: &[f32],
+) -> Vec<[u8; 2]> {
     const _: () = assert!(
         cfg::TEXELS_PER_CELL == 2,
         "a shelter texel's centre must be one vertex's sample"
     );
     let n = frame.vertices as usize;
-    let mut counts = vec![0u8; n * n];
+    let vertex_of = |centre: Vec2| {
+        let vertex = ((centre + Vec2::splat(frame.half)) / frame.cell).round();
+        let (col, row) = (vertex.x as usize, vertex.y as usize);
+        (vertex.min_element() >= 0.0 && col < n && row < n).then_some(row * n + col)
+    };
+    let mut counts = vec![(0u8, 0.0f32); n * n];
     for (centre, top) in shelter.covered() {
         if top < mesh_height(hm, centre) + cfg::SHELTER_CLEARANCE {
             continue;
         }
-        let vertex = ((centre + Vec2::splat(frame.half)) / frame.cell).round();
-        let (col, row) = (vertex.x as usize, vertex.y as usize);
-        if vertex.min_element() >= 0.0 && col < n && row < n {
-            counts[row * n + col] += 1;
+        if let Some(vertex) = vertex_of(centre) {
+            counts[vertex].0 += 1;
+        }
+    }
+    for (texel, centre, _) in shelter.roofs() {
+        let day = daylight.get(texel as usize).copied().unwrap_or(1.0);
+        if (0.0..1.0).contains(&day)
+            && let Some(vertex) = vertex_of(centre)
+        {
+            counts[vertex].1 += 1.0 - day;
         }
     }
     counts
         .into_iter()
-        .map(|c| (usize::from(c) * 255 / 4) as u8)
+        .map(|(c, dark)| {
+            [
+                (usize::from(c) * 255 / 4) as u8,
+                (dark * (255.0 / 4.0)).round().min(255.0) as u8,
+            ]
+        })
         .collect()
 }
 
@@ -359,20 +389,29 @@ pub struct GroundCoverPlugin;
 
 impl Plugin for GroundCoverPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<CoverDirty>().add_systems(
-            Update,
-            (
-                drop_ground_cover.run_if(
-                    resource_exists::<GroundCover>
-                        .and_then(not(resource_exists::<FinishedHeightMap>)),
-                ),
-                sync_ground_height.run_if(resource_exists::<FinishedHeightMap>),
-                sync_weights.run_if(resource_exists::<GroundCover>),
-                mark_cover_dirty,
-                rebuild_cover.run_if(resource_exists::<GroundCover>),
-            )
-                .chain(),
-        );
+        app.init_resource::<CoverDirty>()
+            .init_resource::<daylight::DaylightJob>()
+            .add_systems(
+                Update,
+                (
+                    drop_ground_cover.run_if(
+                        resource_exists::<GroundCover>
+                            .and_then(not(resource_exists::<FinishedHeightMap>)),
+                    ),
+                    sync_ground_height.run_if(resource_exists::<FinishedHeightMap>),
+                    sync_weights.run_if(resource_exists::<GroundCover>),
+                    mark_cover_dirty,
+                    rebuild_cover.run_if(resource_exists::<GroundCover>),
+                    // Rays need the physics, which a region seen through an
+                    // opening and the tests go without.
+                    daylight::feel_the_daylight.run_if(
+                        resource_exists::<GroundCover>
+                            .and_then(resource_exists::<avian3d::collider_tree::ColliderTrees>),
+                    ),
+                    eyes::get_used_to_the_light,
+                )
+                    .chain(),
+            );
     }
 }
 
@@ -400,15 +439,17 @@ pub(crate) fn sync_ground_height(
     let frame = GroundFrame::of(hm);
     let mask = frame.open_mask();
     let shelter_map = frame.open_shelter();
+    let daylight = vec![1.0; shelter_map.size() * shelter_map.size()];
     match cover {
         Some(mut cover) => {
             replace(&mut images, &cover.height, height::height_image(hm));
             replace(&mut images, &cover.cover, cover_image(&mask));
-            replace(&mut images, &cover.shelter, shelter_map.image());
+            replace(&mut images, &cover.shelter, shelter_map.image(&daylight));
             cover.frame = frame;
             cover.built = mask.clone();
             cover.mask = mask;
             cover.shelter_map = shelter_map;
+            cover.daylight = daylight;
             cover.revision = 0;
             cover.weights = None;
             cover.maxima = None;
@@ -423,8 +464,9 @@ pub(crate) fn sync_ground_height(
             cover: images.add(cover_image(&mask)),
             built: mask.clone(),
             mask,
-            shelter: images.add(shelter_map.image()),
+            shelter: images.add(shelter_map.image(&daylight)),
             shelter_map,
+            daylight,
             weight_layer: None,
             lakes: None,
             revision: 0,
@@ -478,7 +520,7 @@ fn write_shelter_layer(
     if layer.width != cover.frame.vertices || layer.height != cover.frame.vertices {
         return;
     }
-    let sheltered = sheltered_layer(&cover.frame, hm, &cover.shelter_map);
+    let sheltered = sheltered_layer(&cover.frame, hm, &cover.shelter_map, &cover.daylight);
     replace(
         images,
         handle,
@@ -556,6 +598,7 @@ fn rebuild_cover(
     bodies: Query<&RigidBody>,
     parents: Query<&ChildOf>,
     mut images: ResMut<Assets<Image>>,
+    mut daylight: ResMut<daylight::DaylightJob>,
 ) {
     let Some(since) = dirty.since else {
         return;
@@ -674,7 +717,7 @@ fn rebuild_cover(
     cover.lakes = lakes;
     let sheltered_moved = shelter != cover.shelter_map;
     if sheltered_moved {
-        replace(&mut images, &cover.shelter, shelter.image());
+        replace(&mut images, &cover.shelter, shelter.image(&cover.daylight));
         cover.shelter_map = shelter;
     }
     if sheltered_moved || lakes_moved {
@@ -691,6 +734,8 @@ fn rebuild_cover(
     );
     cover.revision += 1;
     dirty.since = None;
+    // Also where no roof moved: a wall under one may have.
+    daylight.start(cover.revision == 1);
 }
 
 /// Block the ground lower than the water's line: its level at each place,
