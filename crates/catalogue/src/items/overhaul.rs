@@ -183,7 +183,7 @@ impl RedrawnSet {
             for [prosperity, escalation] in [[0.5, 0.0], [0.0, 1.0], [1.0, 1.0], [0.0, 0.5]] {
                 let mut worn = tree.clone();
                 crate::pds::material_finish::apply_socio_finish(&mut worn, prosperity, escalation);
-                crate::pds::ruin::apply_ruin_level(&mut worn, escalation, 7, None);
+                crate::pds::ruin::apply_ruin_level(&mut worn, escalation, 7, entry.ruin_bounds());
                 let bytes = serialized_record_bytes(&worn).expect("serialises");
                 assert!(
                     bytes <= ROOM,
@@ -204,14 +204,9 @@ impl RedrawnSet {
                 if matches!(part.node.kind, GeneratorKind::Gateway { .. }) {
                     continue;
                 }
-                let solid = part.node.kind.common().is_some_and(|c| c.solid);
-                let Some(drawn) = part.drawn.as_ref().filter(|_| solid) else {
+                let Some(reach) = solid_reach(&part) else {
                     continue;
                 };
-                let reach = [drawn.min, drawn.max]
-                    .map(|corner| corner.x.abs().max(corner.z.abs()))
-                    .into_iter()
-                    .fold(0.0, f32::max);
                 assert!(
                     reach <= clearance + 0.3,
                     "{}: a solid part reaches {reach} m, past its {clearance} m",
@@ -246,6 +241,32 @@ impl RedrawnSet {
             });
         });
     }
+}
+
+/// How far over the ground from the piece's middle what is solid of `part`
+/// reaches, square to the axes, be it a block of its own or the solid boxes of
+/// a drawing; `None` where nothing of it is solid.
+#[cfg(test)]
+fn solid_reach(part: &super::util::Placed) -> Option<f32> {
+    let across = |at: bevy::math::Vec3| at.x.abs().max(at.z.abs());
+    if let Some(def) = part.node.kind.shape_def() {
+        let model = def.derive();
+        let model = model.unwrap_or_else(|_| panic!("a drawing derives"));
+        let firm = |one: &&symbios_shape::Terminal| def.solid_meshes.contains(&one.mesh_id);
+        let corners = model.terminals.iter().filter(firm).flat_map(|one| {
+            let of = def.bake(one).transform;
+            (0..8).map(move |i| {
+                let side = |bit: usize| (i >> bit & 1) as f32 - 0.5;
+                of.transform_point(bevy::math::Vec3::new(side(0), side(1), side(2)))
+            })
+        });
+        return corners
+            .map(|corner| across(part.world.transform_point(corner)))
+            .reduce(f32::max);
+    }
+    let drawn = part.drawn.as_ref()?;
+    let solid = part.node.kind.common().is_some_and(|common| common.solid);
+    solid.then(|| across(drawn.min).max(across(drawn.max)))
 }
 
 /// The tests of a [`RedrawnSet`], one for each thing its pieces keep.

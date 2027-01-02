@@ -11,6 +11,7 @@ const SET: RedrawnSet = RedrawnSet {
         &airship_dock::AirshipDock,
         &brass_observatory::BrassObservatory,
         &foundry::Foundry,
+        &orrery_tearoom::OrreryTearoom,
         &pump_house::PumpHouse,
         &gas_lamp::GasLamp,
         &gear_pile::GearPile,

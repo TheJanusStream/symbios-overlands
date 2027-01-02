@@ -36,6 +36,9 @@ const PLY: f32 = 0.08;
 /// The most sections of runs one grammar knows: a rule takes 64 cases.
 const SECTIONS: usize = 60;
 const SLOTS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+/// The names of its rules, less the letters the grammar reads in a way of
+/// its own (`scope.x`, `split.i`).
+const RULES: &[u8] = b"abcdefghjklmopqrstuvw";
 
 /// `v` in as few letters as keep it to `places`.
 fn short(v: f32, places: usize) -> String {
@@ -411,8 +414,8 @@ impl Page<'_> {
 
     /// The rule's name with those of the numbers that differ.
     fn told(&self, nth: usize, of: &[String]) -> String {
-        let letter = SLOTS[nth % SLOTS.len()].to_ascii_lowercase() as char;
-        let name = match nth / SLOTS.len() {
+        let letter = RULES[nth % RULES.len()] as char;
+        let name = match nth / RULES.len() {
             0 => letter.to_string(),
             n => format!("{letter}{n}"),
         };

@@ -955,7 +955,9 @@ an adapter bump; `--editor-ui-scale` is the Settings window's
 Interface scale and `--editor-theme` its colours (`dark`, `light`,
 `high-contrast`); `--editor-drafts <folder>` keeps unsaved changes there as the
 game does beside its preferences, so a second run is asked about what the
-first one left (#2082). `--downscale N` writes any single-camera still or clip N
+first one left (#2082); `--editor-journal <folder>` opens the **Journal** with
+what that preferences folder holds of it for the world's own account
+(`journals/<DID>.json`, #2175). `--downscale N` writes any single-camera still or clip N
 times smaller than it renders, each pixel the mean of an N x N block.
 
 `--editor-script <file>` plays gestures on the tool's clock. The steps above

@@ -905,6 +905,16 @@ pub fn spawned(def: &ShapeDef<'_>) -> Result<Vec<(Transform, Vec<Vec3>)>, String
         .collect())
 }
 
+/// What of `def` is solid, as the spawner builds it, under its own node. For
+/// tests that walk a body into a building a grammar draws (#2174).
+#[cfg(test)]
+pub(crate) fn solid_of(def: &ShapeDef<'_>) -> Option<Collider> {
+    let mut meshes = Assets::<Mesh>::default();
+    let mut cache = UpstreamShapeMeshCache::default();
+    let built = build_shape_geometry(def, "solid", Some(0), Cost::MAX, &mut meshes, &mut cache);
+    solid_collider(&built.expect("a grammar of the catalogue derives").instances)
+}
+
 /// What a Shape grammar costs drawn as it is written; `None` where it draws
 /// nothing.
 #[cfg(test)]

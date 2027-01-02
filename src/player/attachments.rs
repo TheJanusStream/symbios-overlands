@@ -1159,9 +1159,6 @@ pub(super) mod tests {
                       mut meshes: bevy::prelude::ResMut<
                     bevy::prelude::Assets<bevy::prelude::Mesh>,
                 >,
-                      mut materials: bevy::prelude::ResMut<
-                    bevy::prelude::Assets<bevy::prelude::StandardMaterial>,
-                >,
                       mut images: bevy::prelude::ResMut<
                     bevy::prelude::Assets<bevy::prelude::Image>,
                 >,
@@ -1176,7 +1173,6 @@ pub(super) mod tests {
                         avatar,
                         &[],
                         &mut meshes,
-                        &mut materials,
                         &mut images,
                         &mut bindposes,
                     );
@@ -1233,7 +1229,6 @@ pub(super) mod tests {
             .run_system_once(
                 move |mut commands: Commands,
                       mut meshes: ResMut<Assets<Mesh>>,
-                      mut materials: ResMut<Assets<StandardMaterial>>,
                       mut images: ResMut<Assets<Image>>,
                       mut bindposes: ResMut<
                     Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>,
@@ -1246,7 +1241,6 @@ pub(super) mod tests {
                         avatar,
                         &[],
                         &mut meshes,
-                        &mut materials,
                         &mut images,
                         &mut bindposes,
                     );
@@ -1341,7 +1335,6 @@ pub(super) mod tests {
             .run_system_once(
                 move |mut commands: Commands,
                       mut meshes: ResMut<Assets<Mesh>>,
-                      mut materials: ResMut<Assets<StandardMaterial>>,
                       mut images: ResMut<Assets<Image>>,
                       mut bindposes: ResMut<
                     Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>,
@@ -1354,7 +1347,6 @@ pub(super) mod tests {
                         avatar,
                         &[],
                         &mut meshes,
-                        &mut materials,
                         &mut images,
                         &mut bindposes,
                     );
@@ -1589,9 +1581,6 @@ pub(super) mod tests {
                       mut meshes: bevy::prelude::ResMut<
                     bevy::prelude::Assets<bevy::prelude::Mesh>,
                 >,
-                      mut materials: bevy::prelude::ResMut<
-                    bevy::prelude::Assets<bevy::prelude::StandardMaterial>,
-                >,
                       mut images: bevy::prelude::ResMut<
                     bevy::prelude::Assets<bevy::prelude::Image>,
                 >,
@@ -1606,7 +1595,6 @@ pub(super) mod tests {
                         avatar,
                         &stale,
                         &mut meshes,
-                        &mut materials,
                         &mut images,
                         &mut bindposes,
                     );
@@ -1978,7 +1966,6 @@ pub(super) mod tests {
             .run_system_once(
                 move |mut commands: Commands,
                       mut meshes: ResMut<Assets<Mesh>>,
-                      mut materials: ResMut<Assets<StandardMaterial>>,
                       mut images: ResMut<Assets<Image>>,
                       mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>| {
                     // `Avatar` withholds `Clone` deliberately, so the single
@@ -1992,7 +1979,6 @@ pub(super) mod tests {
                         avatar,
                         0.0,
                         &mut meshes,
-                        &mut materials,
                         &mut images,
                         &mut bindposes,
                     );

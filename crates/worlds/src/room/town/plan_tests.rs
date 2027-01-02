@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::room::build::{Outline, outline};
+use crate::room::settlement::ground_radius;
 use crate::seeded::LandKind;
 
 /// Each kind of place on each land a seed can stand it on, with the recipe of
@@ -170,14 +171,54 @@ fn a_plan_is_drawn_alike_every_time() {
     assert_eq!(format!("{:?}", a.town), format!("{:?}", b.town));
 }
 
-/// A style with a house to walk into stands one in its settlements (#2174),
+/// From the door of a house one walks into a trodden way leads to the next
+/// street or square (#2174): short, to the front, and through no house. One
+/// that stands off every way, or behind others, has none.
+#[test]
+fn a_trodden_way_leads_to_an_open_door() {
+    let (mut with, mut all) = (0, 0);
+    for recipe in (0..240u64).map(Recipe::for_seed) {
+        let drawn = outline(recipe);
+        let Outline {
+            style, land, town, ..
+        } = &drawn;
+        let dressed = dress::dress(&recipe, town, style, land, &drawn.probe, style.court);
+        let place = &dressed.plan.clusters[0];
+        let open = place.landmark.iter().chain(&place.secondaries);
+        let open = open.filter(|member| {
+            crate::catalogue::by_slug(member.slug).is_some_and(|entry| entry.walk_in().is_some())
+        });
+        all += open.count();
+        let ways = doorways::trodden(town, place);
+        with += ways.len();
+        for way in &ways {
+            let long = length(way);
+            assert!(
+                (2.0..50.0).contains(&long),
+                "seed {}: {long} m",
+                recipe.seed
+            );
+            for at in way.iter().skip(1) {
+                let in_it = town.plots.iter().any(|plot| plot.lot.off(*at) <= 0.0);
+                assert!(!in_it, "seed {}: a way into a house", recipe.seed);
+            }
+        }
+    }
+    println!("{with} ways to {all} open houses");
+    assert!(all > 60, "{all} open houses");
+    assert!(with * 10 >= all * 8, "{with} ways to {all} open houses");
+}
+
+/// Every style stands a house to walk into in its settlements (#2174),
 /// at its own size; only a place with no room that large goes without. Where
 /// the landmark is one - a saloon, a dojo, a barn - it needs no other, and a
 /// style whose only one is as large as a barn has no stand for it beside
-/// another landmark.
+/// another landmark. And it is one more: where another building has room as well,
+/// another building stands there.
 #[test]
 fn a_settlement_has_a_house_to_walk_into() {
     let (mut with, mut all) = (0, 0);
+    let mut without: Vec<_> = crate::seeded::ThemeArchetype::ALL.to_vec();
     let recipes = (0..600u64).map(Recipe::for_seed);
     for recipe in recipes {
         let drawn = outline(recipe);
@@ -210,8 +251,22 @@ fn a_settlement_has_a_house_to_walk_into() {
             let falls = drawn.probe.footprint(member.offset, 5.0).relief;
             assert!(falls <= 0.9, "seed {}: {falls} m of steps", recipe.seed);
         }
+        let mut others = town.stands.iter().filter(|stand| {
+            !open.iter().any(|member| member.offset == stand.frame.at)
+                && style.buildings(land.kind).iter().any(|entry| {
+                    entry.walk_in().is_none() && ground_radius(*entry, 0.8) <= stand.room
+                })
+        });
+        assert!(
+            others.next().is_none() || dressed.plan.clusters[0].secondaries.len() > open.len(),
+            "seed {}: nothing but the house one walks into",
+            recipe.seed
+        );
         all += 1;
         with += usize::from(open.iter().any(|member| member.scale >= 0.95));
+        if !open.is_empty() {
+            without.retain(|theme| *theme != recipe.theme);
+        }
         println!(
             "seed {} {:?} {:?}: {} of {:?}",
             recipe.seed,
@@ -230,4 +285,5 @@ fn a_settlement_has_a_house_to_walk_into() {
     }
     println!("{with} of {all} have one");
     assert!(with * 10 >= all * 8, "only {with} of {all} have one");
+    assert!(without.is_empty(), "no house to walk into in {without:?}");
 }

@@ -27,6 +27,9 @@ const CELL: f32 = 1.0;
 /// theirs, before the piece's own steps are looked at.
 const STEEPEST: f32 = 0.8;
 
+/// How much higher than the land a floor is that is built on it (m).
+pub(super) const BUILT: f32 = 0.02;
+
 /// How much farther a step off a path counts than one along it: people keep to the
 /// paths where there are any, and cut a corner.
 const OFF_PATH: f32 = 1.7;
@@ -216,6 +219,24 @@ impl Ways {
             .filter_map(|(floor, share)| floor.map(|floor| (floor * share, share)))
             .fold((0.0, 0.0), |sum, own| (sum.0 + own.0, sum.1 + own.1));
         (all > 1e-3).then_some(sum / all)
+    }
+
+    /// How high one stands at `place` where that is on something built, however
+    /// low: a house's floor, a quay, a step. `land` is how high the land is, which
+    /// they stand on everywhere else and which the cells follow only roughly.
+    pub(super) fn built_at(&self, place: Vec2, land: impl Fn(Vec2) -> f32) -> Option<f32> {
+        let from = ((place - self.home) / self.cell + Vec2::splat(self.reach as f32)).floor();
+        let side = self.side() as f32;
+        let built = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)]
+            .into_iter()
+            .map(|(dx, dz)| from + Vec2::new(dx, dz))
+            .filter(|k| k.x >= 0.0 && k.y >= 0.0 && k.x < side && k.y < side)
+            .map(|k| k.y as usize * self.side() + k.x as usize)
+            // A cell without a floor is none, and not a number.
+            .any(|at| {
+                self.on[at] != On::Water && self.floor[at] > land(self.middle_of(at)) + BUILT
+            });
+        built.then(|| self.floor_at(place)).flatten()
     }
 
     /// How high the water stands at `place`, where one floats there.
@@ -427,6 +448,32 @@ mod tests {
         };
         assert_eq!(on(&yard.way(from, to, false)), 0);
         assert!(on(&yard.way(from, to, true)) > 8);
+    }
+
+    /// Who keeps a house stands on its floor, however low it is, and on the land
+    /// outside, also where that is steep and the cells only follow it roughly.
+    #[test]
+    fn one_stands_on_a_low_floor_and_not_in_it() {
+        let land = |at: Vec2| at.x * 0.3;
+        let mut survey = Survey::begin(Vec2::ZERO, 12.0);
+        // A floor 6 m wide, 0.17 m over the highest land under it; a pond behind.
+        while !survey.go_on(50, |at| {
+            Some(if at.x.abs() < 3.0 && at.y.abs() < 3.0 {
+                (0.9 + 0.17, On::Path)
+            } else if at.y > 6.0 {
+                (land(at) + 0.2, On::Water)
+            } else {
+                (land(at), On::Land)
+            })
+        }) {}
+        let ways = survey.done().expect("open");
+        for x in [-1.9f32, 0.0, 0.4, 1.9] {
+            let floor = ways.built_at(Vec2::new(x, 0.3), land).expect("built");
+            assert!((floor - 1.07).abs() < 1e-3, "{x}: {floor}");
+        }
+        for at in [[7.3f32, 0.2], [-6.5, 1.5], [0.0, 9.0]] {
+            assert_eq!(ways.built_at(Vec2::from(at), land), None, "{at:?}");
+        }
     }
 
     /// Nobody is sent where there is no way to, nor off the ground that was read; the

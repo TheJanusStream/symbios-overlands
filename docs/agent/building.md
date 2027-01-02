@@ -799,6 +799,15 @@ main eave cut) is quicker and better by hand.
   roof for whoever is under it. A wall nobody sees stands where the drawn one
   does, slanting where that slants: the lens keeps off what is solid, and an
   upright slab behind a round lining lets it slip out through the lining.
+  A door that opens (`.opens`) brings the camera in as well (#2174): once it
+  shuts behind somebody the camera stands on their side of it, so a room with
+  windows all round needs no rule either.
+- **Who walks in has to get up to the door.** A person steps up 0.4 m, and a
+  kerb right before a riser counts as one step with it. A house placed larger
+  than it was built has larger steps: a seeded world draws its landmark at up
+  to 1.755 times its size, where steps of 0.17 m before a door still serve and
+  steps of 0.24 m do not. On a slope more of them come out of the ground, so
+  let them go down below the house's own ground.
 - **Two passes over one face.** `Comp(Faces)` hands each face out once; for a
   second pass (a step under each door, the skins under the frame), split a
   zero-height row off a band (`Split(Y) { ~1: Plinth | 0.001: StepRow }`),
@@ -1174,6 +1183,15 @@ their own computer: nothing goes to the other players, a token one visitor
 finds stays for everyone else, and best times are kept in each visitor's
 own settings. Where to lay them in the land is in [region.md](region.md),
 under "Courses and hunts".
+
+Visitors also keep a travel journal (#2175), which writes itself from what
+pieces are called. An item whose name holds `find_note`, placed on its own and
+with a board in it (`network.symbios.gen.sign` with a text), is a **place to
+find**: whoever comes within 13 m of it finds it, under the board's first line,
+and the journal says how many more there are. A course finished and a hunt
+completed are games won, under their names; a game of rules is won by the rule
+that shows a piece whose name holds `prize`. Seeded worlds name theirs so; a
+built one has places to find once its boards do too.
 
 - **A course zone**, `network.symbios.gen.zone`: a volume with a role.
   `role` is `start`, `gate` (the default, left off the wire) or `finish` -

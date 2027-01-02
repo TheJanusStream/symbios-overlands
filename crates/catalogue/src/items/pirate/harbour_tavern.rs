@@ -9,7 +9,7 @@
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use crate::items::indoors::{
-    Joinery, OVER, Opening, Swing, Wall, burning, hung, joists, keeper, row, stoop,
+    Joinery, OVER, Opening, Swing, Wall, burning, hung, joists, keeper, low_stoop, row,
 };
 use crate::items::util::{
     attach, battered, bind, boss, carried, cut_round, drum, firm, footing, id_quat, limb, nest,
@@ -679,7 +679,7 @@ fn build_tree() -> Generator {
     let (root, paving) = quay([13.4, 12.6], QUAY);
     let mut parts = vec![paving];
     parts.extend(carried(
-        stoop(QUAY, 2.6, CREAM),
+        low_stoop(QUAY, 2.6, CREAM),
         [0.0, 0.0, -6.3],
         id_quat(),
         1.0,

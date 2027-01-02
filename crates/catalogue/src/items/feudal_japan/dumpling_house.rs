@@ -7,10 +7,13 @@
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use crate::items::fx::fire::{Blaze, Fire};
-use crate::items::indoors::{Joinery, OVER, Opening, Wall, burning, joists, keeper, row, stoop};
+use crate::items::indoors::{
+    Joinery, OVER, Opening, Wall, burning, joists, keeper, pane, row, stoop,
+};
 use crate::items::util::{
     attach, bind, boss, carried, cut_round, cylinder_tapered, drum, firm, footing, id_quat, jitter,
     nest, plus, prim, quat_x, quat_y, quat_z, seat, slab, tipped, turning, turns, windblown,
+    window_card,
 };
 use crate::making::bind_tight;
 use crate::making::light::{Lamp, lit};
@@ -118,6 +121,12 @@ fn walls() -> Vec<Generator> {
             lattice([wide + 0.06, high], pitch, wood),
             [hole.x, foot + hole.sill, FRONT - 0.02],
             0.0,
+        ));
+        // Glass behind the bars.
+        front.push(pane(
+            [hole.x, hole.sill + high / 2.0, THICK / 2.0],
+            [wide - 0.02, high - 0.02],
+            window_card([0.30, 0.22, 0.15], 1, 1, 0.03, 0.0),
         ));
         front.push(slab(
             [wide + 0.20, hole.sill - 0.06, 0.06],

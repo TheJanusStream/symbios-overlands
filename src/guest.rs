@@ -119,6 +119,10 @@ pub struct GuestSignIn {
         skip_serializing_if = "crate::play::best::BestTimes::is_empty"
     )]
     pub best_times: crate::play::best::BestTimes,
+    /// The travel journal the visit wrote (#2175), on the same way into the
+    /// account.
+    #[serde(default, skip_serializing_if = "crate::journal::Journal::is_empty")]
+    pub journal: crate::journal::Journal,
 }
 
 impl GuestSignIn {
@@ -139,6 +143,7 @@ impl GuestSignIn {
             yaw_deg: pose.map(|(_, yaw)| yaw),
             own_land: false,
             best_times: crate::play::best::BestTimes::default(),
+            journal: crate::journal::Journal::default(),
         }
     }
 
@@ -996,6 +1001,7 @@ mod tests {
                 yaw_deg: None,
                 own_land: false,
                 best_times: crate::play::best::BestTimes::default(),
+                journal: crate::journal::Journal::default(),
             }
         );
     }
@@ -1716,10 +1722,11 @@ mod kept_sign_in_tests {
             yaw_deg: Some(270.0),
             own_land: false,
             best_times: crate::play::best::BestTimes::default(),
+            journal: crate::journal::Journal::default(),
         }
     }
 
-    /// **The tab's copy carries the visit's bests** (#1994), so a sign-in
+    /// **The tab's copy carries the visit's bests and journal** (#1994, #2175), so a sign-in
     /// that reloads the page - the OAuth round trip on the web - still hands
     /// them to the account. A visit that set none writes no key at all, and
     /// a copy kept before the field reads with none.
@@ -1735,12 +1742,16 @@ mod kept_sign_in_tests {
         with_bests
             .best_times
             .record(Board::Hunt, "did:plc:host", "Gold", 45_200);
+        with_bests.journal.arrive("did:plc:host", "2027-01-02");
         write_sign_in_spot(&tab, &with_bests, saved);
         assert_eq!(read_sign_in_spot(&tab, saved + 1), Some(with_bests));
 
         write_sign_in_spot(&tab, &spot(), saved);
         let raw = tab.get(GUEST_SIGN_IN_KEY).expect("kept");
-        assert!(!raw.contains("best_times"), "{raw}");
+        assert!(
+            !raw.contains("best_times") && !raw.contains("journal"),
+            "{raw}"
+        );
         assert_eq!(read_sign_in_spot(&tab, saved + 1), Some(spot()));
         assert_eq!(spot().best_times, BestTimes::default());
     }

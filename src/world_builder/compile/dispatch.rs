@@ -487,7 +487,12 @@ fn spawn_node(
         if let Some(spinner) =
             crate::world_builder::spin::Spinner::of_node(generator, transform, ctx.spin_epoch)
         {
-            ctx.commands.entity(e).insert(spinner);
+            let door = spinner.is_a_door() && !ctx.avatar_mode;
+            let mut part = ctx.commands.entity(e);
+            part.insert(spinner);
+            if door {
+                part.insert(crate::world_builder::doors::Leaf);
+            }
         }
         // A lit node carries its light (#1921) as a child, so a turning node
         // turns it and a moving body carries it: a room's, and an avatar's
@@ -789,6 +794,11 @@ fn spawn_primitive_entity(
     let root = cmd.id();
     if let Some(collider) = collider {
         make_solid(ctx, root, collider);
+    }
+    if crate::world_builder::doors::glazes(kind) && !ctx.avatar_mode && !ctx.spinning {
+        ctx.commands
+            .entity(root)
+            .insert(crate::world_builder::doors::Pane);
     }
     if let Some(mesh) = own_part {
         ctx.note_part(root, &mesh, &Transform::IDENTITY);

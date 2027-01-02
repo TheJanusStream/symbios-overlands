@@ -4,7 +4,8 @@
 //! Two prosperity registers share one identity: the farm that does well
 //! ([`FARM_BAND`]) - the red [`barn`], the [`farmhouse`] with its porch round
 //! two sides, the [`grain_silo`], the [`windmill`] with patchwork sails, the
-//! [`watermill`] on the shore, the [`greenhouse`] - and the one that makes do
+//! [`watermill`] on the shore, the [`greenhouse`], the small
+//! [`cider_house`] one walks into - and the one that makes do
 //! ([`FARM_POOR`]): the [`homestead_shack`], the [`pole_barn`], the
 //! [`farm_junk`] that somebody still paints flowers on.
 //!
@@ -22,6 +23,7 @@
 //! accent lives in `overlands_worlds::room::accent`.
 
 pub mod barn;
+pub mod cider_house;
 pub mod farmhouse;
 pub mod gateway;
 pub mod grain_silo;

@@ -516,6 +516,9 @@ pub(crate) fn cleanup_on_logout(
     commands.insert_resource(crate::ui::new_world::NewWorld::default());
     // And what was rolled in the window for new avatars (#2121).
     commands.insert_resource(crate::ui::new_avatar::NewAvatar::default());
+    // The page open in the travel journal (#2175), and the photos unpacked for
+    // it. The journal itself goes with its account (`journal::keep`).
+    commands.insert_resource(crate::ui::journal::JournalView::default());
     // Grammar compile statuses (#829) describe the OLD session's world;
     // the next login's arrival compile rewrites its own set.
     commands.insert_resource(crate::world_builder::grammar_diag::GrammarDiagnostics::default());

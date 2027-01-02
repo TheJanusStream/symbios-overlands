@@ -82,7 +82,8 @@ fn a_seeded_world_carries_its_streets_and_berlin_none() {
 }
 
 /// #1779: no path runs over a seeded structure's ground - a building's,
-/// a prop's, the gate's or the monument's - in 200 worlds.
+/// a prop's, the gate's or the monument's - in 200 worlds, but for the way
+/// that begins at the door of a house one walks into (#2174).
 #[test]
 fn no_path_runs_over_a_seeded_structure() {
     let mut checked = 0;
@@ -105,7 +106,14 @@ fn no_path_runs_over_a_seeded_structure() {
             };
             let at = [transform.translation.0[0], transform.translation.0[2]];
             let radius = avoid_water_clearance.0 * transform.scale.0[0];
-            for pair in terrain.paths.lines.iter().flat_map(|line| line.windows(2)) {
+            let opens = || {
+                let made = serde_json::to_string(&record.generators[generator_ref]);
+                made.expect("a generator").contains(".opens")
+            };
+            let others = terrain.paths.lines.iter().filter(|line| {
+                crate::room::paths::distance2(line[0].0, at) > radius * radius || !opens()
+            });
+            for pair in others.flat_map(|line| line.windows(2)) {
                 let off = crate::room::paths::off_segment(at, pair[0].0, pair[1].0);
                 assert!(
                     off >= radius - 1e-3,
@@ -1317,7 +1325,7 @@ fn every_entry_a_world_places_publishes_within_the_budget() {
                         &mut built,
                         escalation,
                         seed,
-                        entry.ruin_max_lean(),
+                        entry.ruin_bounds(),
                     );
                     if EscalationTier::from_unit(escalation) == EscalationTier::Calm {
                         crate::room::life::light_the_hearths(&mut built, seed, 0.5);

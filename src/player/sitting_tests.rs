@@ -155,7 +155,6 @@ impl Sitter {
             .run_system_once(
                 move |mut commands: Commands,
                       mut meshes: ResMut<Assets<Mesh>>,
-                      mut materials: ResMut<Assets<StandardMaterial>>,
                       mut images: ResMut<Assets<Image>>,
                       mut poses: ResMut<Assets<SkinnedMeshInverseBindposes>>| {
                     if let Some(body) = body.take() {
@@ -166,7 +165,6 @@ impl Sitter {
                             body,
                             &[],
                             &mut meshes,
-                            &mut materials,
                             &mut images,
                             &mut poses,
                         );

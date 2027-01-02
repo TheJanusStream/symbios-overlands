@@ -171,7 +171,6 @@ pub(super) fn ask(
 pub(super) fn land(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>,
     mut dwellings: Query<(Entity, &mut Dwelling)>,
@@ -277,7 +276,6 @@ pub(super) fn land(
                         avatar,
                         0.0,
                         &mut meshes,
-                        &mut materials,
                         &mut images,
                         &mut bindposes,
                     );

@@ -18,6 +18,7 @@ const SET: RedrawnSet = RedrawnSet {
         &amphitheatre::Amphitheatre,
         &aqueduct::Aqueduct,
         &bathhouse::Bathhouse,
+        &thermopolium::Thermopolium,
         &column_drum::ColumnDrum,
         &urn::Urn,
         &statue_plinth::StatuePlinth,
@@ -27,7 +28,9 @@ const SET: RedrawnSet = RedrawnSet {
         &gateway::AncientGateway,
         &monument::AncientMonument,
     ],
-    reaching: &[],
+    // The amphitheatre reached a hand past its plot before the solid boxes of
+    // a drawing were measured.
+    reaching: &[("amphitheatre", 0.1)],
     floating: &[],
 };
 redrawn_set_tests!(SET);

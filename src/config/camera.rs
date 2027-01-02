@@ -87,6 +87,10 @@ pub const ROOF_SPARES_FROM_M: f32 = 1.0;
 /// round lining of a burrow or the beams of a house, often stands further
 /// into the room than what is solid of it.
 pub const ROOF_SPARES: f32 = 0.25;
+/// From how far behind a body (m, to the ball) a doorway with a door in it
+/// holds the camera on the body's side of it while it is open (#2174). Nearer,
+/// it is still in the doorway. A shut one does so from any distance.
+pub const ROOF_DOOR_M: f32 = 1.2;
 /// How fast the camera comes in past a limit that leaps (1/s): nine
 /// tenths of the way in about 0.2 s.
 pub const ROOF_IN_RATE: f32 = 18.0;

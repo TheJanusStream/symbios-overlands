@@ -152,7 +152,7 @@ egui_ltreeview = "0.9"
 # the equivalent gate with a right-button override instead (#702).
 bevy_panorbit_camera = "0.36"
 bevy_symbios_ground = { version = "0.8", features = ["physics"] }
-bevy_symbios_avatar = "0.37"
+bevy_symbios_avatar = "0.38"
 # Only the decoders the app actually needs (#1153). Default features
 # compile all sixteen - including exr, tiff, gif and the rav1e AV1
 # encoder - and `decode_image_capped` sniffs format from magic bytes, so
@@ -170,6 +170,8 @@ clap = { version = "4", features = ["derive"] }
 webbrowser = "1.0"
 # What a test program is handed before its first test: see `src/vehicles.rs`, `ForTests`. In the graph already, through Bevy.
 inventory = "0.3"
+# A photo in the travel journal, where a browser keeps text alone (#2175). In the graph already.
+base64 = "0.22"
 gen-jobs = { path = "crates/gen-jobs" }
 geodata = { path = "crates/geodata" }
 overlands-agent = { path = "crates/agent" }
@@ -253,6 +255,7 @@ serde.workspace = true
 # `wasmbind` backs the clock + local timezone with JS Date on wasm32
 # (std::time panics there - known gotcha).
 chrono.workspace = true
+base64.workspace = true
 image.workspace = true
 futures-lite.workspace = true
 reqwest.workspace = true

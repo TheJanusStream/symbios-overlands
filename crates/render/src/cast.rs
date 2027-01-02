@@ -181,7 +181,6 @@ pub(super) fn spawn(
     timing: Res<ClipTiming>,
     heightmap: Res<FinishedHeightMap>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     mut bindposes: ResMut<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>,
 ) {
@@ -210,7 +209,6 @@ pub(super) fn spawn(
                 eyes: false,
             },
             &mut meshes,
-            &mut materials,
             &mut images,
             &mut bindposes,
         );

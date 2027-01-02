@@ -11,6 +11,7 @@ const SET: RedrawnSet = RedrawnSet {
         &resort_pier::ResortPier,
         &beach_house::BeachHouse,
         &boardwalk_shops::BoardwalkShops,
+        &parasol_bar::ParasolBar,
         &lifeguard_tower::LifeguardTower,
         &clifftop_lighthouse::ClifftopLighthouse,
         &carousel::Carousel,

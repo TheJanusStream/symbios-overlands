@@ -10,7 +10,7 @@
 //!
 //! Two prosperity registers share it. The established ([`SPORTS_BAND`]) have
 //! the stadium, the gym, the clubhouse, the boathouse, the stands and what
-//! goes with them. The destitute ([`SPORTS_POOR`]) have painted the same
+//! goes with them, and the [`club_room`] one walks into. The destitute ([`SPORTS_POOR`]) have painted the same
 //! ribbons themselves, on asphalt, a net and old tyres: a court with a mural
 //! for a floor, a backstop with the Wave woven into its mesh.
 //!
@@ -21,6 +21,7 @@
 //! accent lives in `overlands_worlds::room::accent`.
 
 pub mod bleachers;
+pub mod club_room;
 pub mod clubhouse;
 pub mod floodlight_mast;
 pub mod gateway;

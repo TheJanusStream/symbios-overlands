@@ -17,6 +17,7 @@ mod doing;
 mod footing;
 mod hands;
 mod kinds;
+pub mod meeting;
 mod mover;
 mod round;
 pub mod seats;
@@ -167,6 +168,11 @@ struct Dweller {
 }
 
 impl Dweller {
+    /// Whether nobody sees them, as they are at home.
+    fn is_away(&self) -> bool {
+        self.turn.as_ref().is_some_and(|turn| turn.act == Act::Away)
+    }
+
     /// Where they are, also while nobody sees them; at home before their first frame.
     fn stands(&self) -> Vec3 {
         self.mover
@@ -226,6 +232,7 @@ pub fn register(app: &mut App) {
         .init_resource::<deeds::Deeds>()
         .init_resource::<voices::Voices>()
         .add_message::<deeds::Did>()
+        .add_message::<meeting::Known>()
         .add_systems(
             Update,
             (
@@ -245,7 +252,12 @@ pub fn register(app: &mut App) {
     app.add_systems(
         Update,
         (
-            (deeds::gather, live, (voices::speak, deeds::throw)).chain(),
+            (
+                deeds::gather,
+                live,
+                (voices::speak, deeds::throw, meeting::get_to_know),
+            )
+                .chain(),
             (seats::sit_visitors, hands::lay_hands)
                 .chain()
                 .after(bevy_symbios_avatar::drive_avatar_bodies),
@@ -874,10 +886,8 @@ fn live(
             // survey found there.
             let floor = |place: Vec2| {
                 let ground = land.world_height_at(place.x, place.y);
-                home.ways
-                    .floor_at(place)
-                    .filter(|floor| (floor - ground).abs() > 0.3)
-                    .unwrap_or(ground)
+                let of_the_land = |at: Vec2| land.world_height_at(at.x, at.y);
+                home.ways.built_at(place, of_the_land).unwrap_or(ground)
             };
             // One who floats lies as deep in the water as they do, and wades where it
             // is no deeper.
@@ -1131,7 +1141,7 @@ mod tests {
     use super::ways::On;
     use super::*;
 
-    fn home(seed: u64, count: usize, scale: f32) -> Arc<Home> {
+    pub(super) fn home(seed: u64, count: usize, scale: f32) -> Arc<Home> {
         let mut survey = Survey::begin(Vec2::ZERO, 12.0);
         while !survey.go_on(5000, |_| Some((0.0, On::Land))) {}
         let ways = survey.done().expect("open");
@@ -1162,7 +1172,12 @@ mod tests {
         }
     }
 
-    fn cow(of: Entity, home: Arc<Home>, seed: u64, member: usize) -> (Dweller, BodyReach) {
+    pub(super) fn cow(
+        of: Entity,
+        home: Arc<Home>,
+        seed: u64,
+        member: usize,
+    ) -> (Dweller, BodyReach) {
         let own = Dweller {
             of,
             scale: home.scale,
@@ -1196,7 +1211,7 @@ mod tests {
         (own, BodyReach(1.0))
     }
 
-    fn pass(app: &mut App, seconds: f32) {
+    pub(super) fn pass(app: &mut App, seconds: f32) {
         for _ in 0..(seconds * 10.0) as usize {
             app.world_mut()
                 .resource_mut::<Time>()

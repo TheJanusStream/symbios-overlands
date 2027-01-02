@@ -28,6 +28,15 @@ use std::ops::Range;
 /// Pictures to a strip.
 pub const ACROSS: usize = 8;
 
+/// What the file is called that is no shelf's: a picture of every kind of animal by
+/// itself, for the travel journal (#2175).
+pub const ANIMALS: &str = "animals";
+
+/// What the picture of an animal is filed under there: its name in one word.
+pub fn animal_slug(who: &str) -> String {
+    who.replace(' ', "_")
+}
+
 /// The first line of every file: a later layout changes the number, and this
 /// build then shows names rather than nonsense.
 const MAGIC: &str = "symbios shelf 1";

@@ -79,6 +79,9 @@ pub(in crate::items) enum Coat {
     /// quarter as long.
     Leaf,
     DarkLeaf,
+    /// The same as a painter of walls has them, for a room's dim light.
+    PaintedLeaf,
+    PaintedShade,
     Bark,
     /// Embers between black crusts.
     Coals,
@@ -145,6 +148,8 @@ impl From<Coat> for SovereignMaterialSettings {
             Coat::Olive => leaves([0.245, 0.285, 0.150], [0.075, 0.100, 0.045]),
             Coat::Leaf => finish([0.115, 0.220, 0.049], 0.9, 0.0),
             Coat::DarkLeaf => finish([0.045, 0.105, 0.038], 0.9, 0.0),
+            Coat::PaintedLeaf => finish([0.270, 0.440, 0.120], 0.95, 0.0),
+            Coat::PaintedShade => finish([0.130, 0.290, 0.095], 0.95, 0.0),
             Coat::Bark => finish([0.22, 0.13, 0.075], 0.9, 0.0),
             Coat::Coals => coals(),
             Coat::Skin => finish([0.56, 0.30, 0.17], 0.6, 0.0),

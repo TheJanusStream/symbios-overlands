@@ -14,6 +14,7 @@ const SET: RedrawnSet = RedrawnSet {
         &stadium::Stadium,
         &rec_court::RecCourt,
         &clubhouse::Clubhouse,
+        &club_room::ClubRoom,
         &gym::Gym,
         &bleachers::Bleachers,
         &ticket_booth::TicketBooth,

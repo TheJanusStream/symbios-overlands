@@ -14,6 +14,7 @@ const SET: RedrawnSet = RedrawnSet {
         &dormitory::Dormitory,
         &library::Library,
         &lecture_hall::LectureHall,
+        &owl_bookshop::OwlBookshop,
         &hilltop_observatory::HilltopObservatory,
         &portable_classroom::PortableClassroom,
         &bus_shelter::BusShelter,

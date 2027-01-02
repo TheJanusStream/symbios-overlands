@@ -10,7 +10,8 @@
 //!
 //! [`coats`] is the paint chart; [`house`] builds roofs, windows and doors,
 //! [`garden`] what stands before them, [`cars`] what stands in the drive.
-//! The street buildings share [`street_sunday`]. Mist and birdsong come from
+//! [`sunday_home`] is the one house of it one walks into. The street
+//! buildings share [`street_sunday`]. Mist and birdsong come from
 //! [`fx`], the theme's accent from `overlands_worlds::room::accent`.
 
 pub mod community_center;
@@ -29,6 +30,7 @@ pub mod street_house;
 pub mod street_low;
 pub mod suburban_house;
 pub mod suburban_water_tower;
+pub mod sunday_home;
 pub mod swing_set;
 // Poor (trailer-lot) variants - the prosperity-Poor end of the theme.
 pub mod carport;

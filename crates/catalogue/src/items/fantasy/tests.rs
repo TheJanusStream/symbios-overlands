@@ -19,6 +19,7 @@ const SET: RedrawnSet = RedrawnSet {
         &magic_flame::MagicFlame,
         &runestone::Runestone,
         &spell_circle::SpellCircle,
+        &toadstool_inn::ToadstoolInn,
         &hedge_hut::HedgeHut,
         &standing_stone::StandingStone,
         &toadstool_ring::ToadstoolRing,

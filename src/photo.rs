@@ -102,11 +102,20 @@ impl DevelopError {
     }
 }
 
+/// The long side of the small copy a travel journal keeps (#2175; pixels), and the
+/// quality it is packed at: some 20 KB.
+const SMALL_LONG_SIDE: u32 = 360;
+const SMALL_QUALITY: u8 = 80;
+
 /// A developed photo: the JPEG, its size, the quality it took, and its
-/// pixels (RGB, 8 bits a channel, row by row) for the preview.
+/// pixels (RGB, 8 bits a channel, row by row) for the preview, which lets
+/// them go once it shows them.
 #[derive(Clone, Debug)]
 pub struct Developed {
     pub jpeg: Vec<u8>,
+    /// The same picture small, for the travel journal: a JPEG, or nothing where it
+    /// could not be packed.
+    pub small: Vec<u8>,
     pub width: u32,
     pub height: u32,
     pub quality: u8,
@@ -175,6 +184,12 @@ fn encode(img: &image::RgbImage, quality: u8) -> Result<Vec<u8>, DevelopError> {
         )
         .map_err(|e| DevelopError::Encode(e.to_string()))?;
     Ok(out)
+}
+
+/// `img` at most [`SMALL_LONG_SIDE`] on its long side, packed; empty where that fails.
+fn small_copy(img: &image::RgbImage) -> Vec<u8> {
+    let (w, h) = fit_within(img.width(), img.height(), SMALL_LONG_SIDE);
+    encode(&sized(img, w, h), SMALL_QUALITY).unwrap_or_default()
 }
 
 /// The colour of the frame's pixel at `(x, y)`, alpha ignored, in any of
@@ -280,6 +295,7 @@ where
     // The pixels move into the photo for the preview: no copy.
     let done = |img: image::RgbImage, jpeg: Vec<u8>, quality: u8| Developed {
         jpeg,
+        small: small_copy(&img),
         width: img.width(),
         height: img.height(),
         quality,
@@ -525,6 +541,25 @@ pub fn write_photo_with(
 mod tests {
     use super::*;
     use bevy::math::Vec3;
+
+    /// The journal's copy of a photo (#2175) is small on its long side, wide or tall, and
+    /// a picture that is small already keeps its size.
+    #[test]
+    fn a_small_copy_is_small_on_its_long_side() {
+        for ((w, h), small) in [
+            ((1500, 1000), (360, 240)),
+            ((300, 900), (120, 360)),
+            ((90, 60), (90, 60)),
+        ] {
+            let img = image::RgbImage::from_fn(w, h, |x, y| {
+                image::Rgb([(x / 7) as u8, (y / 5) as u8, (x ^ y) as u8])
+            });
+            let packed = small_copy(&img);
+            let copy = image::load_from_memory(&packed).expect("a JPEG");
+            assert_eq!((copy.width(), copy.height()), small);
+            assert!(packed.len() < 60_000, "{} bytes", packed.len());
+        }
+    }
 
     /// **The spot link faces the way the camera looks** (#1973, 11c): the
     /// body's position, and the camera's heading in the yaw an arrival

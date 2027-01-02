@@ -105,6 +105,13 @@ pub fn is_settlement_structure(entry: &dyn CatalogueEntry) -> bool {
 /// (`world_builder::compile::pad::Footing`, #2034).
 pub const MEMBER_SINK: f32 = 0.35;
 
+/// How far a settlement sinks a building drawn `scale` times its size: one
+/// that can be walked into (`walk_in`, [`CatalogueEntry::walk_in`]) no deeper
+/// than its floor allows, or the grass would stand in its room.
+pub fn member_sink(walk_in: Option<f32>, scale: f32) -> f32 {
+    walk_in.map_or(MEMBER_SINK, |deep| (deep * scale).min(MEMBER_SINK))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

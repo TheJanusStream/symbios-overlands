@@ -18,6 +18,7 @@ const SET: RedrawnSet = RedrawnSet {
         &solar_lamp::SolarLamp,
         &solar_panel::SolarPanel,
         &veggie_planter::VeggiePlanter,
+        &garden_kitchen::GardenKitchen,
         &water_channel::WaterChannel,
         &cob_roundhouse::CobRoundhouse,
         &poly_tunnel::PolyTunnel,

@@ -121,7 +121,7 @@ pub(crate) fn install_completed_session(
     // handed to the prefs layer, for this account, before the arrival takes
     // the spot off.
     let to = session.did.clone();
-    commands.queue(move |world: &mut World| crate::prefs::carry_guest_bests(world, &to));
+    commands.queue(move |world: &mut World| crate::prefs::carry_what_a_guest_has(world, &to));
     // A signed-in arrival is where a reload comes back to.
     install_arrival(
         commands,
@@ -180,6 +180,7 @@ pub(crate) fn install_guest_visit(
     // A visit carries nothing of an account's - nor an earlier visit's bests
     // left by a "Continue as" whose resume failed (#1990 critic L5).
     commands.remove_resource::<crate::prefs::CarriedBests>();
+    commands.remove_resource::<crate::journal::CarriedJournal>();
     commands.insert_resource(crate::guest::GuestVisit::new(did));
     // Not remembered (`remember = false`): a guest has no account, so it has
     // no saved session to keep a reload destination in - a guest's reload

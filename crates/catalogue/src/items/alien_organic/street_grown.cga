@@ -61,8 +61,8 @@ ApronBand --> Extrude(WallD + 0.4) Split(Z) { WallD: ApronWall | ~1: ApronOut }
 ApronWall --> Mat("Seam") I("Wall")
 ApronOut --> Split(Y) { ~1: Scales | 0.02: Roll }
 Roll --> Mat("Flesh") Seg(0.1 + scope.x * 0.02, 0, 0.04, scope.x * 0.98 - 0.1, 0, 0.04, 0.17, 0.17)
-Scales --> Translate(0.3, 0, 0) Size(scope.x - 0.6, scope.y, 0) Repeat(X, 1.15) { Scale }
-Scale --> Case(scope.x / 2, scope.y + 0.05, 0.06 + 0.1 * (split.i % 2), scope.x * 1.42, 1.8 + 0.25 * (split.i % 2), 0.97, 0.243)
+Scales --> Translate(0.3, 0, 0) Size(scope.x - 0.6, scope.y, 0) Repeat(X, 1.15) { OneScale }
+OneScale --> Case(scope.x / 2, scope.y + 0.05, 0.06 + 0.1 * (split.i % 2), scope.x * 1.42, 1.8 + 0.25 * (split.i % 2), 0.97, 0.243)
 
 RearInset --> Split(X) { WallD: NIL | ~1: RearIn | WallD: NIL }
 RearIn --> Translate(0, 0, -WallD) Repeat(Y, FloorH) { RearStorey }

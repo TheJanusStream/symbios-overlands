@@ -26,6 +26,7 @@ const SET: RedrawnSet = RedrawnSet {
         &pallet_stack::PalletStack,
         &pipe_run::PipeRun,
         &shipping_containers::ShippingContainers,
+        &works_canteen::WorksCanteen,
         &gateway::IndustrialParkGateway,
         &monument::IndustrialParkMonument,
         CLOSED[0],

@@ -10,6 +10,7 @@ use crate::items::util::glows;
 const SET: RedrawnSet = RedrawnSet {
     pieces: &[
         &mead_hall::MeadHall,
+        &hearth_hall::HearthHall,
         &turf_house::TurfHouse,
         &stave_church::StaveChurch,
         &boathouse::Boathouse,

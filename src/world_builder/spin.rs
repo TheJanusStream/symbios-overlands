@@ -725,6 +725,28 @@ impl Spinner {
         })
     }
 
+    /// Whether it is a door, or a leaf of one.
+    pub(crate) fn is_a_door(&self) -> bool {
+        self.door.is_some()
+    }
+
+    /// Stand its door `open` of the way, 0 to 1.
+    #[cfg(test)]
+    pub(crate) fn stand_open(&mut self, open: f32) {
+        self.door.as_mut().expect("a door").stand(open);
+    }
+
+    /// Whether it is a door that is shut, or more shut than open.
+    pub(crate) fn is_shut(&self) -> bool {
+        self.door.is_some_and(|door| door.drawn() < 0.5)
+    }
+
+    /// From its own frame into the world with its authored pose, hung in
+    /// `parent`: a door's, when it is shut.
+    pub(crate) fn hangs(&self, parent: &GlobalTransform) -> bevy::math::Affine3A {
+        parent.affine() * self.base.compute_affine()
+    }
+
     /// Where its door is in the world when it is shut, hung in `parent` -
     /// which may itself be on its way somewhere - and drawn at `global`.
     /// `None` before its first frame is laid out, when neither says anything.

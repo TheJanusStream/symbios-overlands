@@ -21,6 +21,7 @@ const SET: RedrawnSet = RedrawnSet {
         &palace_range::PalaceRange,
         &ball_court::BallCourt,
         &shrine::Shrine,
+        &cacao_house::CacaoHouse,
         &stela::Stela,
         &skull_rack::SkullRack,
         &idol::Idol,

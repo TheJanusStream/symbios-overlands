@@ -1078,6 +1078,17 @@ impl PhotoShot {
             saved: None,
         }
     }
+
+    /// What Save hands to the travel journal (#2175): the photo's small copy, at the first
+    /// Save alone.
+    fn for_the_journal(&self) -> Option<crate::journal::KeptPhoto> {
+        match &self.developed {
+            Some(Ok(photo)) if self.saved.is_none() && !photo.small.is_empty() => {
+                Some(crate::journal::KeptPhoto(photo.small.clone()))
+            }
+            _ => None,
+        }
+    }
 }
 
 /// What Save did, as the preview says it.
@@ -1615,6 +1626,9 @@ pub fn photo_preview_ui(
             .map(|identity| identity.name.as_str());
         let name = crate::photo::photo_file_name(world, chrono::Utc::now());
         let state = save_photo(&mut commands, shot.id, &developed.jpeg, name);
+        if let Some(copy) = shot.for_the_journal() {
+            commands.write_message(copy);
+        }
         // The desktop's write reports when it lands (`poll_photo_saves`);
         // the web's download has started already.
         match &state {
@@ -3168,6 +3182,19 @@ mod tests {
             "the interface is not drawn again around the preview"
         );
         assert!(h.world().resource::<PhotoShot>().texture.is_some());
+
+        // The preview has let the pixels go, and what Save hands to the travel journal is
+        // a picture all the same (#2175); once only.
+        {
+            let mut shot = h.world().resource_mut::<PhotoShot>();
+            assert!(matches!(&shot.developed, Some(Ok(photo)) if photo.rgb.is_empty()));
+            let crate::journal::KeptPhoto(packed) = shot.for_the_journal().expect("a small copy");
+            let small = image::load_from_memory(&packed).expect("a JPEG");
+            assert_eq!(small.width().max(small.height()), 360);
+            shot.saved = Some(SaveState::Saving);
+            assert!(shot.for_the_journal().is_none());
+            shot.saved = None;
+        }
 
         // A placement selected in the World Editor between shots (#1973 M1).
         h.tick();

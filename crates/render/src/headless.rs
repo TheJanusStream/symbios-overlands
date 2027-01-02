@@ -1050,7 +1050,6 @@ pub(super) fn setup(
                     avatar,
                     0.0,
                     &mut meshes,
-                    &mut materials,
                     &mut images,
                     &mut bindposes,
                 );
@@ -1066,7 +1065,6 @@ pub(super) fn setup(
                 &mut commands,
                 built,
                 &mut meshes,
-                &mut materials,
                 &mut images,
                 &mut bindposes,
             );

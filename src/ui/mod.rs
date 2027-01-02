@@ -120,6 +120,7 @@ pub mod gateway_word;
 pub mod gateway_worlds;
 pub mod inventory;
 pub mod item_picture;
+pub mod journal;
 pub mod layout;
 pub mod loading;
 pub mod login;
@@ -297,6 +298,7 @@ mod tests {
             "ui::catalogue::mirror_preview_request",
             "ui::toolbar::mirror_orbit_hold",
             "ui::photo::mirror_photo_mode",
+            "ui::journal::mirror_called",
         ] {
             assert!(
                 lib.lines().any(|line| code(line).contains(mirror)),

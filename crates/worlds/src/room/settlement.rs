@@ -132,7 +132,7 @@ pub(super) fn landmark_top(
         &mut built,
         escalation,
         grammar_seed,
-        entry.ruin_max_lean(),
+        entry.ruin_bounds(),
     );
     let top = crate::measure::coarse_top(&built.with_shape_seed(grammar_seed))
         .unwrap_or(0.0)

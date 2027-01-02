@@ -1306,6 +1306,7 @@ mod boot_stash_tests {
             yaw_deg: Some(30.0),
             own_land: false,
             best_times: crate::play::best::BestTimes::default(),
+            journal: crate::journal::Journal::default(),
         };
         crate::guest::write_sign_in_spot(&tab, &spot, 1_000_000);
 

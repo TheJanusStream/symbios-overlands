@@ -15,7 +15,7 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::items::indoors::{OVER, burning, joists, keeper};
+use crate::items::indoors::{OVER, burning, joists, keeper, low_stoop};
 use crate::items::util::{
     attach, bind, boss, carried, cushion, drum, firm, footing, id_quat, plus, quat_mul, quat_x,
     quat_y, quat_z, seat, slab, tipped, turning, turns, windblown, wobbling,
@@ -39,6 +39,9 @@ const FRONT: f32 = -2.4;
 const BACK: f32 = FRONT + LOT[1];
 /// The boardwalk's top and the barroom's floor, the gallery's floor.
 const FLOOR: f32 = 0.5;
+/// How far the boardwalk reaches out from the front, as the street's grammar
+/// lays it.
+const WALK: f32 = 1.89;
 const UPPER: f32 = 3.8;
 /// The line of the porch posts.
 const POSTS: f32 = FRONT - 1.66;
@@ -162,7 +165,7 @@ fn batwing(side: f32) -> Generator {
 }
 
 /// Bottles in a row on X from `from`, each `step` on.
-fn bottles(from: [f32; 3], count: usize, step: f32) -> Vec<Generator> {
+pub(super) fn bottles(from: [f32; 3], count: usize, step: f32) -> Vec<Generator> {
     const GLASS: [Coat; 5] = [
         Coat::Bottle([0.050, 0.200, 0.080]),
         Coat::Bottle([0.420, 0.160, 0.030]),
@@ -766,7 +769,7 @@ fn walk() -> Vec<Generator> {
 }
 
 /// The house cat, asleep in a ring with its tail round it.
-fn cat(at: [f32; 3], turn: f32) -> Vec<Generator> {
+pub(super) fn cat(at: [f32; 3], turn: f32) -> Vec<Generator> {
     let coat = Coat::Saddle;
     let mut parts = vec![
         cushion(
@@ -944,12 +947,14 @@ fn build_tree() -> Generator {
     small.extend(back());
     small.extend(carried(tuft(0.34, 4), [4.85, 0.0, -1.2], id_quat(), 1.0));
     small.extend(carried(tuft(0.28, 7), [-4.85, 0.0, 2.6], id_quat(), 1.0));
-    // The step before the way in.
-    small.push(firm(slab(
-        [2.40, 0.22, 0.42],
-        [0.0, 0.11, FRONT - 2.08],
-        Coat::Silver,
-    )));
+    // The steps before the way in, over the one the walk has for the street's
+    // other houses.
+    small.extend(carried(
+        low_stoop(FLOOR, 2.3, Coat::Silver),
+        [0.0, 0.0, FRONT - WALK],
+        id_quat(),
+        1.0,
+    ));
     for part in bind_tight(small) {
         attach(&mut root, part);
     }

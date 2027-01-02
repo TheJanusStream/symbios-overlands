@@ -13,6 +13,7 @@ use crate::pds::{
     SovereignMaterialSettings, SovereignTextureConfig, TransformData,
 };
 
+use super::meant::{NOTHING, does};
 use super::tight::{Known, LIST};
 use crate::making::placing::{aim_y, id_quat, prim, quat_mul};
 use crate::making::placing::{plus, turned};
@@ -50,6 +51,33 @@ pub(super) fn words(rule: &str) -> impl Iterator<Item = &str> {
     })
 }
 
+/// Whether a word outside of any bracket, with `rest` after it, stands where
+/// a rule is called: last of all, or last in its place in a list, but for
+/// what it is given. A size or a face in a list has a colon after it.
+fn is_last(rest: &str) -> bool {
+    let (mut deep, mut at) = (0, 0);
+    for word in words(rest) {
+        match word {
+            " " => {}
+            "(" => deep += 1,
+            ")" if deep > 0 => {
+                deep -= 1;
+                if deep == 0 {
+                    at += 1;
+                    break;
+                }
+            }
+            _ if deep == 0 => break,
+            _ => {}
+        }
+        at += word.len();
+    }
+    matches!(
+        rest[at..].trim_start().as_bytes().first(),
+        None | Some(b'|' | b'}')
+    )
+}
+
 /// One word of a drawing's rule, as a book writes it.
 enum Word<'a> {
     Said(String),
@@ -60,6 +88,8 @@ enum Word<'a> {
 }
 
 /// A drawing's rules, read once and written into every book it is tried in.
+/// A rule may have the name of an argument, or of a word of the language:
+/// where it stands says which is meant, and not what it is called.
 struct Drawing<'a> {
     /// The arguments and the body of each.
     rules: Vec<(&'a str, Vec<Word<'a>>)>,
@@ -107,8 +137,17 @@ impl<'a> Drawing<'a> {
                 }
             };
             let mut before = "";
+            // How many brackets are open, and how many lists.
+            let (mut deep, mut listed) = (0, 0);
             for word in words(body) {
                 let next = at + word.len();
+                match word {
+                    "(" => deep += 1,
+                    ")" => deep -= 1,
+                    "{" => listed += 1,
+                    "}" => listed -= 1,
+                    _ => {}
+                }
                 if word == " " {
                     // None next to a list's signs, and one of two.
                     let last = body.as_bytes()[from..at].last();
@@ -127,8 +166,12 @@ impl<'a> Drawing<'a> {
                     all.push(Word::Coat(coats.get(word.trim_matches('"'))));
                     text.push('"');
                     from = next;
-                } else if let Some(rule) = name(word)
-                    && !words(given).any(|own| own == word)
+                } else if deep == 0
+                    && let Some(rule) = name(word)
+                    // In a list a rule is called, whatever it is named.
+                    && (listed > 0 || !does(word))
+                    && word != NOTHING
+                    && is_last(&body[next..])
                 {
                     text.push_str(&body[from..at]);
                     shut(&mut text, &mut all);
@@ -758,7 +801,10 @@ pub fn bind_tight(parts: Vec<Generator>) -> Vec<Generator> {
             fits(known.entry(held).or_insert_with(tight)) || last
         });
         if fit {
-            out.extend(held.iter().filter_map(|held| known.remove(held)));
+            let books: Vec<_> = (held.iter().filter_map(|held| known.remove(held))).collect();
+            #[cfg(feature = "test-kit")]
+            super::watch::bound(&ornaments, &books);
+            out.extend(books);
             break;
         }
     }
@@ -775,7 +821,10 @@ fn bound(parts: Vec<Generator>, walls: bool) -> Vec<Generator> {
     let (mut out, ornaments, spots) = sorted(parts, walls);
     if !ornaments.is_empty() {
         let books = Binding::of(&ornaments, &spots).books(FULL, false);
-        out.extend(books.into_iter().map(|(_, book)| book));
+        let books: Vec<_> = books.into_iter().map(|(_, book)| book).collect();
+        #[cfg(feature = "test-kit")]
+        super::watch::bound(&ornaments, &books);
+        out.extend(books);
     }
     out
 }
@@ -818,5 +867,38 @@ mod tests {
                 assert_eq!(quick, plainly(f64::from(v), places, bare), "{v}");
             }
         }
+    }
+
+    /// A rule is known by where it stands: one called `i` is not `split.i`,
+    /// one called `c` is not the argument `c` of the rule that calls it, and
+    /// one with the name of an axis, a mesh or a size is neither.
+    #[test]
+    fn a_rule_is_told_from_what_only_has_its_name() {
+        let read = |source: &str| {
+            let (coats, round) = (HashMap::new(), Vec::new());
+            let drawing = Drawing::read(source, "Lot", &coats, &round);
+            let heads: Vec<&str> = (source.lines().filter_map(|line| line.split_once("-->")))
+                .map(|(head, _)| head.split('(').next().unwrap_or_default().trim())
+                .collect();
+            let calls = drawing.rules.iter().map(|(_, body)| {
+                let calls = body.iter().filter_map(|word| match word {
+                    Word::Rule(rule) => Some(heads[*rule]),
+                    _ => None,
+                });
+                calls.collect::<Vec<_>>().join(" ")
+            });
+            calls.collect::<Vec<_>>()
+        };
+        let source = [
+            "Lot --> Size(3,1,1) Split(X){1:i(0)|1: b(1, 2) |1:X}",
+            "i(a) --> Translate(a-split.i,0,0) c(a)",
+            "b(c,i) --> Translate(c-split.i,i,0) Split(X){1:c(c)|1:i(i)}",
+            "c(x) --> Size(x,1,1) I(\"c\")",
+            "X --> when(split.i<1): i(1)|else: I(\"X\")",
+            "I --> Split(Y){w:I|~1:NIL|'1:c(min(1,2))}",
+            "w --> Size(1,w,1)",
+        ]
+        .join("\n");
+        assert_eq!(read(&source), ["i b X", "c", "c i", "", "i", "I c", ""]);
     }
 }

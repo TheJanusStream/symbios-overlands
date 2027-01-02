@@ -87,7 +87,7 @@ pub(super) fn window_named(name: &str) -> Option<UiWindow> {
 
 /// Every toolbar window, for [`window_named`] - the refused ones too, so a
 /// refused name is refused rather than unknown.
-const ALL_WINDOWS: [UiWindow; 12] = [
+const ALL_WINDOWS: [UiWindow; 13] = [
     UiWindow::Chat,
     UiWindow::People,
     UiWindow::Avatar,
@@ -100,6 +100,7 @@ const ALL_WINDOWS: [UiWindow; 12] = [
     UiWindow::Settings,
     UiWindow::NewWorld,
     UiWindow::NewAvatar,
+    UiWindow::Journal,
 ];
 
 /// Why the agent may not open `window` from the toolbar, if it may not.
@@ -109,6 +110,7 @@ pub(super) fn open_refusal(window: UiWindow) -> Option<Refusal> {
     match window {
         UiWindow::Chat => Some(CHAT),
         UiWindow::Diagnostics => Some(DIAGNOSTICS),
+        UiWindow::Journal => Some(JOURNAL),
         UiWindow::AudioEditor
         | UiWindow::People
         | UiWindow::Avatar
@@ -133,18 +135,24 @@ const DIAGNOSTICS: Refusal = Refusal {
     instead: Some("`agent status` says where the agent is and who is there"),
 };
 
+const JOURNAL: Refusal = Refusal {
+    why: "its pages name places and games in the words of the worlds' owners, which never \
+          reach the agent",
+    instead: Some("`agent travel <player>` goes back to a world"),
+};
+
 const GATEWAY: Refusal = Refusal {
     why: "it shows Bluesky display names, which never reach the agent",
     instead: Some("`agent travel <player>` goes where it goes"),
 };
 
 /// Whether the window titled `title` holds other players' words or display
-/// names - Chat, Diagnostics, the gateway picker. A picture of the
+/// names - Chat, Diagnostics, the Journal, the gateway picker. A picture of the
 /// interface would show them, so none is taken while one is open. (The
 /// travel overlay and the portal prompt, which the agent does not read
 /// either, show the game's words and a handle, which the agent may.)
 pub(super) fn holds_others_words(title: &str) -> bool {
-    matches!(title, "Chat" | "Diagnostics" | "Gateway")
+    matches!(title, "Chat" | "Diagnostics" | "Journal" | "Gateway")
 }
 
 /// Why an open window titled `title` is not the agent's to read.
@@ -152,6 +160,7 @@ pub(super) fn window_refusal(title: &str) -> Refusal {
     match title {
         "Chat" => CHAT,
         "Diagnostics" => DIAGNOSTICS,
+        "Journal" => JOURNAL,
         "Gateway" => GATEWAY,
         _ => Refusal {
             why: "it is not one of the windows the agent works in",
@@ -331,6 +340,13 @@ const REFUSED: &[Refused] = &[
         label: "Cancel and log out",
         refusal: LOGGING_OUT,
     },
+    // The Journal's, whose window is not the agent's; named as the audio
+    // pop-out's buttons are.
+    Refused {
+        window: None,
+        label: "Travel there",
+        refusal: LEAVING,
+    },
     Refused {
         window: None,
         label: "Travel to my world",
@@ -411,6 +427,7 @@ mod tests {
         assert_eq!(window_named("gateway"), None);
         assert!(open_refusal(UiWindow::Chat).is_some());
         assert!(open_refusal(UiWindow::Diagnostics).is_some());
+        assert!(open_refusal(UiWindow::Journal).is_some());
         assert!(open_refusal(UiWindow::Inventory).is_none());
     }
 
@@ -423,7 +440,7 @@ mod tests {
             assert!(readable(window_title(window)), "{window:?}");
             assert!(!holds_others_words(window_title(window)), "{window:?}");
         }
-        for words in ["Chat", "Diagnostics", "Gateway"] {
+        for words in ["Chat", "Diagnostics", "Journal", "Gateway"] {
             assert!(holds_others_words(words) && !readable(words), "{words}");
         }
         assert!(!holds_others_words("portal-prompt"));
@@ -584,6 +601,9 @@ mod sweep {
         ),
         ("src/ui/save_question.rs", "spawn_room_publish_task(", 1),
         ("src/ui/travel.rs", "GuardedAction::PortalTravel", 1),
+        // The travel journal (#2175): Travel there, in a window that is not the
+        // agent's, and refused by label besides.
+        ("src/ui/journal.rs", "GuardedAction::PortalTravel", 1),
         // Through an opening (#2101): the journey of whoever walked into one,
         // which no control starts, as a portal's; and the way out it names for
         // the kept draft. The card in front of it - Save, and Go without

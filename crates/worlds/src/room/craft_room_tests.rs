@@ -110,8 +110,9 @@ fn the_prims_a_settlements_crafts_place_stands_on_are_pinned() {
 use crate::for_tests::settlement_names;
 
 /// **A seeded world's places for a craft are its place's own dock or landing
-/// pad, and nothing else** (#1905, #1910), on 128 seeds and against what the
-/// seeder stood there: each world is built with the plan its build wired
+/// pad, and nothing else** (#1905, #1910), on 128 seeds - and on as many more worlds of
+/// their two themes as it takes to see a dock and a pad - and against what the seeder
+/// stood there: each world is built with the plan its build wired
 /// (`build_room_planned`), and a building of it is a craft's place exactly
 /// where the entry it was built from serves a craft that takes room - with
 /// that craft's room, whatever its world's wealth and age made of its tree.
@@ -121,7 +122,18 @@ use crate::for_tests::settlement_names;
 fn a_seeded_worlds_crafts_places_are_its_settlements_own() {
     let mut buildings = 0;
     let mut own = std::collections::BTreeMap::<String, Vec<u64>>::new();
-    for seed in 0u64..128 {
+    for seed in 0u64..1024 {
+        if seed >= 128 {
+            let theme = crate::seeded::Recipe::for_seed(seed).theme;
+            let missed = match theme {
+                crate::seeded::ThemeArchetype::Steampunk => !own.contains_key("airship_dock"),
+                crate::seeded::ThemeArchetype::SpaceOutpost => !own.contains_key("landing_pad"),
+                _ => false,
+            };
+            if !missed {
+                continue;
+            }
+        }
         let berlin = crate::seeded::RegionSource::for_seed(seed).berlin_square();
         let (record, plan) =
             crate::room::build::build_room_planned(seed, &format!("did:render:{seed}"), berlin);

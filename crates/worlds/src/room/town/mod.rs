@@ -27,6 +27,7 @@ mod camp;
 mod castle;
 mod compound;
 mod crossroads;
+pub mod doorways;
 pub mod dress;
 mod farm;
 mod harbour_front;

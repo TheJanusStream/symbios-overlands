@@ -98,6 +98,8 @@ pub(super) enum Coat {
     Fresh,
     Tile,
     Rubber,
+    /// The pale green a room is painted where people eat.
+    Mint,
 }
 
 impl From<Coat> for SovereignMaterialSettings {
@@ -119,6 +121,7 @@ impl From<Coat> for SovereignMaterialSettings {
             Coat::Bright => finish([0.72, 0.76, 0.80], 0.22, 0.75),
             Coat::Copper => finish([0.70, 0.27, 0.11], 0.28, 0.65),
             Coat::Stone => finish([0.74, 0.68, 0.55], 0.75, 0.0),
+            Coat::Mint => finish([0.58, 0.74, 0.66], 0.85, 0.0),
             Coat::Concrete => concrete_boards([0.58, 0.54, 0.46]),
             Coat::Setts => setts(),
             Coat::Pane => finish(PANE, 0.10, 0.35),

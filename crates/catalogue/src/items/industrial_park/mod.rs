@@ -11,6 +11,8 @@
 //! ([`INDUSTRIAL_BAND`]) and what thirty years without work make of it
 //! ([`INDUSTRIAL_POOR`]) - rust, broken panes, gold birches in the roof.
 //!
+//! One house is open to who comes: the [`works_canteen`].
+//!
 //! What the pieces share: their materials (`coats`), what they are plumbed,
 //! lit and labelled with (`fittings`), the lorry and the turbine's rotor
 //! (`lorry`), what grows over the closed ones (`ruin`), and the rules of the
@@ -42,6 +44,7 @@ pub mod street_low;
 mod street_works;
 pub mod tank_farm;
 mod works;
+pub mod works_canteen;
 // The poor end of the theme.
 pub mod derelict_shed;
 mod ruin;

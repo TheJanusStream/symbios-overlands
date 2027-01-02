@@ -100,6 +100,8 @@ mod gateway_walk_tests;
 pub mod headgear;
 pub mod helicopter;
 mod hotswap;
+#[cfg(test)]
+mod house_walk_tests;
 mod hover_boat;
 pub mod humanoid;
 mod portal;
@@ -508,14 +510,12 @@ pub fn spawn_headless_chassis(
 /// Hang `avatar` under `chassis` as the game hangs a player's (#2059), its feet
 /// where a body of `record` has them. Returns the drawn body's root.
 #[cfg(not(target_arch = "wasm32"))]
-#[allow(clippy::too_many_arguments)]
 pub fn hang_headless_body(
     commands: &mut Commands,
     chassis: Entity,
     record: &crate::pds::AvatarRecord,
     avatar: symbios_avatar::Avatar,
     meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
     bindposes: &mut Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>,
 ) -> Entity {
@@ -527,7 +527,6 @@ pub fn hang_headless_body(
         avatar,
         &[],
         meshes,
-        materials,
         images,
         bindposes,
     )

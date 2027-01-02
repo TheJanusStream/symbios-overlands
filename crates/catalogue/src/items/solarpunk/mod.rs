@@ -9,6 +9,7 @@
 //! furniture - and the grassroots one ([`SOLAR_POOR`]) - a cob roundhouse, a
 //! poly tunnel, a compost heap.
 //!
+//! - [`garden_kitchen`]: the house one walks into, a kitchen for everybody.
 //! - [`coats`]: every finish, and the four glasses. The glass gives back at
 //!   night what it took in by day; it and a few lamps are all that glows.
 //! - [`plants`]: the garden, an L-system each kind of plant grows from in a
@@ -22,6 +23,7 @@
 
 pub mod beehive;
 pub mod biodome;
+pub mod garden_kitchen;
 pub mod gateway;
 pub mod green_pavilion;
 pub mod monument;

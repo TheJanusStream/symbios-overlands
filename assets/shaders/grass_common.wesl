@@ -114,6 +114,24 @@ struct Growing {
     open: f32,
 };
 
+// How soon growth ends by a wall under its roof.
+const BY_A_WALL: f32 = 20.0;
+
+// How thinly buildings, roads and water let anything grow at `uv` of the
+// ground, under a sky `open`. A wall stands between two texels of the cover,
+// and what those give behind it would grow through a house's floor (#2174):
+// where the cover thins under a roof, nothing grows.
+fn cover_at(uv: vec2<f32>, open: f32) -> f32 {
+    let cover = textureSampleLevel(cover_map, cover_sampler, uv, 0.0).r;
+    return cover * saturate(1.0 - BY_A_WALL * (1.0 - open) * (1.0 - cover));
+}
+
+// How open the sky is over `uv` of the ground: under a roof what falls does
+// not reach it (#1685), as on the ground.
+fn open_at(uv: vec2<f32>) -> f32 {
+    return 1.0 - textureSampleLevel(weight_map, weight_sampler, uv, 1, 0.0).r;
+}
+
 // What the ground at world `at` grows, its upward normal `up`: the layers'
 // densities by their weights, sampled where the ground's shader samples them;
 // none under a building, a road or water, past the ground's edge, or among the
@@ -122,9 +140,8 @@ fn growing_at(at: vec2<f32>, up: f32) -> Growing {
     let uv = (at + vec2<f32>(grass.frame.x)) / (2.0 * grass.frame.x);
     let inside = select(0.0, 1.0, all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0)));
     let weights = textureSampleLevel(weight_map, weight_sampler, uv, 0, 0.0);
-    // Under a roof what falls does not reach it (#1685), as on the ground.
-    let open = 1.0 - textureSampleLevel(weight_map, weight_sampler, uv, 1, 0.0).r;
-    let cover = textureSampleLevel(cover_map, cover_sampler, uv, 0.0).r;
+    let open = open_at(uv);
+    let cover = cover_at(uv, open);
     let weight_sum = max(dot(weights, vec4<f32>(1.0)), 1.0e-3);
     let density = dot(weights, grass.layer_density) / weight_sum * cover * inside
         * (1.0 - scree_at(at, up));

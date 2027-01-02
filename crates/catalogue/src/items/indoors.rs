@@ -13,14 +13,15 @@
 use std::f32::consts::FRAC_PI_2;
 
 use super::util::{
-    drum, face_uv_offset, firm, id_quat, nest, plane, plus, prim, quat_x, seat, slab, turning,
-    with_face,
+    bind_walls, drum, face_uv_offset, firm, id_quat, limb, nest, plane, plus, prim, quat_x, seat,
+    slab, turned, turning, with_face,
 };
 use crate::making::bind_tight;
 use crate::pds::generator::FaceKey;
 use crate::pds::life::InhabitantsParams;
 use crate::pds::{
-    Fp, Generator, GeneratorKind, Slide, SlideTerm, SovereignMaterialSettings, SpinTerm,
+    Fp, Fp2, Generator, GeneratorKind, Slide, SlideTerm, SovereignMaterialSettings,
+    SovereignTextureConfig, SpinTerm,
 };
 use crate::seeded::ThemeArchetype;
 
@@ -33,10 +34,14 @@ const NEAR_M: f32 = 2.3;
 /// what an entry's `walk_in` leaves of the floor's height.
 pub(in crate::items) const OVER: f32 = 0.06;
 
-/// The steps of a [`stoop`]: how many, how high and how deep each is.
+/// The steps of a [`stoop`]: how many, how high and how deep each is. A house
+/// is drawn up to 1.76 times its size (a landmark on its perch), so one that
+/// may lead a place has [`LOW_RISE`] steps: nobody walks up more than 0.4 m.
 const STEPS: usize = 3;
 const RISE: f32 = 0.24;
 const TREAD: f32 = 0.32;
+const LOW_STEPS: usize = 4;
+const LOW_RISE: f32 = 0.17;
 
 /// A hole in a [`Wall`]: its middle along the wall, its width, and its foot
 /// and head over the wall's own foot.
@@ -129,6 +134,95 @@ impl Wall<'_> {
         stone([from, self.wide / 2.0], [0.0, self.tall]);
         parts
     }
+
+    /// The same wall as two skins, one for either coat: each stone is a plain
+    /// block then, and [`housed`] writes a house's blocks down together, at a
+    /// fifth of the bytes. A coat starts anew with each stone, so it is for a
+    /// wall whose pattern does not tell: boards, rubble, plaster.
+    pub fn lined(
+        &self,
+        outside: impl Into<SovereignMaterialSettings>,
+        inside: impl Into<SovereignMaterialSettings>,
+    ) -> Vec<Generator> {
+        // The inner skin keeps a hair back from the outer one's edges, so
+        // that no two faces lie in one plane where the skins lap.
+        const LAP: f32 = 0.02;
+        const HAIR: f32 = 0.006;
+        let half = self.thick / 2.0;
+        let skin = |wide: f32, tall: f32, thick: f32, openings: &[Opening], coat| {
+            Wall {
+                wide,
+                tall,
+                thick,
+                openings,
+            }
+            .of_one(coat)
+        };
+        let mut parts = skin(
+            self.wide,
+            self.tall,
+            half + LAP,
+            self.openings,
+            outside.into(),
+        );
+        let holes: Vec<Opening> = (self.openings.iter())
+            .map(|hole| Opening {
+                x: hole.x,
+                wide: hole.wide + 2.0 * HAIR,
+                sill: (hole.sill - HAIR).max(0.0),
+                head: hole.head + HAIR,
+            })
+            .collect();
+        let inner = skin(
+            self.wide - 2.0 * HAIR,
+            self.tall - HAIR,
+            half,
+            &holes,
+            inside.into(),
+        );
+        parts.extend(inner.into_iter().map(|mut stone| {
+            stone.transform.translation.0[2] += half;
+            stone
+        }));
+        parts
+    }
+
+    /// The stones in one coat, each as plain as a block can be.
+    fn of_one(&self, coat: SovereignMaterialSettings) -> Vec<Generator> {
+        let mut parts = self.of(coat.clone(), coat.clone());
+        for part in &mut parts {
+            if let Some(common) = part.kind.common_mut() {
+                common.material.uv_offset = coat.uv_offset;
+            }
+        }
+        parts
+    }
+}
+
+/// A house of `parts` on its `ground` and its `footing`, in as few bytes as
+/// it goes: what is solid of it, blocks and drums, is written down together,
+/// and so is what is plain. Only a solid block is written so with its texture,
+/// so a board that has one is made solid: it lies on a wall, a beam or the
+/// floor.
+pub(in crate::items) fn housed(
+    ground: Generator,
+    footing: Generator,
+    mut parts: Vec<Generator>,
+) -> Generator {
+    for part in &mut parts {
+        if let GeneratorKind::Cuboid { common, .. } = &mut part.kind {
+            common.solid |= common.material.texture != SovereignTextureConfig::None;
+        }
+    }
+    let (solid, mut rest): (Vec<_>, Vec<_>) = parts
+        .into_iter()
+        .partition(|part| part.kind.common().is_some_and(|common| common.solid));
+    rest.extend(bind_walls(solid));
+    // The footing stays a part of its own: how deep a house is founded is
+    // read off it.
+    let mut whole = vec![footing];
+    whole.extend(bind_tight(rest));
+    nest(ground, whole)
 }
 
 /// Steps down from a house's `floor` to ground that falls away before its
@@ -141,14 +235,28 @@ pub(in crate::items) fn stoop(
     wide: f32,
     coat: impl Into<SovereignMaterialSettings>,
 ) -> Vec<Generator> {
-    let coat = coat.into();
-    (1..=STEPS)
+    flight([STEPS as f32, RISE], floor, wide, coat.into())
+}
+
+/// A [`stoop`] of a house that may lead a place, and is drawn larger there.
+pub(in crate::items) fn low_stoop(
+    floor: f32,
+    wide: f32,
+    coat: impl Into<SovereignMaterialSettings>,
+) -> Vec<Generator> {
+    flight([LOW_STEPS as f32, LOW_RISE], floor, wide, coat.into())
+}
+
+fn flight(
+    [steps, rise]: [f32; 2],
+    floor: f32,
+    wide: f32,
+    coat: SovereignMaterialSettings,
+) -> Vec<Generator> {
+    (1..=steps as usize)
         .map(|k| {
             let n = k as f32;
-            let [top, foot] = [
-                floor - RISE * n,
-                floor - RISE * (STEPS as f32 + 1.0) - 0.02 * n,
-            ];
+            let [top, foot] = [floor - rise * n, floor - rise * (steps + 1.0) - 0.02 * n];
             // No two end in one place, not even inside what they lean on.
             let back = 0.02 * (n + 1.0);
             let deep = TREAD * n + back;
@@ -215,6 +323,61 @@ pub(in crate::items) fn slid(panel: Generator, by: f32, leaf: Vec<Generator>) ->
         },
     ));
     panel
+}
+
+/// How thick the coat on the inside of a wall is, as a board of its own.
+const LINING: f32 = 0.02;
+
+/// `parts` with what is solid and plain in them - walls, posts, benches - as
+/// a few drawings, for a tenth of the bytes: every box of its own names its
+/// whole coat, and a house has a hundred of them. A wall that wears another
+/// coat within becomes two boards, the wall and its lining, and a coat begins
+/// anew on each stone.
+///
+/// For the end, before `bind_tight`, which finishes the rest. What stands in
+/// the ground, the footing, stays a part of its own: that is where one looks
+/// for what the house is founded on.
+pub(in crate::items) fn massed(parts: Vec<Generator>) -> Vec<Generator> {
+    let (mut walls, mut rest) = (Vec::new(), Vec::new());
+    for mut part in parts {
+        let still = part.children.is_empty()
+            && part.light.is_none()
+            && part.spin.is_none()
+            && part.slide.is_none();
+        let y = part.transform.translation.0[1];
+        let binds = match &part.kind {
+            GeneratorKind::Cuboid { size, common } => common.solid && y - size.0[1] / 2.0 > -0.5,
+            GeneratorKind::Cylinder { height, common, .. } => {
+                common.solid && y - height.0 / 2.0 > -0.5
+            }
+            _ => false,
+        };
+        if !(binds && still) {
+            rest.push(part);
+            continue;
+        }
+        if let GeneratorKind::Cuboid { size, common } = &mut part.kind {
+            common.material.uv_offset = Fp2([0.0; 2]);
+            let lined = matches!(&common.faces[..], [one] if one.face == FaceKey::SidePz);
+            if lined {
+                let mut lining = common.faces.remove(0).material;
+                lining.uv_offset = Fp2([0.0; 2]);
+                let [wide, tall, thick] = size.0;
+                size.0[2] = thick - LINING;
+                let turn = part.transform.rotation;
+                let middle = part.transform.translation.0;
+                let moved = |z: f32| plus(middle, turned(turn, [0.0, 0.0, z]));
+                let at = moved((thick - LINING) / 2.0);
+                let mut board = firm(slab([wide, tall, LINING], at, lining));
+                board.transform.rotation = turn;
+                walls.push(board);
+                part.transform.translation.0 = moved(-LINING / 2.0);
+            }
+        }
+        walls.push(part);
+    }
+    rest.extend(bind_walls(walls));
+    rest
 }
 
 /// `parts` with their lamps and fires lit by day as well: a room is dim at
@@ -395,6 +558,26 @@ impl Joinery {
             self.leg([wide + 0.04, 0.12, deep - 0.08], [0.0, 0.06, 0.03]),
         ]
     }
+}
+
+/// A cask, a jar or a jug of straight rings on `foot`, its `outline` by radius
+/// and height from the foot up: what [`housed`] writes down in a few bytes
+/// each, where a part thrown in one piece takes half a kilobyte. In one plain
+/// coat, and never solid.
+pub(in crate::items) fn ringed(
+    outline: &[(f32, f32)],
+    sides: u32,
+    foot: [f32; 3],
+    coat: impl Into<SovereignMaterialSettings>,
+) -> Vec<Generator> {
+    let coat = coat.into();
+    outline
+        .windows(2)
+        .map(|ring| {
+            let on = |(r, y): (f32, f32)| [foot[0], foot[1] + y, foot[2], r];
+            limb(&[on(ring[0]), on(ring[1])], [sides, 2], coat.clone())
+        })
+        .collect()
 }
 
 /// The places of `n` along X, `apart` from one another, round the middle.

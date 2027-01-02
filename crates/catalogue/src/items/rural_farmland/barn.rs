@@ -443,18 +443,8 @@ fn inside() -> Vec<Generator> {
         [0.0, FLOOR + 2.9, 0.6],
         Coat::Hay,
     ));
-    for (x, layer, yaw) in [
-        (0.1, 0, 2.0f32),
-        (1.15, 0, -3.0),
-        (2.2, 0, 4.0),
-        (1.2, 1, 3.0),
-        (-0.95, 0, 0.0),
-    ] {
-        parts.extend(bale(
-            [1.0, 0.46, 0.54],
-            [x, FLOOR + 0.02 + 0.46 * (layer as f32 + 0.5), -1.15],
-            yaw,
-        ));
+    for (x, yaw) in [(0.1, 2.0f32), (1.15, -3.0), (2.2, 4.0), (-0.95, 0.0)] {
+        parts.extend(bale([1.0, 0.46, 0.54], [x, FLOOR + 0.25, -1.15], yaw));
     }
     parts.push(cushion(
         [0.95, 0.60, 0.80],
@@ -700,12 +690,9 @@ fn yard() -> Vec<Generator> {
     parts.extend(stood(goose(Goose::Walking), [W + 1.35, 0.0, -4.9], 20.0));
     parts.extend(stood(goose(Goose::Grazing), [W + 1.85, 0.0, -2.8], 75.0));
     parts.extend(stood(hen(true), [STALL - 0.85, 0.0, -2.0], 80.0));
-    let corn = [[W + 1.25, 0.0, 1.6], [-5.55, 0.0, Z0 + 0.55]];
-    let mut bed = Garden::new(0xBA44).sides(4);
-    for at in corn {
-        parts.extend(shock_cord(at, 2.0));
-        bed = shock(bed, at, 2.0, 7);
-    }
+    let corn = [-5.55, 0.0, Z0 + 0.55];
+    parts.extend(shock_cord(corn, 2.0));
+    let mut bed = shock(Garden::new(0xBA44).sides(4), corn, 2.0, 7);
     for i in 0..6 {
         let z = -5.6 + 2.2 * i as f32;
         let tall = if i % 2 == 0 {
@@ -735,8 +722,6 @@ fn yard() -> Vec<Generator> {
         (Plant::Tuft(0.7), [STALL - 0.36, 0.0, 4.6], 90.0),
         (Plant::Sunflower(2.0), [2.5, 0.0, Z1 + 0.45], 180.0),
         (Plant::Hollyhock(1.8), [-2.4, 0.0, Z1 + 0.45], 180.0),
-        (Plant::Wheat(0.9), [-3.9, 0.0, Z1 + 0.48], 180.0),
-        (Plant::Wheat(0.9), [3.9, 0.0, Z1 + 0.50], 180.0),
     ]);
     parts.push(bed.grown());
     parts

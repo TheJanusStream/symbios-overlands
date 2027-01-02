@@ -1133,7 +1133,6 @@ fn stand_staged_body(
             &kept.record,
             wants.offset,
             &mut meshes,
-            &mut materials,
             &mut images,
             &mut bindposes,
         ));
@@ -1207,7 +1206,6 @@ fn stand_body(
     record: &EngineAvatarRecord,
     offset: f32,
     meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
     bindposes: &mut Assets<SkinnedMeshInverseBindposes>,
 ) -> StandingBody {
@@ -1229,9 +1227,7 @@ fn stand_body(
             ChildOf(stage),
         ))
         .id();
-    spawn_avatar(
-        commands, root, avatar, 0.0, meshes, materials, images, bindposes,
-    );
+    spawn_avatar(commands, root, avatar, 0.0, meshes, images, bindposes);
     StandingBody {
         stage,
         root,

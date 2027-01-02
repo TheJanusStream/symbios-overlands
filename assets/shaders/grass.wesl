@@ -62,7 +62,7 @@ import bevy_pbr::render::{
     view_transformations::position_world_to_clip,
 };
 import super::ground_common::{hash21, ground_drift, ground_mottle, ground_vary, tufted, grass_density, grass_density_seen, carpet_cover, carpet_colour, carpet_normal, carpet_shade, gust_fineness, grass_gust, grass_lean, BLADE_SKYWARD, SNOW_ALBEDO, WET_DARKEN};
-import super::grass_common::{grass, cover_map, cover_sampler, ground_point, hash22, tile_layout, growing_at, weather_at, pressed, handed_over, flower_drift, GIVES_WAY, MORE_NEARER};
+import super::grass_common::{grass, cover_at, open_at, ground_point, hash22, tile_layout, growing_at, weather_at, pressed, handed_over, flower_drift, GIVES_WAY, MORE_NEARER};
 import super::storm_common::storm_gust;
 
 // A tile's side (m): `config::grass::TILE_M`. A larger tile's 8 m cells are
@@ -393,7 +393,7 @@ fn vertex(vertex: Vertex) -> VertexOutput {
         ground_normal = drawn.yzw;
         root = vec3<f32>(at.x, ground, at.y);
         let there = (at + vec2<f32>(grass.frame.x)) / (2.0 * grass.frame.x);
-        stands = min(textureSampleLevel(cover_map, cover_sampler, there, 0.0).r / max(here.cover, 1.0e-3), 1.0);
+        stands = min(cover_at(there, open_at(there)) / max(here.cover, 1.0e-3), 1.0);
     }
 
     let ground_colour = (grass.ground[0].rgb * here.weights.x + grass.ground[1].rgb * here.weights.y

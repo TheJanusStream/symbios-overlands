@@ -1,6 +1,6 @@
 //! Roadside Diner - a Roadside secondary that leads a strip. A railway car
 //! that stopped for good: round-ended and banded in fluted stainless steel,
-//! with an open ribbon of windows through which one sees the counter, seven
+//! with a ribbon of windows through which one sees the counter, seven
 //! cherry stools and the pies. On its roof a coffee cup as large as a car,
 //! drawn in neon, steams all night.
 //!
@@ -10,10 +10,10 @@
 
 use std::f32::consts::PI;
 
-use crate::items::indoors::{OVER, Swing, burning, hung, keeper, row, stoop};
+use crate::items::indoors::{OVER, Swing, burning, hung, keeper, pane, row};
 use crate::items::util::{
     bind_walls, boss, carried, cut_round, drum, firm, footing, id_quat, nest, pad, planted, prim,
-    quat_x, quat_y, seat, slab, with_cut, worn,
+    quat_x, quat_y, seat, slab, window_card, with_cut, worn,
 };
 use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
@@ -78,6 +78,9 @@ const FLOOR: f32 = 0.46;
 const LOT: f32 = 0.16;
 const SILL: f32 = 1.34;
 const HEAD: f32 = 2.36;
+/// The foot of the little roof over the steps: with room for a head under it
+/// also where a place draws the diner at 0.92 of its size.
+const CANOPY: f32 = HEAD + 0.17;
 const EAVES: f32 = 2.92;
 /// The stools: how many, how high one sits, and the line they stand in.
 const STOOLS: usize = 7;
@@ -94,15 +97,11 @@ fn build_tree() -> Generator {
     ));
     let mut parts = shell();
     parts.extend(steps());
-    parts.extend(carried(
-        stoop(LOT, 2.2, Coat::Concrete),
-        [0.0, 0.0, -3.05],
-        id_quat(),
-        1.0,
-    ));
+
     parts.extend(inside());
     parts.extend(kitchen());
     parts.extend(foot());
+    parts.extend(glass());
     let mut lot = nest(lot, bind_walls(parts));
     crate::items::util::attach(&mut lot, door());
     for part in guests() {
@@ -175,8 +174,9 @@ fn shell() -> Vec<Generator> {
         spots.extend([[x, at_front], [-x, at_front]]);
     }
     for side in [1.0, -1.0] {
-        spots.extend(CAR.corner_points(side, -1.0, -0.05, 4));
-        spots.push([side * 5.25, 0.55]);
+        for end in [-1.0, 1.0] {
+            spots.extend(CAR.corner_points(side, end, -0.05, 4));
+        }
     }
     for spot in spots {
         let (a, b) = up(spot);
@@ -205,6 +205,32 @@ fn shell() -> Vec<Generator> {
         }
     }
     parts.push(posts.here());
+    parts
+}
+
+/// The glass of the ribbon: from the door round both ends of the car to its
+/// far wall, one pane from post to post where it is bent.
+fn glass() -> Vec<Generator> {
+    let mut parts = Vec::new();
+    for side in [1.0, -1.0] {
+        let mut line = vec![[side * 0.62, CAR.front() + 0.05]];
+        line.extend(CAR.corner_points(side, -1.0, -0.05, 4));
+        line.extend(CAR.corner_points(side, 1.0, -0.05, 4).into_iter().rev());
+        for ends in line.windows(2) {
+            let [[ax, az], [bx, bz]] = [ends[0], ends[1]];
+            let [along, back] = [bx - ax, bz - az];
+            parts.extend(carried(
+                vec![pane(
+                    [0.0; 3],
+                    [along.hypot(back), HEAD - SILL],
+                    window_card([0.62, 0.66, 0.68], 1, 1, 0.03, 0.0),
+                )],
+                [(ax + bx) / 2.0, (SILL + HEAD) / 2.0, (az + bz) / 2.0],
+                quat_y(-back.atan2(along)),
+                1.0,
+            ));
+        }
+    }
     parts
 }
 
@@ -243,11 +269,29 @@ fn steps() -> Vec<Generator> {
                 (0.0, 0.19),
             ],
             32,
-            [0.0, HEAD + 0.05, z],
+            [0.0, CANOPY, z],
             Coat::Cherry,
         ))),
-        half(drum(1.075, 0.035, 32, [0.0, HEAD + 0.13, z], Coat::Chrome)),
+        half(drum(
+            1.075,
+            0.035,
+            32,
+            [0.0, CANOPY + 0.08, z],
+            Coat::Chrome,
+        )),
     ];
+    // More of them under the lot, which come out of ground that falls away
+    // before it: the first one's edge stands out over the lot's own.
+    for k in 1..=4 {
+        let n = k as f32;
+        parts.push(firm(drum(
+            1.15 + 0.32 * n,
+            0.24,
+            28,
+            [0.0, 0.3025 - 0.17 * n - 0.12, z + 0.02 + 0.01 * n],
+            Coat::Concrete,
+        )));
+    }
     let mut door = Pen::new();
     for x in [0.62, -0.62] {
         door.block(

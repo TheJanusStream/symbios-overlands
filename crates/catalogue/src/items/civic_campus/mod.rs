@@ -12,6 +12,8 @@
 //!   town hall's sashes are a terrace's. [`halls`] sets a hall on its flags
 //!   and lends it lamp posts, benches and books.
 //!
+//! [`owl_bookshop`] is the one house of it one walks into.
+//!
 //! Two registers of prosperity share it: the established town
 //! ([`CAMPUS_BAND`]) and its poor end ([`CAMPUS_POOR`]) - the infants' hut, a
 //! bus shelter, three bins and a cat. The theme's warm sandstone accent lives
@@ -28,6 +30,7 @@ pub mod lecture_hall;
 pub mod library;
 pub mod monument;
 pub mod notice_board;
+pub mod owl_bookshop;
 pub mod street_block;
 pub mod street_detached;
 pub mod street_hall;

@@ -566,6 +566,7 @@ pub fn window_title(window: UiWindow) -> &'static str {
         UiWindow::Settings => "Settings",
         UiWindow::NewWorld => "New world",
         UiWindow::NewAvatar => "New avatar",
+        UiWindow::Journal => "Journal",
     }
 }
 
@@ -747,6 +748,7 @@ pub fn global_shortcuts(
                     (UiWindow::Settings, panels.settings),
                     (UiWindow::NewWorld, panels.new_world),
                     (UiWindow::NewAvatar, panels.new_avatar),
+                    (UiWindow::Journal, panels.journal),
                 ]
                 .into_iter()
                 .filter(|(_, open)| *open)
@@ -764,6 +766,7 @@ pub fn global_shortcuts(
                     Some(UiWindow::Settings) => panels.settings = false,
                     Some(UiWindow::NewWorld) => panels.new_world = false,
                     Some(UiWindow::NewAvatar) => panels.new_avatar = false,
+                    Some(UiWindow::Journal) => panels.journal = false,
                     Some(UiWindow::AudioEditor) | None => {}
                 }
             }
@@ -851,6 +854,16 @@ pub fn global_shortcuts(
             // Said aloud rather than eaten, like the save chord's own
             // no-op (#1208).
             _ => toasts.info("Nothing is selected to go to", now),
+        }
+    }
+
+    // ── J: the travel journal (#2175) ────────────────────────────────
+    // Opens it and closes it. Gated like F: a "j" typed into chat is a letter.
+    if keyboard.just_pressed(KeyCode::KeyJ) && gate.allows_go_to() {
+        let is_open = panels.journal;
+        panels.journal = false;
+        if !is_open {
+            panels.journal = true;
         }
     }
 

@@ -11,6 +11,8 @@
 //! first, tarred, gilded and patched. Here nothing ever was anything else,
 //! and it was painted this spring.
 //!
+//! [`parasol_bar`] is the one house of it one walks into.
+//!
 //! Two prosperity registers share it: the season's own guests
 //! ([`RESORT_BAND`]) and the fishermen who were there before them
 //! ([`RESORT_POOR`]), who build from what drifts ashore and paint it with
@@ -35,6 +37,7 @@ pub mod gateway;
 pub mod grand_hotel;
 pub mod lifeguard_tower;
 pub mod monument;
+pub mod parasol_bar;
 pub mod resort_pier;
 pub mod street_block;
 pub mod street_detached;

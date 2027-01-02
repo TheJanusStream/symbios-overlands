@@ -13,6 +13,7 @@ const SET: RedrawnSet = RedrawnSet {
         &obelisk_ring::ObeliskRing,
         &gateway::AlienMonolithicGateway,
         &monument::AlienMonolithicMonument,
+        &still_chamber::StillChamber,
         &broken_monolith::BrokenMonolith,
         &dead_pylon::DeadPylon,
         &energy_node::EnergyNode,

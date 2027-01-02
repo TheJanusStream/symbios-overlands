@@ -43,6 +43,7 @@ pub mod street_house;
 pub mod street_low;
 mod street_patched;
 pub mod tire_wall;
+pub mod wreck_bar;
 pub mod wrecked_car;
 // Poor (drifter) variants - the prosperity-Poor end of the theme.
 pub mod ash_pit;

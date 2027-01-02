@@ -33,6 +33,7 @@ pub mod gear_pile;
 pub(in crate::items) mod gears;
 pub(in crate::items) mod masonry;
 pub mod monument;
+pub mod orrery_tearoom;
 pub mod pipework;
 pub mod pressure_tank;
 pub mod pump_house;

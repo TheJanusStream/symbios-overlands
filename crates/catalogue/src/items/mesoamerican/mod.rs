@@ -3,8 +3,8 @@
 //!
 //! Two prosperity registers share one identity: the established
 //! ([`MESO_BAND`]) ceremonial city (a step pyramid, a causeway temple, a
-//! palace, a ball court, a shrine, a stela, a skull rack, an idol, a fire
-//! bowl and a calendar stone) and the destitute ([`MESO_POOR`]) commoners'
+//! palace, a ball court, a shrine, a cacao house one walks into, a stela, a
+//! skull rack, an idol, a fire bowl and a calendar stone) and the destitute ([`MESO_POOR`]) commoners'
 //! kit (an adobe hut, a maize granary, clay pots).
 //!
 //! The whole kit was redrawn as one set (#972), the five street buildings
@@ -16,6 +16,7 @@
 //! `overlands_worlds::room::accent`.
 
 pub mod ball_court;
+pub mod cacao_house;
 pub mod calendar_stone;
 pub mod causeway_temple;
 pub mod fire_bowl;

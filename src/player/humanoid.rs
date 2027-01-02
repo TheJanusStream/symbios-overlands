@@ -2098,7 +2098,6 @@ mod turning {
             .run_system_once(
                 move |mut commands: Commands,
                       mut meshes: ResMut<Assets<Mesh>>,
-                      mut materials: ResMut<Assets<StandardMaterial>>,
                       mut images: ResMut<Assets<Image>>,
                       mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>| {
                     let Some(avatar) = built.take() else {
@@ -2111,7 +2110,6 @@ mod turning {
                         avatar,
                         &[],
                         &mut meshes,
-                        &mut materials,
                         &mut images,
                         &mut bindposes,
                     );

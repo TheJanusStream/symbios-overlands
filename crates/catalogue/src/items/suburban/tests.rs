@@ -13,6 +13,7 @@ const SET: RedrawnSet = RedrawnSet {
         &trailer_home::TrailerHome,
         &suburban_house::SuburbanHouse,
         &craftsman_bungalow::CraftsmanBungalow,
+        &sunday_home::SundayHome,
         &detached_garage::DetachedGarage,
         &mini_mart::MiniMart,
         &suburban_water_tower::SuburbanWaterTower,
@@ -31,7 +32,7 @@ const SET: RedrawnSet = RedrawnSet {
     reaching: &[
         ("minivan", 0.55),
         ("picket_fence", 0.3),
-        ("suburban_water_tower", 0.5),
+        ("suburban_water_tower", 0.7),
     ],
     floating: &[],
 };

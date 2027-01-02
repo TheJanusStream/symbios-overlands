@@ -4,7 +4,7 @@
 use super::World;
 use super::growth::{Growth, stand_name};
 use crate::catalogue::Craft;
-use crate::foundation::MEMBER_SINK;
+use crate::foundation::member_sink;
 use crate::grown::scale_about_ground;
 use crate::pace::Pace;
 use crate::pds::generator::{Generator, GeneratorKind, Placement};
@@ -454,7 +454,7 @@ pub(crate) fn build_member_generator(
         &mut member_gen,
         escalation,
         member.grammar_seed,
-        entry.ruin_max_lean(),
+        entry.ruin_bounds(),
     );
     // A calm world's grammar houses smoke from their chimneys (#1782): its
     // buildings stand whole, a ruin's hearth is cold.
@@ -470,11 +470,8 @@ pub(crate) fn build_member_generator(
 /// scale is the generator's own ([`scale_about_ground`]); the placement keeps
 /// a unit scale and carries the ground it stands on at the size the member
 /// is drawn ([`SettlementMember::ground_radius`](crate::SettlementMember::ground_radius)).
-/// Sunk [`MEMBER_SINK`] below the snap so
-/// foundations bite into slopes instead of leaving daylight gaps under the
-/// downhill edge - and one that can be walked into no deeper than its floor
-/// allows (`CatalogueEntry::walk_in`, #2174), or the grass would stand in its
-/// room.
+/// Sunk below the snap ([`member_sink`]) so foundations bite into slopes
+/// instead of leaving daylight gaps under the downhill edge.
 ///
 /// Where the member's tree `draws_a_grammar`, the placement carries the
 /// member's grammar seed (#1505), which every Shape node in the tree draws
@@ -489,9 +486,8 @@ pub(super) fn member_placement(
 ) -> Placement {
     // libm's (#1132): a member's yaw is derived, and every peer writes it.
     let half_yaw = member.yaw_rad * 0.5;
-    let sink = crate::catalogue::by_slug(member.slug)
-        .and_then(|entry| entry.walk_in())
-        .map_or(MEMBER_SINK, |deep| (deep * member.scale).min(MEMBER_SINK));
+    let walk_in = crate::catalogue::by_slug(member.slug).and_then(|entry| entry.walk_in());
+    let sink = member_sink(walk_in, member.scale);
     Placement::Absolute {
         generator_ref,
         transform: TransformData {

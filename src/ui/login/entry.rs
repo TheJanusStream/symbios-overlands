@@ -1181,6 +1181,7 @@ mod tests {
             yaw_deg: Some(45.0),
             own_land: false,
             best_times: crate::play::best::BestTimes::default(),
+            journal: crate::journal::Journal::default(),
         };
         let landmark = BootParams {
             target_pos: Some(crate::boot_params::TargetPos {

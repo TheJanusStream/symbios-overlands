@@ -7,7 +7,8 @@
 //! wool in madder and woad. Every ridge ends in a curling beast's head and
 //! fire is the light.
 //!
-//! Two prosperity registers share it: the steading ([`NORDIC_BAND`]) and the
+//! Two prosperity registers share it: the steading ([`NORDIC_BAND`]), with
+//! its [`hearth_hall`] to walk into, and the
 //! croft of a poor room ([`NORDIC_POOR`]: turf house, sod shelter, wood
 //! pile).
 //!
@@ -22,6 +23,7 @@
 pub mod boathouse;
 pub mod drying_rack;
 pub mod gateway;
+pub mod hearth_hall;
 pub mod longship;
 pub mod mead_hall;
 pub mod monument;

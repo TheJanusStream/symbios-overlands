@@ -20,7 +20,7 @@ use bevy::asset::{AssetLoader, LoadContext};
 use bevy::prelude::*;
 use bevy_egui::egui;
 
-use crate::listing::pictures::{ACROSS, ShelfFile};
+use crate::listing::pictures::{ACROSS, ANIMALS, ShelfFile, animal_slug};
 use crate::listing::shelves::Shelf;
 
 /// Unpacked strips kept at once: what a large window shows, twice over.
@@ -76,11 +76,14 @@ struct Strip {
     seen: u64,
 }
 
-/// The shelves asked for so far, and the strips unpacked from them.
+/// Which strip one is: the file it is from, which one of it, and whether as shades.
+type StripKey = (&'static str, usize, bool);
+
+/// The files asked for so far, by their names, and the strips unpacked from them.
 #[derive(Resource, Default)]
 pub struct ShelfPictures {
-    files: HashMap<Shelf, Handle<ShelfAsset>>,
-    strips: HashMap<(Shelf, usize), Strip>,
+    files: HashMap<&'static str, Handle<ShelfAsset>>,
+    strips: HashMap<StripKey, Strip>,
     frame: u64,
     /// This frame has unpacked its strip.
     unpacked: bool,
@@ -128,8 +131,8 @@ impl Pictures<'_> {
         }
     }
 
-    /// The file of `shelf`, asked for on the first call.
-    fn file(&mut self, shelf: Shelf) -> Result<&ShelfFile, Tile> {
+    /// The file called `name`, asked for on the first call.
+    fn file(&mut self, name: &'static str) -> Result<&ShelfFile, Tile> {
         let (Some(server), Some(files), Some(store)) = (
             self.server.as_ref(),
             self.files.as_ref(),
@@ -140,8 +143,8 @@ impl Pictures<'_> {
         let store = store.bypass_change_detection();
         let handle = store
             .files
-            .entry(shelf)
-            .or_insert_with(|| server.load(format!("catalogue/{}.shelf", shelf.file_stem())));
+            .entry(name)
+            .or_insert_with(|| server.load(format!("catalogue/{name}.shelf")));
         match files.get(&*handle) {
             Some(file) => Ok(&file.0),
             None if server.load_state(&*handle).is_failed() => Err(Tile::Nameless),
@@ -153,12 +156,28 @@ impl Pictures<'_> {
     /// and unpacks the strip where that has not been done, and asks for
     /// another frame while anything is on its way.
     pub fn tile(&mut self, ctx: &egui::Context, shelf: Shelf, slug: &str) -> Tile {
+        self.tile_of(ctx, shelf.file_stem(), slug, false)
+    }
+
+    /// The tile of the kind of animal the avatar engine calls `who`; with `shaded` its
+    /// shade alone.
+    pub fn animal(&mut self, ctx: &egui::Context, who: &str, shaded: bool) -> Tile {
+        self.tile_of(ctx, ANIMALS, &animal_slug(who), shaded)
+    }
+
+    fn tile_of(
+        &mut self,
+        ctx: &egui::Context,
+        name: &'static str,
+        slug: &str,
+        shaded: bool,
+    ) -> Tile {
         let (cell, strip, picture) = {
             // Cheap to ask again: a map lookup.
             let already = |store: &ShelfPictures, strip: usize| {
-                store.strips.contains_key(&(shelf, strip)) || store.unpacked
+                store.strips.contains_key(&(name, strip, shaded)) || store.unpacked
             };
-            let file = match self.file(shelf) {
+            let file = match self.file(name) {
                 Ok(file) => file,
                 Err(tile) => {
                     if matches!(tile, Tile::Coming) {
@@ -176,7 +195,7 @@ impl Pictures<'_> {
                 !already(store, strip)
             };
             let picture = wanted.then(|| {
-                self.file(shelf)
+                self.file(name)
                     .map_err(|_| String::from("the file is gone"))
                     .and_then(|file| file.unpack(strip))
             });
@@ -190,9 +209,15 @@ impl Pictures<'_> {
         let frame = store.frame;
         if let Some(picture) = picture {
             store.unpacked = true;
+            let picture = picture.map(|mut picture| {
+                if shaded {
+                    shade(&mut picture);
+                }
+                picture
+            });
             let texture = match picture {
                 Ok(picture) => Some(ctx.load_texture(
-                    format!("shelf-{}-{strip}", shelf.file_stem()),
+                    format!("shelf-{name}-{strip}-{shaded}"),
                     egui::ColorImage::from_rgba_unmultiplied(
                         [picture.width() as usize, picture.height() as usize],
                         picture.as_raw(),
@@ -205,14 +230,14 @@ impl Pictures<'_> {
                 }
             };
             store.strips.insert(
-                (shelf, strip),
+                (name, strip, shaded),
                 Strip {
                     texture,
                     seen: frame,
                 },
             );
         }
-        match store.strips.get_mut(&(shelf, strip)) {
+        match store.strips.get_mut(&(name, strip, shaded)) {
             Some(found) => {
                 found.seen = frame;
                 match &found.texture {
@@ -230,9 +255,75 @@ impl Pictures<'_> {
     /// How wide, high and deep `slug` stands, in centimetres, where its
     /// shelf's file is there and says. Fetches nothing.
     pub fn size_cm(&self, shelf: Shelf, slug: &str) -> Option<[u32; 3]> {
-        let handle = self.store.as_ref()?.files.get(&shelf)?;
+        let handle = self.store.as_ref()?.files.get(shelf.file_stem())?;
         let size = self.files.as_ref()?.get(handle)?.0.cell_of(slug)?.size_cm;
         (size != [0; 3]).then_some(size)
+    }
+}
+
+/// Leaves of what is drawn on `strip` its outline, dark, on the ground it stands on: the
+/// colour of the first corner.
+fn shade(strip: &mut image::RgbaImage) {
+    /// How far a colour has to be from the ground's to be somebody's: the packer leaves a
+    /// little of its own about every edge.
+    const FROM: f32 = 17.0;
+    /// A patch smaller than this (pixels) is no gap between two legs but a part that has
+    /// the ground's colour, and no part but a speck the packer left.
+    const PATCH: usize = 48;
+    /// How much of the ground's light is left in a shade.
+    const LEFT: f32 = 0.45;
+    let ground = strip.get_pixel(0, 0).0.map(f32::from);
+    let (wide, high) = (strip.width() as usize, strip.height() as usize);
+    let mut is_drawn: Vec<bool> = strip
+        .pixels()
+        .map(|pixel| (0..3).any(|k| (f32::from(pixel.0[k]) - ground[k]).abs() > FROM))
+        .collect();
+    let mut was_seen = vec![false; is_drawn.len()];
+    for first in 0..is_drawn.len() {
+        if was_seen[first] {
+            continue;
+        }
+        was_seen[first] = true;
+        let mut patch = vec![first];
+        let mut next = 0;
+        while let Some(&at) = patch.get(next) {
+            next += 1;
+            let (x, y) = (at % wide, at / wide);
+            let beside = [
+                (x > 0).then(|| at - 1),
+                (x + 1 < wide).then(|| at + 1),
+                (y > 0).then(|| at - wide),
+                (y + 1 < high).then(|| at + wide),
+            ];
+            for other in beside.into_iter().flatten() {
+                if !was_seen[other] && is_drawn[other] == is_drawn[first] {
+                    was_seen[other] = true;
+                    patch.push(other);
+                }
+            }
+        }
+        if patch.len() < PATCH {
+            let is_part = !is_drawn[first];
+            for at in patch {
+                is_drawn[at] = is_part;
+            }
+        }
+    }
+    // The edge is softened over the pixels beside it.
+    for (at, pixel) in strip.pixels_mut().enumerate() {
+        let (x, y) = ((at % wide) as i32, (at / wide) as i32);
+        let mut dark = 0;
+        for (down, across) in (-1..=1).flat_map(|down| (-1..=1).map(move |across| (down, across))) {
+            let (x, y) = (x + across, y + down);
+            let is_on = x >= 0 && y >= 0 && x < wide as i32 && y < high as i32;
+            if is_on && is_drawn[y as usize * wide + x as usize] {
+                dark += (2 - across.abs()) * (2 - down.abs());
+            }
+        }
+        let dark = dark as f32 / 16.0;
+        for (own, ground) in pixel.0.iter_mut().zip(ground).take(3) {
+            *own = (ground * (1.0 - dark * (1.0 - LEFT))).round() as u8;
+        }
     }
 }
 
@@ -287,6 +378,36 @@ mod tests {
         assert_eq!(place(0).min, egui::pos2(0.0, 0.0));
         assert_eq!(place(9).min.x, 1.0 / ACROSS as f32);
         assert_eq!(place(15).max, egui::pos2(1.0, 1.0));
+    }
+
+    /// A shade has the outline and none of the colours.
+    #[test]
+    fn a_shade_tells_no_colours() {
+        let ground = image::Rgba([200, 190, 180, 255]);
+        let mut strip = image::RgbaImage::from_pixel(40, 30, ground);
+        for (x, y) in (4..20).flat_map(|x| (5..25).map(move |y| (x, y))) {
+            let red = image::Rgba([250, 20, 20, 255]);
+            let blue = image::Rgba([20, 20, 250, 255]);
+            strip.put_pixel(x, y, if x < 12 { red } else { blue });
+        }
+        // A part with the colour of the ground, what the packer leaves about an edge,
+        // and a speck of it further off.
+        strip.put_pixel(8, 10, ground);
+        strip.put_pixel(20, 10, image::Rgba([204, 186, 183, 255]));
+        strip.put_pixel(33, 12, image::Rgba([240, 190, 180, 255]));
+        shade(&mut strip);
+        let dark = *strip.get_pixel(6, 10);
+        assert!(dark.0[0] < 110);
+        for inside in [(8, 10), (11, 20), (12, 20), (17, 8)] {
+            assert_eq!(*strip.get_pixel(inside.0, inside.1), dark);
+        }
+        for outside in [(1, 1), (22, 10), (33, 12), (39, 29)] {
+            assert_eq!(*strip.get_pixel(outside.0, outside.1), ground);
+        }
+        // Over its edge it goes from the one to the other.
+        let edge = strip.get_pixel(19, 15).0[0];
+        assert!(dark.0[0] < edge && edge < ground.0[0], "{edge}");
+        assert_eq!(animal_slug("snow leopard"), "snow_leopard");
     }
 
     /// Without the plugin - a tool, a test - the grid shows names and asks

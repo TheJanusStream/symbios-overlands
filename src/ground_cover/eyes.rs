@@ -56,7 +56,7 @@ impl Eyes {
 }
 
 /// The daylight `at` a place: all of it under the open sky, `None` in a wall.
-fn daylight_at(cover: &GroundCover, at: Vec3) -> Option<f32> {
+pub(super) fn daylight_at(cover: &GroundCover, at: Vec3) -> Option<f32> {
     let map = &cover.shelter_map;
     if map.part_top_at(at.xz()) < at.y + SHELTER_CLEARANCE {
         return Some(1.0);

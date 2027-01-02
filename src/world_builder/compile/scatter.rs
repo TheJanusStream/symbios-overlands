@@ -2255,12 +2255,16 @@ mod tests {
     fn a_settlements_own_crafts_room_takes_only_what_grew_in_it() {
         let mut rooms = std::collections::BTreeMap::<&'static str, usize>::new();
         let mut cleared = 0;
-        let towns = [
-            ("steampunk", [1u64, 2, 3, 4, 6]),
-            ("spaceoutpost", [2, 3, 4, 6, 7]),
-        ];
-        let towns = towns.map(|(theme, seeds)| seeds.map(|seed| (theme, seed)));
+        // Three places of each kind, in the first towns that have one.
+        let towns = ["steampunk", "spaceoutpost"].map(|theme| (1u64..=80).map(move |s| (theme, s)));
         for (theme, seed) in towns.into_iter().flatten() {
+            let (kind, place) = match theme {
+                "steampunk" => ("dock", "airship_dock"),
+                _ => ("pad", "landing_pad"),
+            };
+            if rooms.get(kind).is_some_and(|&n| n >= 3) {
+                continue;
+            }
             let recipe = crate::seeded::recipe::Recipe::for_seed(seed)
                 .with(&format!(
                     "land=valley,place=village,theme={theme},climate=lush"
@@ -2269,6 +2273,9 @@ mod tests {
             let (record, plan) =
                 overlands_worlds::room::build::build_room_of(recipe, &format!("did:render:{seed}"));
             let names = settlement_names(&plan);
+            if !names.iter().any(|(_, slug)| *slug == place) {
+                continue;
+            }
             let terrain = crate::terrain::FinishedHeightMap(
                 crate::terrain::rebuild_heightmap_for_record(&record),
                 None,

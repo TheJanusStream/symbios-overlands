@@ -145,7 +145,7 @@ impl Footing<'_, '_> {
         let mut floor = up
             .or_else(|| self.floor_under(over(ground + FLOOR), FLOOR + 0.05))
             .map_or(ground, |floor| floor.max(ground));
-        let built = floor > ground + 0.02;
+        let built = floor > ground + super::ways::BUILT;
         if !built && land.normal_at(at.x, at.y).y < 0.72 {
             return None;
         }

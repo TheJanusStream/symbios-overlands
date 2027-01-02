@@ -295,7 +295,6 @@ impl Sitting {
                     *avatar,
                     0.0,
                     &mut kit.meshes,
-                    &mut kit.materials,
                     &mut kit.images,
                     &mut kit.bindposes,
                 );

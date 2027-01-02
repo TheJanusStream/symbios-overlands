@@ -4,8 +4,8 @@
 //! Two prosperity registers share one inscrutable identity: the established
 //! ([`MONOLITH_BAND`]) active site (a black monolith, a levitating platform, a
 //! light pylon, a glyph arch, an obelisk ring, a floating cube, a glyph stone, an
-//! energy node, a monolith shard and a light disc) and the destitute ([`MONOLITH_POOR`])
-//! dormant kit (a broken monolith, a dead pylon, glyph rubble).
+//! energy node, a monolith shard, a light disc and a chamber one walks into) and the
+//! destitute ([`MONOLITH_POOR`]) dormant kit (a broken monolith, a dead pylon, glyph rubble).
 //!
 //! One idea runs through the set (#972): someone cut perfect solids out of
 //! black glass, and what was cut out still hangs beside the hole it left, in
@@ -30,6 +30,7 @@ pub mod light_pylon;
 pub mod monolith_shard;
 pub mod monument;
 pub mod obelisk_ring;
+pub mod still_chamber;
 mod street_blackglass;
 pub mod street_block;
 pub mod street_detached;

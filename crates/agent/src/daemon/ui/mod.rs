@@ -201,6 +201,7 @@ fn set_panel(world: &mut World, window: UiWindow, open: bool) {
         UiWindow::Settings => panels.settings,
         UiWindow::NewWorld => panels.new_world,
         UiWindow::NewAvatar => panels.new_avatar,
+        UiWindow::Journal => panels.journal,
         UiWindow::Controls => panels.controls,
         UiWindow::AudioEditor => open,
     };
@@ -219,6 +220,7 @@ fn set_panel(world: &mut World, window: UiWindow, open: bool) {
         UiWindow::Settings => &mut panels.settings,
         UiWindow::NewWorld => &mut panels.new_world,
         UiWindow::NewAvatar => &mut panels.new_avatar,
+        UiWindow::Journal => &mut panels.journal,
         UiWindow::Controls => &mut panels.controls,
         UiWindow::AudioEditor => return,
     };
@@ -359,6 +361,7 @@ pub(super) fn describe(world: &World) -> Value {
                 (panels.settings, UiWindow::Settings),
                 (panels.new_world, UiWindow::NewWorld),
                 (panels.new_avatar, UiWindow::NewAvatar),
+                (panels.journal, UiWindow::Journal),
                 (panels.controls, UiWindow::Controls),
             ]
             .into_iter()

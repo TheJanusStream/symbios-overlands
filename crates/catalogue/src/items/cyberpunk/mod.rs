@@ -14,6 +14,7 @@
 //!   landmark, [`data_spire`], [`arcade_block`], [`holo_billboard`],
 //!   [`parking_stack`]; each one grammar over the shapes its streets are made
 //!   of ([`towers`], [`street_market`]). [`neon_dock`] is the shore's.
+//! - **The house one walks into**: [`noodle_bar`].
 //! - **The poor quarter** ([`CYBER_POOR`]): [`scrap_shanty`],
 //!   [`container_stack`], [`tarp_shelter`] and their props - lived in, not
 //!   wrecked.
@@ -41,6 +42,7 @@ pub mod monument;
 pub mod neon_dock;
 pub mod neon_kiosk;
 pub mod neon_megatower;
+pub mod noodle_bar;
 pub mod parking_stack;
 pub mod street_block;
 pub mod street_detached;

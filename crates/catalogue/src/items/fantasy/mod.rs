@@ -39,6 +39,7 @@ pub mod street_hall;
 pub mod street_house;
 pub mod street_low;
 mod street_storybook;
+pub mod toadstool_inn;
 pub mod wizard_tower;
 // Poor (hedge-magic) variants - the prosperity-Poor end of the theme.
 pub mod hedge_hut;

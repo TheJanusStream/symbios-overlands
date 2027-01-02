@@ -4,7 +4,7 @@
 //! Two prosperity registers share one xenobiological identity: the established
 //! ([`ORGANIC_BAND`]) thriving hive (a chitinous hive, spawning pools, a pod
 //! cluster, a fleshy spire, a membrane wall, egg sacs, biolume stalks, a
-//! tendril, a spore vent and a creep patch) and the destitute
+//! tendril, a spore vent, a creep patch and a parlour one walks into) and the destitute
 //! ([`ORGANIC_POOR`]) necrotic kit (a withered hive, husk pods, a rot patch).
 //!
 //! The whole kit was redrawn as one set (#972), the five street buildings
@@ -21,6 +21,7 @@ pub mod fleshy_spire;
 pub mod gateway;
 pub mod membrane_wall;
 pub mod monument;
+pub mod nectar_parlour;
 pub mod pod_cluster;
 pub mod spawning_pools;
 pub mod spore_vent;

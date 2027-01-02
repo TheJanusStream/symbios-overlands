@@ -803,6 +803,18 @@ const PERCHED: f32 = 1.35;
 /// The widest ground a landmark is given (m): the largest stand smaller.
 const MOST_RADIUS: f32 = 30.0;
 
+/// The smallest and the largest a place draws the building `slug` that may lead
+/// it, a little more than it ever does: `None` for one that leads none, which
+/// stands at its own size or a little smaller. For the test that walks into
+/// the open houses (#2174).
+#[cfg(any(test, feature = "test-kit"))]
+pub fn sizes_as_a_lead(slug: &str) -> Option<[f32; 2]> {
+    ThemeArchetype::ALL
+        .iter()
+        .any(|&theme| leads(theme).iter().any(|lead| lead.0 == slug))
+        .then_some([SCALE.0, SCALE.1 * PERCHED])
+}
+
 impl Style {
     pub fn drawn(recipe: &Recipe) -> Self {
         let theme = recipe.theme;

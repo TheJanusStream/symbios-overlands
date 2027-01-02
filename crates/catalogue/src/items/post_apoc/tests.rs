@@ -7,6 +7,7 @@ const SET: RedrawnSet = RedrawnSet {
     pieces: &[
         &fortified_ruin::FortifiedRuin,
         &salvage_shack::SalvageShack,
+        &wreck_bar::WreckBar,
         &fuel_depot::FuelDepot,
         &radio_mast::RadioMast,
         &beached_hulk::BeachedHulk,

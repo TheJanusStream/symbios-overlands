@@ -13,6 +13,8 @@
 //! has made a home of: a capsule under an awning, an old probe with a table
 //! beside it, a canister that grows tomatoes.
 //!
+//! **The house one walks into**: [`galley_module`], the crew's mess.
+//!
 //! - `coats`: the palette, one for every piece.
 //! - `shells`: what the pieces are built from - rounded cans, stripes,
 //!   puffed modules, bellows, portholes, hatches, domes.
@@ -31,6 +33,7 @@ pub mod beacon;
 pub mod cargo_crate;
 pub mod comms_dish;
 pub mod desalination_plant;
+pub mod galley_module;
 pub mod gateway;
 pub mod habitat_dome;
 pub mod hydroponics;

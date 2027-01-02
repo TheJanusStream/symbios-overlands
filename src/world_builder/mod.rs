@@ -146,8 +146,13 @@ use bevy::prelude::*;
 
 pub use compile::pad::{AnchorGround, detached_reach, snapped_absolute_anchor};
 pub use compile::pad::{snap_footing, snapped_ground_y};
+#[cfg(test)]
+pub(crate) use doors::glazes;
+pub use doors::{Leaf, Pane};
 pub use lsystem::{LSystemMaterialCache, LSystemMeshCache};
 pub(crate) use material::rough_reflectance;
+#[cfg(test)]
+pub(crate) use shape::solid_of;
 #[cfg(all(any(test, feature = "test-kit"), unix))]
 pub use shape::spawned;
 pub use shape::{ShapeMaterialCache, ShapeMeshCache};

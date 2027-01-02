@@ -60,8 +60,9 @@ fn every_world_has_places_to_find() {
         // Its fires are fires (#2171).
         let painted = crate::catalogue::renew::old_fires_of_world(&record);
         assert_eq!(painted, 0, "{seed}: painted flames");
+        // Under the 900 KiB past which its live updates are packed first.
         assert!(
-            weight(&record) < 880_000,
+            weight(&record) < 910_000,
             "{seed}: {} bytes",
             weight(&record)
         );

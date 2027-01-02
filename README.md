@@ -267,6 +267,13 @@ computer, the next gate glowing ahead of them, against a clock that counts the
 physics' own steps, and keeps their best times in their account; a guest's
 best times come with them when they sign in.
 
+**You keep a journal.** It writes itself as you walk about: the worlds you have
+been to, the places you found in them, the animals you met, stroked and fed, the
+games you won and the photos you took there. Press J to leaf through it, travel
+back to a world from its page, or see which of the 129 kinds of animal you have
+not met yet. It is kept on your own computer, for each account its own; nobody
+else sees it.
+
 **Persistence and gifting.** Inventories live on your PDS. Stash a custom-tuned
 palm or a whole house you built, carry it across the network, and drag it onto
 a peer's row in the People panel to gift it. A built-in Catalogue ships a

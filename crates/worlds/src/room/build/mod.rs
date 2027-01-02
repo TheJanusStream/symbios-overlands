@@ -498,6 +498,10 @@ async fn on_own_ground(recipe: Recipe, did: &str, pace: &mut Pace) -> (RoomRecor
     let sited = world.hide(recipe, &town, &woods, &water, pace).await;
     pace.rest().await;
     world.play(recipe, &town, &sited);
+    if let Some(place) = dressed.plan.clusters.first() {
+        let trodden = town::doorways::trodden(&town, place);
+        world.paint(trodden.iter().map(|line| land::points(line)));
+    }
     pace.rest().await;
     world.populate(recipe, &town, &sited, &woods, &water);
     pace.rest().await;

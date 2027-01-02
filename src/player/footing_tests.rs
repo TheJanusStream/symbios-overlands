@@ -350,6 +350,42 @@ fn a_step_is_walked_up_and_a_ledge_is_not() {
     }
 }
 
+/// A ledge too narrow to stand on and the riser behind it are one step, and
+/// are walked up where the two together are no higher than one may be: a kerb
+/// before a boardwalk (#2174).
+#[test]
+fn a_kerb_before_a_step_is_walked_up_with_it() {
+    for (name, record) in on_their_feet() {
+        let LocomotionConfig::Humanoid(params) = &record.locomotion else {
+            panic!("a walker");
+        };
+        let most = step_up(params);
+        for keys in [WALK, RUN] {
+            for (kerb, deep, top) in [
+                (0.30, 0.15, 1.0),
+                (0.28, 0.10, 0.8),
+                (0.60, 0.05, 1.0),
+                (0.50, 0.22, 0.9),
+                (0.30, 0.10, 1.5),
+            ] {
+                let mut bench = WalkBench::standing(&record, 0.0, 0.0);
+                stairs(&mut bench, most * top, 30.0, 1);
+                bench.block(
+                    Transform::from_xyz(0.0, most * kerb * 0.5, -1.5),
+                    Vec3::new(4.0, most * kerb * 0.5, deep),
+                );
+                let up = Trace::take(&mut bench, keys, 3.0).climbed();
+                let what = format!("{name}, a kerb of {kerb} by {deep} m before {top}: {up}");
+                if top > 1.0 {
+                    assert!(up < most * kerb + 0.02, "up a ledge, {what}");
+                } else {
+                    assert!((up - most * top).abs() < 0.02, "{what}");
+                }
+            }
+        }
+    }
+}
+
 /// A person keeps their pace over a step they walk at: it is a step, not a
 /// stop.
 #[test]

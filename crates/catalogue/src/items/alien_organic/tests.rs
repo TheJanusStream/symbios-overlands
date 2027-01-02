@@ -19,6 +19,7 @@ const SET: RedrawnSet = RedrawnSet {
         &gateway::AlienOrganicGateway,
         &monument::AlienOrganicMonument,
         &withered_hive::WitheredHive,
+        &nectar_parlour::NectarParlour,
         &husk_pods::HuskPods,
         &rot_patch::RotPatch,
     ],

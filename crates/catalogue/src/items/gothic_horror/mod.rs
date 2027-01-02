@@ -3,8 +3,8 @@
 //!
 //! Two prosperity registers share one funereal identity: the established
 //! ([`GOTHIC_BAND`]) consecrated kit (a cathedral, a mausoleum, a cemetery, a
-//! bell tower, gravestones, a gargoyle, a dead tree, an iron fence and a stone
-//! cross) and the destitute ([`GOTHIC_POOR`]) forsaken kit (a ruined chapel, a
+//! bell tower, gravestones, a gargoyle, a dead tree, an iron fence, a stone
+//! cross and the inn at the sign of the raven, which one can walk into) and the destitute ([`GOTHIC_POOR`]) forsaken kit (a ruined chapel, a
 //! pauper's graves plot, a bone pile).
 //!
 //! An aquatint for a ghost story: everything too tall, too thin and pointed.
@@ -30,6 +30,7 @@ pub mod gravestone;
 pub mod iron_fence;
 pub mod mausoleum;
 pub mod monument;
+pub mod raven_inn;
 pub mod stone_cross;
 pub mod street_block;
 pub mod street_detached;

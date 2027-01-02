@@ -642,7 +642,7 @@ pub fn login_ui(
                     // (#1994), wherever it arrives.
                     let to = offer.did.clone();
                     commands.queue(move |world: &mut World| {
-                        crate::prefs::carry_guest_bests(world, &to);
+                        crate::prefs::carry_what_a_guest_has(world, &to);
                     });
                     commands.remove_resource::<crate::guest::GuestSignIn>();
                     crate::guest::forget_sign_in_spot();
@@ -2928,6 +2928,7 @@ mod guest_sign_in_card_tests {
             yaw_deg: Some(45.0),
             own_land: false,
             best_times: crate::play::best::BestTimes::default(),
+            journal: crate::journal::Journal::default(),
         }
     }
 

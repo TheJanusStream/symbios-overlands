@@ -701,7 +701,6 @@ pub(super) fn spawn_walker(
     existing: Query<(), With<Walker>>,
     file_body: Option<Res<FileBody>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     mut bindposes: ResMut<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>,
 ) {
@@ -745,7 +744,6 @@ pub(super) fn spawn_walker(
                 eyes: spec.first_person && i == 0,
             },
             &mut meshes,
-            &mut materials,
             &mut images,
             &mut bindposes,
         );
@@ -841,14 +839,12 @@ fn walker_eyes(avatar: &symbios_avatar::Avatar) -> Vec3 {
 }
 
 /// One body on its `way`: its chassis.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn spawn_one_walker(
     commands: &mut Commands,
     heightmap: &FinishedHeightMap,
     body: Dressed,
     way: &Way,
     meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
     bindposes: &mut Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>,
 ) -> Entity {
@@ -880,16 +876,7 @@ pub(super) fn spawn_one_walker(
     }
     let root = root.id();
     let eyes = way.eyes.then(|| walker_eyes(&body.avatar));
-    spawn_avatar(
-        commands,
-        root,
-        body.avatar,
-        0.0,
-        meshes,
-        materials,
-        images,
-        bindposes,
-    );
+    spawn_avatar(commands, root, body.avatar, 0.0, meshes, images, bindposes);
     // The grass parts around a walker as around a player (#1675).
     // Whoever lives there minds them as well.
     commands

@@ -8,7 +8,7 @@ pub(super) fn distance2(a: [f32; 2], b: [f32; 2]) -> f32 {
 }
 
 /// The point of the segment `a`-`b` nearest `p`.
-fn closest_on(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
+pub(super) fn closest_on(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
     let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
     let length2 = dx * dx + dz * dz;
     let t = if length2 > 0.0 {

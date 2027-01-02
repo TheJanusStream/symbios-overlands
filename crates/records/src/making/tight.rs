@@ -13,7 +13,8 @@
 //! - what is all of one coat is painted as a whole, so that the same knob in
 //!   gold and in white is one knob;
 //! - a list within a list is thin already and does not say so again;
-//! - names are one letter or two, the shortest for what is called most.
+//! - names are one letter or two, the shortest for what is called most, and
+//!   none that the grammar reads in a way of its own ([`meant`]).
 //!
 //! A grammar in any other form is left as it is.
 
@@ -26,6 +27,7 @@ use std::hash::{BuildHasherDefault, Hasher};
 use crate::pds::{Generator, GeneratorKind};
 
 use super::book::{decimal, words};
+use super::meant::{does, meant};
 
 /// How a list lays its drawings one over the other, with nothing before it.
 pub(super) const LIST: &str = "Size(1,1,.0001)Split(Z)";
@@ -658,7 +660,7 @@ impl<'a> Rules<'a> {
                     at += word.len();
                 }
                 let (to, given) = call(&body[last..])?;
-                let to = names.get(to);
+                let to = names.get(to).filter(|_| !does(to));
                 rule.does = body[..if to.is_some() { last } else { body.len() }].to_string();
                 if let Some(&to) = to {
                     let given: Vec<&str> = parted(given).collect();
@@ -1267,11 +1269,10 @@ impl<'a> Rules<'a> {
             .filter(|&at| self.all[at].is_some())
             .collect();
         order.sort_by_key(|&at| (std::cmp::Reverse(called[at]), at));
-        // Never `I`, which draws a mesh.
-        let letters = || ('A'..='Z').filter(|c| *c != 'I');
+        let letters = || ('A'..='Z').map(String::from);
         let more = letters().flat_map(|a| ('0'..='9').map(move |b| format!("{a}{b}")));
         let rest = (0..).map(|n| format!("R{n}_"));
-        let short = letters().map(String::from).chain(more).chain(rest);
+        let short = (letters().chain(more).chain(rest)).filter(|name| !meant(name));
         let mut names = vec!["Lot".to_string(); self.all.len()];
         for (at, name) in order.into_iter().zip(short) {
             names[at] = name;

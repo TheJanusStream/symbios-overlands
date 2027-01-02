@@ -24,6 +24,9 @@
 //! done again by deleting its drawing, and another `--picture-cell` or
 //! `--picture-quality` draws nothing at all.
 //!
+//! One file more is no shelf's: a picture of every kind of animal by itself, for the
+//! travel journal (#2175).
+//!
 //! A Berlin world stands on ground fetched from the city's servers, so those
 //! twelve are drawn only with `--picture-berlin`; without a picture the game
 //! shows the name.
@@ -33,14 +36,18 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use image::{Rgb, RgbImage, imageops};
+use symbios_avatar::Archetype;
+use symbios_avatar::animal::species;
 
 use super::first_view::draw_by_self;
+
 use crate::catalogue::StructureRole;
 use crate::listing::Thing;
-use crate::listing::pictures::{ACROSS, ShelfFile};
+use crate::listing::pictures::{ACROSS, ANIMALS, ShelfFile, animal_slug};
 use crate::listing::shelves::Shelf;
 use crate::listing::worlds::Ground;
 use crate::pds::AvatarRecord;
+use crate::pds::avatar::EngineAvatarRecord;
 use crate::pds::avatar::ResolvedRig;
 use crate::pds::generator::GeneratorKind;
 use crate::pds::life::InhabitantsParams;
@@ -81,31 +88,44 @@ pub(super) fn draw_and_pack(request: &PicturesRequest) {
     let wanted: Vec<Thing> = Thing::all()
         .filter(|thing| {
             let berlin = matches!(thing, Thing::World(w) if matches!(w.ground, Ground::Berlin(_)));
-            let there = drawing_path(&request.drawings, *thing).exists();
+            let there = drawing_path(&request.drawings, thing.slug()).exists();
             (!berlin || request.berlin) && !(request.missing_only && there) && !is_a_place(*thing)
+        })
+        .collect();
+    let animals: Vec<&'static str> = species::ALL
+        .iter()
+        .map(|kind| kind.name)
+        .filter(|who| {
+            let there = drawing_path(&request.drawings, &animal_file(who)).exists();
+            !(request.missing_only && there)
         })
         .collect();
     let exe = std::env::current_exe().expect("this binary's own path");
     let next = AtomicUsize::new(0);
     let failed = Mutex::new(Vec::new());
+    let count = wanted.len() + animals.len();
     std::thread::scope(|scope| {
         for _ in 0..request.jobs.clamp(1, 6) {
             scope.spawn(|| {
                 loop {
                     let at = next.fetch_add(1, Ordering::Relaxed);
-                    let Some(&thing) = wanted.get(at) else { break };
+                    if at >= count {
+                        break;
+                    }
+                    let thing = wanted.get(at);
+                    let who = || animals[at - wanted.len()];
+                    let draw = || match thing {
+                        Some(&thing) => draw(&exe, thing, &request.drawings),
+                        None => draw_animal(&exe, who(), &request.drawings),
+                    };
                     // A second try: a shader read before the one it
                     // imports warns once, and counts as a failure.
-                    let drawn = draw(&exe, thing, &request.drawings)
-                        .or_else(|_| draw(&exe, thing, &request.drawings));
-                    if let Err(e) = drawn {
-                        failed
-                            .lock()
-                            .expect("one writer at a time")
-                            .push((thing.slug(), e));
+                    if let Err(e) = draw().or_else(|_| draw()) {
+                        let name = thing.map_or_else(who, |thing| thing.slug());
+                        failed.lock().expect("one writer at a time").push((name, e));
                     }
                     if (at + 1).is_multiple_of(50) {
-                        eprintln!("pictures: {} of {}", at + 1, wanted.len());
+                        eprintln!("pictures: {} of {count}", at + 1);
                     }
                 }
             });
@@ -128,6 +148,21 @@ pub(super) fn draw_and_pack(request: &PicturesRequest) {
         );
         total += bytes.len();
     }
+    let kinds: Vec<(String, String)> = species::ALL
+        .iter()
+        .map(|kind| (animal_slug(kind.name), animal_file(kind.name)))
+        .collect();
+    let (bytes, pictures) = pack_all(&kinds, request, request.quality);
+    let path = request.dir.join(format!("{ANIMALS}.shelf"));
+    std::fs::write(&path, &bytes)
+        .unwrap_or_else(|e| panic!("cannot write {}: {e}", path.display()));
+    println!(
+        "{}: {pictures} of {} pictures, {} KB",
+        path.display(),
+        kinds.len(),
+        bytes.len().div_ceil(1024)
+    );
+    total += bytes.len();
     println!("all shelves: {} KB", total.div_ceil(1024));
     if !failed.is_empty() {
         std::process::exit(1);
@@ -158,20 +193,45 @@ fn lives(thing: Thing) -> Option<(InhabitantsParams, f32)> {
     Some((those, size))
 }
 
+/// What the drawing of a kind of animal is called: unlike any entry's.
+fn animal_file(who: &str) -> String {
+    format!("animal-{}", animal_slug(who))
+}
+
+/// Draw one of a kind of animal by itself, full grown, in the coat its kind is known by.
+fn draw_animal(exe: &Path, who: &str, drawings: &Path) -> Result<(), String> {
+    let one = InhabitantsParams {
+        who: who.to_owned(),
+        count: 1,
+        seed: 1,
+        ..Default::default()
+    };
+    let known = species::named(who).and_then(|kind| kind.coats.first());
+    let mut bodies = crate::life::looks(&one, 1);
+    for body in &mut bodies {
+        if let (Archetype::Animal(animal), Some(coat)) = (&mut body.archetype, known) {
+            animal.coat = coat.name.to_owned();
+            animal.colours = Default::default();
+        }
+    }
+    let size = crate::life::size_of(who);
+    draw_those(exe, &animal_file(who), bodies, size, drawings)
+}
+
 /// Draw those who live somewhere: one by itself, or three of a herd together, each
 /// with a coat or clothes of its own.
 fn draw_those(
     exe: &Path,
-    thing: Thing,
-    those: &InhabitantsParams,
+    slug: &str,
+    those: Vec<EngineAvatarRecord>,
     larger: f32,
     drawings: &Path,
 ) -> Result<(), String> {
     let mut stand = Vec::new();
     let mut size = [0; 3];
-    for (one, body) in crate::life::looks(those, 3).into_iter().enumerate() {
-        let said = drawings.join(format!("{}.{one}.json", thing.slug()));
-        let sheet = drawings.join(format!("{}.{one}.png", thing.slug()));
+    for (one, body) in those.into_iter().enumerate() {
+        let said = drawings.join(format!("{slug}.{one}.json"));
+        let sheet = drawings.join(format!("{slug}.{one}.png"));
         let mut worn = AvatarRecord::wearing("lives");
         if let Some(rig) = worn.body.rigged_mut() {
             rig.resolved = Some(ResolvedRig {
@@ -203,12 +263,12 @@ fn draw_those(
         }
     }
     let group = cut_to_thing(&together(&stand)).ok_or("nobody is drawn on it")?;
-    let path = drawing_path(drawings, thing);
+    let path = drawing_path(drawings, slug);
     imageops::resize(&group, KEPT, KEPT, imageops::FilterType::CatmullRom)
         .save(&path)
         .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     let [w, h, d] = size;
-    let path = size_path(drawings, thing);
+    let path = size_path(drawings, slug);
     std::fs::write(&path, format!("{w} {h} {d}"))
         .map_err(|e| format!("cannot write {}: {e}", path.display()))
 }
@@ -267,12 +327,12 @@ fn together(ones: &[RgbImage]) -> RgbImage {
     all
 }
 
-fn drawing_path(drawings: &Path, thing: Thing) -> PathBuf {
-    drawings.join(format!("{}.png", thing.slug()))
+fn drawing_path(drawings: &Path, slug: &str) -> PathBuf {
+    drawings.join(format!("{slug}.png"))
 }
 
-fn size_path(drawings: &Path, thing: Thing) -> PathBuf {
-    drawings.join(format!("{}.size", thing.slug()))
+fn size_path(drawings: &Path, slug: &str) -> PathBuf {
+    drawings.join(format!("{slug}.size"))
 }
 
 /// Draw one entry, cut it to what is on it, and keep it with its size.
@@ -284,7 +344,8 @@ fn draw(exe: &Path, thing: Thing, drawings: &Path) -> Result<(), String> {
     let mut args: Vec<String> = Vec::new();
     let mut add = |words: &[&str]| args.extend(words.iter().map(|word| (*word).to_owned()));
     if let Some((those, size)) = lives(thing) {
-        return draw_those(exe, thing, &those, size, drawings);
+        let those = crate::life::looks(&those, 3);
+        return draw_those(exe, thing.slug(), those, size, drawings);
     }
     match thing {
         Thing::Item(entry) => {
@@ -358,7 +419,7 @@ fn draw(exe: &Path, thing: Thing, drawings: &Path) -> Result<(), String> {
         }
     };
     let kept = imageops::resize(&cut, KEPT, KEPT, imageops::FilterType::CatmullRom);
-    let path = drawing_path(drawings, thing);
+    let path = drawing_path(drawings, thing.slug());
     kept.save(&path)
         .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     let [w, h, d] = match thing {
@@ -366,7 +427,7 @@ fn draw(exe: &Path, thing: Thing, drawings: &Path) -> Result<(), String> {
         Thing::Avatar(_) => size_said(&printed, false),
         Thing::Item(entry) => size_said(&printed, entry.role() != StructureRole::Attachment),
     };
-    let path = size_path(drawings, thing);
+    let path = size_path(drawings, thing.slug());
     std::fs::write(&path, format!("{w} {h} {d}"))
         .map_err(|e| format!("cannot write {}: {e}", path.display()))
 }
@@ -467,18 +528,37 @@ const WORLDS_QUALITY: u8 = 85;
 /// A shelf's file: its bytes, how many pictures are in it, and how many
 /// things stand on the shelf.
 fn pack(shelf: Shelf, request: &PicturesRequest) -> (Vec<u8>, usize, usize) {
-    let things: Vec<Thing> = shelf
+    let things: Vec<(String, String)> = shelf
         .sections()
         .into_iter()
         .flat_map(|(_, things)| things)
+        .map(|thing| (thing.slug().to_owned(), thing.slug().to_owned()))
         .collect();
+    // A landscape in haze is flat colours to the packer, which then keeps next
+    // to nothing of it: the same number is mud there and a clean picture of a
+    // chair. The shelf is a small one, so the difference is a few dozen KB.
+    let quality = match shelf {
+        Shelf::Worlds => request.quality.max(WORLDS_QUALITY),
+        _ => request.quality,
+    };
+    let (bytes, pictures) = pack_all(&things, request, quality);
+    (bytes, pictures, things.len())
+}
+
+/// A file with the pictures of `things`, each a slug and what its drawing is called:
+/// its bytes, and how many pictures are in it.
+fn pack_all(
+    things: &[(String, String)],
+    request: &PicturesRequest,
+    quality: u8,
+) -> (Vec<u8>, usize) {
     let mut cells: Vec<(&str, [u32; 3])> = Vec::new();
     let mut pictures: Vec<RgbImage> = Vec::new();
-    for thing in &things {
-        let Ok(kept) = image::open(drawing_path(&request.drawings, *thing)) else {
+    for (slug, drawing) in things {
+        let Ok(kept) = image::open(drawing_path(&request.drawings, drawing)) else {
             continue;
         };
-        let size = std::fs::read_to_string(size_path(&request.drawings, *thing))
+        let size = std::fs::read_to_string(size_path(&request.drawings, drawing))
             .ok()
             .and_then(|text| {
                 let numbers: Vec<u32> = text
@@ -488,7 +568,7 @@ fn pack(shelf: Shelf, request: &PicturesRequest) -> (Vec<u8>, usize, usize) {
                 <[u32; 3]>::try_from(numbers).ok()
             })
             .unwrap_or_default();
-        cells.push((thing.slug(), size));
+        cells.push((slug, size));
         pictures.push(imageops::resize(
             &kept.into_rgb8(),
             request.cell,
@@ -496,13 +576,6 @@ fn pack(shelf: Shelf, request: &PicturesRequest) -> (Vec<u8>, usize, usize) {
             imageops::FilterType::CatmullRom,
         ));
     }
-    // A landscape in haze is flat colours to the packer, which then keeps next
-    // to nothing of it: the same number is mud there and a clean picture of a
-    // chair. The shelf is a small one, so the difference is a few dozen KB.
-    let quality = match shelf {
-        Shelf::Worlds => request.quality.max(WORLDS_QUALITY),
-        _ => request.quality,
-    };
     let strips: Vec<Vec<u8>> = pictures
         .chunks(ACROSS)
         .map(|chunk| {
@@ -523,7 +596,6 @@ fn pack(shelf: Shelf, request: &PicturesRequest) -> (Vec<u8>, usize, usize) {
     (
         ShelfFile::write(request.cell, &cells, &strips),
         pictures.len(),
-        things.len(),
     )
 }
 
@@ -642,6 +714,27 @@ mod tests {
                 "{shelf:?}: {} things have no picture ({missing:?}) - run \
                  `render --catalogue-pictures assets/catalogue`",
                 missing.len()
+            );
+        }
+    }
+
+    /// The travel journal has a picture of every kind of animal there is, and they are
+    /// light: a visitor fetches them to look at a page.
+    #[test]
+    fn every_kind_of_animal_has_its_picture() {
+        let dir = crate::for_tests::source::root().join("assets/catalogue");
+        let path = dir.join(format!("{ANIMALS}.shelf"));
+        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert!(bytes.len() < 400_000, "{} bytes", bytes.len());
+        let file = ShelfFile::parse(bytes).expect("it is read");
+        for strip in 0..file.strips() {
+            file.unpack(strip).expect("a strip is unpacked");
+        }
+        for kind in &species::ALL {
+            assert!(
+                file.cell_of(&animal_slug(kind.name)).is_some(),
+                "{} has no picture - run `render --catalogue-pictures assets/catalogue`",
+                kind.name
             );
         }
     }

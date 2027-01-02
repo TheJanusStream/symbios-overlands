@@ -67,6 +67,19 @@ const LEVEL_SWAY: f32 = 0.1;
 /// visually broken; free-standing survivors take the full stagger.
 const SUPPORTER_ASKEW: f32 = 0.25;
 
+/// What a catalogue entry bounds of its ruin in a settlement
+/// (`CatalogueEntry::ruin_bounds`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RuinBounds {
+    /// The most it leans (radians, #1559), where that is less than the tier's.
+    pub max_lean: Option<f32>,
+    /// Whether one walks into it (#2174). Such a house neither leans as a
+    /// whole nor settles nor shrinks: its floor lies a hand's breadth over the
+    /// ground, which would fill the room, and its door is as low as a tall
+    /// head allows. Its parts come down and are knocked askew as any other's.
+    pub walked_into: bool,
+}
+
 /// Per-tier damage envelope: `(max lean rad, max sink m, min scale, child
 /// collapse probability)`.
 fn envelope(tier: EscalationTier) -> Option<(f32, f32, f32, f32)> {
@@ -103,7 +116,10 @@ pub fn apply_ruin_bounded(node: &mut Generator, escalation: f32, seed: u64, max_
         node,
         EscalationTier::from_unit(escalation),
         seed,
-        max_lean,
+        RuinBounds {
+            max_lean,
+            walked_into: false,
+        },
         false,
     );
 }
@@ -117,8 +133,8 @@ pub fn apply_ruin_bounded(node: &mut Generator, escalation: f32, seed: u64, max_
 /// A tilted plinth, and a whole landmark leaning, read as a placement bug:
 /// seed 14's castle leaned about 8 degrees. The lots keep
 /// [`apply_ruin_bounded`] exactly, so a saved district grows as it was.
-pub fn apply_ruin_level(node: &mut Generator, escalation: f32, seed: u64, max_lean: Option<f32>) {
-    apply_ruin_level_at(node, EscalationTier::from_unit(escalation), seed, max_lean);
+pub fn apply_ruin_level(node: &mut Generator, escalation: f32, seed: u64, bounds: RuinBounds) {
+    apply_ruin_level_at(node, EscalationTier::from_unit(escalation), seed, bounds);
 }
 
 /// [`apply_ruin_level`] at a world's escalation `tier`, which is all of its
@@ -128,33 +144,38 @@ pub fn apply_ruin_level_at(
     node: &mut Generator,
     tier: EscalationTier,
     seed: u64,
-    max_lean: Option<f32>,
+    bounds: RuinBounds,
 ) {
-    ruin(node, tier, seed, max_lean, true);
+    ruin(node, tier, seed, bounds, true);
 }
 
 /// The ruin pass, its plinth kept `level` or not ([`apply_ruin_level`]).
-fn ruin(node: &mut Generator, tier: EscalationTier, seed: u64, max_lean: Option<f32>, level: bool) {
+fn ruin(node: &mut Generator, tier: EscalationTier, seed: u64, bounds: RuinBounds, level: bool) {
     let Some((tier_lean, max_sink, min_scale, collapse_p)) = envelope(tier) else {
         return;
     };
-    let max_lean = max_lean.map_or(tier_lean, |bound| tier_lean.min(bound.max(0.0)));
+    let max_lean = (bounds.max_lean).map_or(tier_lean, |bound| tier_lean.min(bound.max(0.0)));
     let mut rng = ChaCha8Rng::seed_from_u64(seed ^ RUIN_SALT);
 
     // Whole-structure lean about a random horizontal axis.
     let lean = range_f32(&mut rng, 0.4, 1.0) * max_lean;
     let (ax, az) = (signed_unit_f32(&mut rng), signed_unit_f32(&mut rng));
-    if level {
+    if bounds.walked_into {
+        // Its floor stays as level as it was laid.
+    } else if level {
         lean_above_footing(node, lean, ax, az);
     } else {
         lean_node(node, lean, ax, az);
     }
 
     // Settle into the ground and shrink a touch.
-    node.transform.translation.0[1] -= range_f32(&mut rng, max_sink * 0.5, max_sink);
+    let sink = range_f32(&mut rng, max_sink * 0.5, max_sink);
     let scale = range_f32(&mut rng, min_scale, 1.0);
-    for s in &mut node.transform.scale.0 {
-        *s *= scale;
+    if !bounds.walked_into {
+        node.transform.translation.0[1] -= sink;
+        for s in &mut node.transform.scale.0 {
+            *s *= scale;
+        }
     }
 
     // Heavy ruin: collapse a fraction of the top-level parts, knock the
@@ -904,7 +925,7 @@ mod tests {
         for seed in 0..32 {
             for escalation in [0.5, 0.95] {
                 let mut wide = footed(20.0);
-                apply_ruin_level(&mut wide, escalation, seed, None);
+                apply_ruin_level(&mut wide, escalation, seed, RuinBounds::default());
                 assert!(is_identity_rot(&wide), "seed {seed}: the plinth tilted");
                 if escalation < 0.9 {
                     // Light wear knocks no part: only the lean, which the
@@ -918,7 +939,7 @@ mod tests {
                     }
                     // A kiosk half a metre across still leans by the tier.
                     let mut narrow = footed(0.5);
-                    apply_ruin_level(&mut narrow, escalation, seed, None);
+                    apply_ruin_level(&mut narrow, escalation, seed, RuinBounds::default());
                     assert!(is_identity_rot(&narrow), "seed {seed}: its plinth tilted");
                     assert!(
                         narrow.children.iter().all(|part| tilt_of(part) > 0.015),
@@ -936,6 +957,33 @@ mod tests {
         }
     }
 
+    /// #2174: a house one walks into keeps its floor level and over the
+    /// ground, and its door as high as it was; its parts are worn as anyone's.
+    #[test]
+    fn a_house_one_walks_into_neither_leans_nor_settles_nor_shrinks() {
+        let bounds = RuinBounds {
+            walked_into: true,
+            ..Default::default()
+        };
+        let whole = structure().transform;
+        for seed in 0..64 {
+            for escalation in [0.5, 0.95] {
+                let (mut house, mut other) = (structure(), structure());
+                apply_ruin_level(&mut house, escalation, seed, bounds);
+                apply_ruin_level(&mut other, escalation, seed, RuinBounds::default());
+                assert_eq!(house.transform, whole, "seed {seed} at {escalation}");
+                assert!(other.transform.translation.0[1] < whole.translation.0[1]);
+                assert!(other.transform.scale.0[1] < whole.scale.0[1]);
+            }
+            let mut fought = structure();
+            apply_ruin_level(&mut fought, 0.95, seed, bounds);
+            assert!(
+                fought.children != structure().children,
+                "seed {seed}: worn nowhere"
+            );
+        }
+    }
+
     /// #1776: a footing among a structure's parts - buried past
     /// [`FOOTING_BELOW`] - is never knocked askew nor felled, at any tier.
     #[test]
@@ -946,7 +994,7 @@ mod tests {
             footing.transform.translation = Fp3([0.0, -1.5, 0.0]);
             footing.transform.scale = Fp3([4.0, 3.0, 4.0]);
             root.children.insert(0, footing.clone());
-            apply_ruin_level(&mut root, 0.95, seed, None);
+            apply_ruin_level(&mut root, 0.95, seed, RuinBounds::default());
             assert!(
                 root.children
                     .iter()

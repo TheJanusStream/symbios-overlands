@@ -143,8 +143,8 @@ use crate::vehicles::{build_for_did_in_livery, build_in_livery};
 use symbios_overlands::{
     audio_mute, avatar, basis, boot_params, camera, catalogue, clouds, config, crossing,
     diagnostics, drawn_environment, editor_gizmo, faults, figure_studio, grass, ground_cover,
-    interaction, item_preview, life, listing, loading, making, measure, mesher, network,
-    next_region, notify, oauth, offload, offscreen, pds, play, player, protocol,
+    interaction, item_preview, journal, life, listing, loading, making, measure, mesher, network,
+    next_region, notify, oauth, offload, offscreen, pds, play, player, prefs, protocol,
     register_headless_atmosphere, seeded, shadow_reach, sky_light, sound_bake, sound_clock, state,
     terrain, time_of_day, ui, urban, vehicles, water, weather, wind, world_builder, worlds,
 };
@@ -844,6 +844,11 @@ struct EditorArgs {
     /// left there. Without it none are kept.
     #[arg(long)]
     editor_drafts: Option<std::path::PathBuf>,
+    /// With `--editor`: open the travel journal (#2175) instead of the World
+    /// Editor, as a preferences folder holds it: `journals/<DID>.json` for
+    /// the world's own account, its photos in the folder beside it.
+    #[arg(long)]
+    editor_journal: Option<std::path::PathBuf>,
     /// With `--editor`: seed a window's rect the way a prefs file restores
     /// one, `<window>=x,y,w,h` in frame pixels, the window by its layout key
     /// (`world_editor`, `catalogue`, `inventory`, ...). Repeat the flag per
@@ -1987,11 +1992,12 @@ pub fn run() {
                 && args.edit.editor_ui_scale.is_none()
                 && args.edit.editor_theme.is_none()
                 && args.edit.editor_drafts.is_none()
+                && args.edit.editor_journal.is_none()
                 && args.edit.editor_window.is_empty()
                 && args.edit.editor_script.is_none()
                 && !args.walk.editor_avatar),
         "--editor-tab, --editor-select, --editor-ui-scale, --editor-theme, --editor-drafts, \
-         --editor-window, --editor-script and --editor-avatar need --editor"
+         --editor-journal, --editor-window, --editor-script and --editor-avatar need --editor"
     );
     assert!(
         !args.walk.editor_avatar || args.edit.editor_tab.is_none(),
@@ -2087,6 +2093,7 @@ pub fn run() {
                     .unwrap_or_else(|e| panic!("{e}"))
                     .unwrap_or_default(),
                 drafts: args.edit.editor_drafts.clone(),
+                journal: args.edit.editor_journal.clone(),
                 windows: args
                     .edit
                     .editor_window

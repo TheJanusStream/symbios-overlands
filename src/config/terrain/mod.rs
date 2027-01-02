@@ -60,6 +60,10 @@ pub mod daylight {
     pub const EYE_STOPS: f32 = 1.7;
     pub const EYE_OPENS_S: f32 = 0.9;
     pub const EYE_SHUTS_S: f32 = 0.35;
+    /// Where on a body its light is taken (m over its feet), and how long it
+    /// takes to change (s, to a third of the way left).
+    pub const CHEST_M: f32 = 1.0;
+    pub const BODY_TAKES_S: f32 = 0.2;
 }
 
 pub mod crags;

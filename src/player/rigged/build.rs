@@ -269,7 +269,6 @@ pub(in crate::player) fn land_rigged_builds(
     mut commands: Commands,
     time: Res<Time>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>,
     // `Has<LocalPlayer>` because only the owner's own body is worth a toast
@@ -395,7 +394,6 @@ pub(in crate::player) fn land_rigged_builds(
             &stale,
             carried,
             &mut meshes,
-            &mut materials,
             &mut images,
             &mut bindposes,
         );
@@ -603,7 +601,6 @@ pub(in crate::player) fn install_built_body(
     avatar: Avatar,
     stale_roots: &[Entity],
     meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
     bindposes: &mut Assets<SkinnedMeshInverseBindposes>,
 ) -> Entity {
@@ -616,7 +613,6 @@ pub(in crate::player) fn install_built_body(
         stale_roots,
         None,
         meshes,
-        materials,
         images,
         bindposes,
     )
@@ -654,7 +650,6 @@ fn install_carrying(
     stale_roots: &[Entity],
     carried: Option<Carried>,
     meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
     bindposes: &mut Assets<SkinnedMeshInverseBindposes>,
 ) -> Entity {
@@ -691,8 +686,6 @@ fn install_carrying(
     if let Some(hat_line) = hat_line {
         commands.entity(root).insert(CarriedHatLine(hat_line));
     }
-    spawn_avatar(
-        commands, root, avatar, 0.0, meshes, materials, images, bindposes,
-    );
+    spawn_avatar(commands, root, avatar, 0.0, meshes, images, bindposes);
     root
 }

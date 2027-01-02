@@ -346,7 +346,6 @@ fn the_procedural_walk_lands_toe_up_and_leaves_toe_down() {
         .run_system_once(
             move |mut commands: Commands,
                   mut meshes: ResMut<Assets<Mesh>>,
-                  mut materials: ResMut<Assets<StandardMaterial>>,
                   mut images: ResMut<Assets<Image>>,
                   mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>| {
                 let Some(avatar) = built.take() else {
@@ -359,7 +358,6 @@ fn the_procedural_walk_lands_toe_up_and_leaves_toe_down() {
                     avatar,
                     &[],
                     &mut meshes,
-                    &mut materials,
                     &mut images,
                     &mut bindposes,
                 );
@@ -465,7 +463,6 @@ fn walked_at(metres_per_second: f32) -> (f32, f32) {
         .run_system_once(
             move |mut commands: Commands,
                   mut meshes: ResMut<Assets<Mesh>>,
-                  mut materials: ResMut<Assets<StandardMaterial>>,
                   mut images: ResMut<Assets<Image>>,
                   mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>| {
                 let Some(avatar) = built.take() else {
@@ -478,7 +475,6 @@ fn walked_at(metres_per_second: f32) -> (f32, f32) {
                     avatar,
                     &[],
                     &mut meshes,
-                    &mut materials,
                     &mut images,
                     &mut bindposes,
                 );
@@ -574,7 +570,6 @@ fn worst_phase_step(from: f32, to: f32, seconds: f32, fps: f32) -> f32 {
         .run_system_once(
             move |mut commands: Commands,
                   mut meshes: ResMut<Assets<Mesh>>,
-                  mut materials: ResMut<Assets<StandardMaterial>>,
                   mut images: ResMut<Assets<Image>>,
                   mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>| {
                 let Some(avatar) = built.take() else {
@@ -587,7 +582,6 @@ fn worst_phase_step(from: f32, to: f32, seconds: f32, fps: f32) -> f32 {
                     avatar,
                     &[],
                     &mut meshes,
-                    &mut materials,
                     &mut images,
                     &mut bindposes,
                 );
@@ -772,7 +766,6 @@ fn skate_through(
         .run_system_once(
             move |mut commands: Commands,
                   mut meshes: ResMut<Assets<Mesh>>,
-                  mut materials: ResMut<Assets<StandardMaterial>>,
                   mut images: ResMut<Assets<Image>>,
                   mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>| {
                 let Some(avatar) = built.take() else {
@@ -785,7 +778,6 @@ fn skate_through(
                     avatar,
                     &[],
                     &mut meshes,
-                    &mut materials,
                     &mut images,
                     &mut bindposes,
                 );
@@ -1089,7 +1081,6 @@ fn skid_through_a_decelerating_stop(walk_frames: usize, ramp_frames: usize) -> (
         .run_system_once(
             move |mut commands: Commands,
                   mut meshes: ResMut<Assets<Mesh>>,
-                  mut materials: ResMut<Assets<StandardMaterial>>,
                   mut images: ResMut<Assets<Image>>,
                   mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>| {
                 let Some(avatar) = built.take() else {
@@ -1102,7 +1093,6 @@ fn skid_through_a_decelerating_stop(walk_frames: usize, ramp_frames: usize) -> (
                     avatar,
                     &[],
                     &mut meshes,
-                    &mut materials,
                     &mut images,
                     &mut bindposes,
                 );
@@ -1604,7 +1594,6 @@ fn a_flood_of_keywords_gestures_once() {
         .run_system_once(
             move |mut commands: Commands,
                   mut meshes: ResMut<Assets<Mesh>>,
-                  mut materials: ResMut<Assets<StandardMaterial>>,
                   mut images: ResMut<Assets<Image>>,
                   mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>| {
                 let Some(avatar) = built.take() else {
@@ -1617,7 +1606,6 @@ fn a_flood_of_keywords_gestures_once() {
                     avatar,
                     &[],
                     &mut meshes,
-                    &mut materials,
                     &mut images,
                     &mut bindposes,
                 );
@@ -2064,7 +2052,6 @@ fn a_landed_body_hangs_off_an_offset_root_and_drives_to_a_pose() {
         .run_system_once(
             move |mut commands: Commands,
                   mut meshes: ResMut<Assets<Mesh>>,
-                  mut materials: ResMut<Assets<StandardMaterial>>,
                   mut images: ResMut<Assets<Image>>,
                   mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>| {
                 let Some(avatar) = built.take() else {
@@ -2077,7 +2064,6 @@ fn a_landed_body_hangs_off_an_offset_root_and_drives_to_a_pose() {
                     avatar,
                     &[],
                     &mut meshes,
-                    &mut materials,
                     &mut images,
                     &mut bindposes,
                 );
@@ -2152,7 +2138,6 @@ fn jumped(launch: f32, ledge: f32) -> Jumped {
         .run_system_once(
             move |mut commands: Commands,
                   mut meshes: ResMut<Assets<Mesh>>,
-                  mut materials: ResMut<Assets<StandardMaterial>>,
                   mut images: ResMut<Assets<Image>>,
                   mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>| {
                 let Some(avatar) = built.take() else {
@@ -2165,7 +2150,6 @@ fn jumped(launch: f32, ledge: f32) -> Jumped {
                     avatar,
                     &[],
                     &mut meshes,
-                    &mut materials,
                     &mut images,
                     &mut bindposes,
                 );
@@ -2437,7 +2421,6 @@ fn swam(pace: f32) -> (bool, f32) {
         .run_system_once(
             move |mut commands: Commands,
                   mut meshes: ResMut<Assets<Mesh>>,
-                  mut materials: ResMut<Assets<StandardMaterial>>,
                   mut images: ResMut<Assets<Image>>,
                   mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>| {
                 let Some(avatar) = built.take() else {
@@ -2450,7 +2433,6 @@ fn swam(pace: f32) -> (bool, f32) {
                     avatar,
                     &[],
                     &mut meshes,
-                    &mut materials,
                     &mut images,
                     &mut bindposes,
                 );
@@ -2581,7 +2563,6 @@ fn a_standing_body_breathes_instead_of_freezing() {
         .run_system_once(
             move |mut commands: Commands,
                   mut meshes: ResMut<Assets<Mesh>>,
-                  mut materials: ResMut<Assets<StandardMaterial>>,
                   mut images: ResMut<Assets<Image>>,
                   mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>| {
                 let Some(avatar) = built.take() else {
@@ -2594,7 +2575,6 @@ fn a_standing_body_breathes_instead_of_freezing() {
                     avatar,
                     &[],
                     &mut meshes,
-                    &mut materials,
                     &mut images,
                     &mut bindposes,
                 );
@@ -2670,7 +2650,6 @@ fn a_chat_keyword_changes_the_pose_the_body_is_actually_drawn_in() {
         .run_system_once(
             move |mut commands: Commands,
                   mut meshes: ResMut<Assets<Mesh>>,
-                  mut materials: ResMut<Assets<StandardMaterial>>,
                   mut images: ResMut<Assets<Image>>,
                   mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>| {
                 let Some(avatar) = built.take() else {
@@ -2683,7 +2662,6 @@ fn a_chat_keyword_changes_the_pose_the_body_is_actually_drawn_in() {
                     avatar,
                     &[],
                     &mut meshes,
-                    &mut materials,
                     &mut images,
                     &mut bindposes,
                 );
@@ -2761,7 +2739,6 @@ fn selecting_a_part_holds_the_pose_as_it_stands() {
         .run_system_once(
             move |mut commands: Commands,
                   mut meshes: ResMut<Assets<Mesh>>,
-                  mut materials: ResMut<Assets<StandardMaterial>>,
                   mut images: ResMut<Assets<Image>>,
                   mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>| {
                 let Some(avatar) = built.take() else {
@@ -2774,7 +2751,6 @@ fn selecting_a_part_holds_the_pose_as_it_stands() {
                     avatar,
                     &[],
                     &mut meshes,
-                    &mut materials,
                     &mut images,
                     &mut bindposes,
                 );
@@ -3416,7 +3392,6 @@ mod hair_tiers {
             .run_system_once(
                 move |mut commands: Commands,
                       mut meshes: ResMut<Assets<Mesh>>,
-                      mut materials: ResMut<Assets<StandardMaterial>>,
                       mut images: ResMut<Assets<Image>>,
                       mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>| {
                     let Some(avatar) = built.take() else {
@@ -3429,7 +3404,6 @@ mod hair_tiers {
                         avatar,
                         &[],
                         &mut meshes,
-                        &mut materials,
                         &mut images,
                         &mut bindposes,
                     );

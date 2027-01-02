@@ -62,6 +62,8 @@ pub struct UiPanels {
     /// The window for new avatars (#2121), from the Avatar editor likewise.
     #[serde(skip)]
     pub new_avatar: bool,
+    /// The travel journal (#2175).
+    pub journal: bool,
 }
 
 /// Why `panel` will not open, or `None` when it may (#1968): the one policy
@@ -109,7 +111,8 @@ pub(crate) fn panel_refusal(
         | UiWindow::Diagnostics
         | UiWindow::AudioEditor
         | UiWindow::Controls
-        | UiWindow::Settings => None,
+        | UiWindow::Settings
+        | UiWindow::Journal => None,
     }
 }
 
@@ -661,12 +664,20 @@ pub struct AccountChip<'w, 's> {
     /// journey, the guard and the expired session above.
     photo: Option<Res<'w, crate::ui::photo::PhotoMode>>,
     dialogs: crate::ui::photo::OtherDialogs<'w>,
-    /// #1994: the visit's best times, which a guest's sign-in carries into
-    /// the account. Bevy's ceiling for one struct is sixteen fields, past
+    /// #1994: what the visit made that a guest's sign-in carries into the
+    /// account. Bevy's ceiling for one struct is sixteen fields, past
     /// which a field goes into a nested bundle, as [`BodyMoves`] did.
-    best_times: Option<Res<'w, crate::play::best::BestTimes>>,
+    made: MadeOnAVisit<'w>,
     /// #2078: the worlds a guest's Places lists. The sixteenth.
     places: crate::ui::places::Places<'w>,
+}
+
+/// What a guest has to take along into an account: best times (#1994), and
+/// the travel journal (#2175).
+#[derive(SystemParam)]
+pub struct MadeOnAVisit<'w> {
+    best_times: Option<Res<'w, crate::play::best::BestTimes>>,
+    journal: Option<Res<'w, crate::journal::Journal>>,
 }
 
 /// The moves either chip's menu makes of the visitor's body, bundled
@@ -809,8 +820,11 @@ impl AccountChip<'_, '_> {
         let room = self.current_room.as_deref()?;
         let player_tf = self.local_player.single().ok().copied();
         let mut sign_in = crate::guest::GuestSignIn::at(&room.0, player_tf.as_ref());
-        if let Some(bests) = self.best_times.as_deref() {
+        if let Some(bests) = self.made.best_times.as_deref() {
             sign_in.best_times = bests.clone();
+        }
+        if let Some(journal) = self.made.journal.as_deref() {
+            sign_in.journal = journal.clone();
         }
         Some(sign_in)
     }
@@ -1198,6 +1212,10 @@ fn guest_chip(
         if chip.photo_item(ui, commands) {
             ui.close();
         }
+        if journal_item(ui, panels) {
+            *panels_dirty = true;
+            ui.close();
+        }
         ui.separator();
         if chip.unstuck_item(ui) {
             ui.close();
@@ -1243,6 +1261,17 @@ fn guest_chip(
     })
     .response
     .on_hover_text(GUEST_CHIP_HOVER);
+}
+
+/// Both chips' way to the travel journal (#2175). Returns whether it was
+/// opened.
+fn journal_item(ui: &mut egui::Ui, panels: &mut UiPanels) -> bool {
+    let open = ui
+        .button("Journal  [J]")
+        .on_hover_text("What you found, met and won, world by world")
+        .clicked();
+    panels.journal |= open;
+    open
 }
 
 /// End the visit as Leave does and open the sign-in screen on `sign_in`: the
@@ -1668,6 +1697,10 @@ pub fn toolbar_ui(
                                 ui.close();
                             }
                             if chip.photo_item(ui, &mut commands) {
+                                ui.close();
+                            }
+                            if journal_item(ui, p) {
+                                panels_dirty = true;
                                 ui.close();
                             }
                             ui.separator();
@@ -2207,6 +2240,11 @@ const GLOBAL_ROWS: &[ControlRow] = &[
     ControlRow {
         keys: "Ctrl+plus / Ctrl+minus",
         action: "make the interface bigger / smaller (also in Settings)",
+    },
+    // `ui::journal` (#2175).
+    ControlRow {
+        keys: "J",
+        action: "open or close the journal: what you found, met and won",
     },
     // Not a key: the unstuck command (#1240 f159) has no binding that does
     // not collide with movement, and the sheet is the only place that can
@@ -3651,7 +3689,7 @@ mod tests {
     /// Every [`UiWindow`](crate::ui::layout::UiWindow). The match in
     /// [`window_system`] is exhaustive, so a window added to the enum does
     /// not compile until it is placed there - and this list sits beside it.
-    const EVERY_WINDOW: [crate::ui::layout::UiWindow; 12] = {
+    const EVERY_WINDOW: [crate::ui::layout::UiWindow; 13] = {
         use crate::ui::layout::UiWindow::*;
         [
             Chat,
@@ -3666,6 +3704,7 @@ mod tests {
             Settings,
             NewWorld,
             NewAvatar,
+            Journal,
         ]
     };
 
@@ -3688,6 +3727,7 @@ mod tests {
             UiWindow::Settings => Some("ui::settings::settings_ui"),
             UiWindow::NewWorld => Some("ui::new_world::new_world_ui"),
             UiWindow::NewAvatar => Some("ui::new_avatar::new_avatar_ui"),
+            UiWindow::Journal => Some("ui::journal::journal_ui"),
         }
     }
 
@@ -4232,6 +4272,7 @@ mod tests {
                 yaw_deg: Some(yaw),
                 own_land: false,
                 best_times: bests,
+                journal: crate::journal::Journal::default(),
             }
         );
         assert!((yaw + 60.0).abs() < 1e-3, "yaw {yaw}");

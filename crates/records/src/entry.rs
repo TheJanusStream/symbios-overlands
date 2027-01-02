@@ -388,6 +388,16 @@ pub trait CatalogueEntry: Sync {
         None
     }
 
+    /// What bounds its ruin where it stands in a settlement: its lean
+    /// ([`ruin_max_lean`](Self::ruin_max_lean)), and that a house one walks
+    /// into ([`walk_in`](Self::walk_in)) neither settles nor shrinks.
+    fn ruin_bounds(&self) -> crate::pds::ruin::RuinBounds {
+        crate::pds::ruin::RuinBounds {
+            max_lean: self.ruin_max_lean(),
+            walked_into: self.walk_in().is_some(),
+        }
+    }
+
     /// Whether one can walk in (#2174): a door that opens onto a room with
     /// something in it. It says how deep (m) the building may stand in the
     /// ground, for the floor of its room is to lie over the highest ground

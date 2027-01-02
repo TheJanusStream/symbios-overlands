@@ -238,6 +238,8 @@ fn boards(color: [f32; 3]) -> SovereignMaterialSettings {
         0.7,
         SovereignTextureConfig::Plank(SovereignPlankConfig {
             plank_count: Fp64(10.0),
+            // Long boards: joints along them made a wall of bricks of it.
+            stagger: Fp64(0.0),
             color_wood_light: Fp3(tint(color, [1.15, 1.13, 1.08])),
             color_wood_dark: Fp3(tint(color, [0.80, 0.77, 0.72])),
             ..Default::default()

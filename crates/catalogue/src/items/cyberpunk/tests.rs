@@ -21,6 +21,7 @@ const SET: RedrawnSet = RedrawnSet {
         &cable_arch::CableArch,
         &drone_perch::DronePerch,
         &neon_kiosk::NeonKiosk,
+        &noodle_bar::NoodleBar,
         &busted_terminal::BustedTerminal,
         &ewaste_pile::EwastePile,
         &gateway::CyberpunkGateway,

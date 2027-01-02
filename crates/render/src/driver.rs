@@ -436,7 +436,6 @@ pub(super) fn spawn_driver(
             &spec.record,
             built.avatar,
             &mut meshes,
-            &mut materials,
             &mut images,
             &mut bindposes,
         );

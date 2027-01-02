@@ -66,6 +66,7 @@
 //! [`REBUILD_DEBOUNCE`]: crate::config::terrain::ground_cover::REBUILD_DEBOUNCE
 //! [`SHELTER_CLEARANCE`]: crate::config::terrain::ground_cover::SHELTER_CLEARANCE
 
+mod bodies;
 pub mod daylight;
 mod eyes;
 pub(crate) mod footprint;
@@ -409,6 +410,7 @@ impl Plugin for GroundCoverPlugin {
                             .and_then(resource_exists::<avian3d::collider_tree::ColliderTrees>),
                     ),
                     eyes::get_used_to_the_light,
+                    bodies::light_the_bodies.run_if(resource_exists::<GroundCover>),
                 )
                     .chain(),
             );

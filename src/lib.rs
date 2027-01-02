@@ -104,6 +104,7 @@ mod hours_drawn_tests;
 pub mod indoors;
 pub mod interaction;
 pub mod item_preview;
+pub mod journal;
 pub mod life;
 pub mod listing;
 pub mod loading;
@@ -503,6 +504,15 @@ pub fn build_client_app(app: &mut App, boot: boot_params::BootParams, shell: Cli
         // Courses and hunts for the local visitor (#1988): here, where the
         // local player runs - the game and the agent daemon alike.
         .add_plugins(play::PlayPlugin)
+        // What one found, met and won, world by world (#2175). An agent keeps none: what it
+        // is told of a world in the owner's words comes with their name on it, and the
+        // journal says "Found: ..." as the game's own.
+        .add_plugins(journal::JournalPlugin)
+        .configure_sets(
+            Update,
+            journal::JournalSystems
+                .run_if(not(resource_exists::<ui::people::OffersAnsweredElsewhere>)),
+        )
         // Openings one walks through (#2101).
         .add_plugins(crossing::CrossingPlugin)
         .init_resource::<ChatHistory>()
@@ -532,6 +542,7 @@ pub fn build_client_app(app: &mut App, boot: boot_params::BootParams, shell: Cli
         .init_resource::<ui::catalogue::CatalogueBrowser>()
         .init_resource::<ui::new_world::NewWorld>()
         .init_resource::<ui::new_avatar::NewAvatar>()
+        .init_resource::<ui::journal::JournalView>()
         .init_resource::<ui::inventory::InventoryBrowser>()
         .init_resource::<ui::inventory::PendingGeneratorDrop>()
         .init_resource::<state::PendingOutgoingOffers>()
@@ -709,6 +720,8 @@ pub fn build_client_app(app: &mut App, boot: boot_params::BootParams, shell: Cli
                 // Whether a photo is being framed (#1972), for the scene
                 // pickers in `editor_gizmo`.
                 ui::photo::mirror_photo_mode,
+                // What the world one is in is called (#2175), for the journal.
+                ui::journal::mirror_called,
             ),
         )
         // The web load's sign-in callback runs before its saved-session
@@ -906,12 +919,13 @@ pub fn build_client_app(app: &mut App, boot: boot_params::BootParams, shell: Cli
                 ui::inventory::inventory_ui
                     .run_if(ui::toolbar::panel_allowed(ui::layout::UiWindow::Inventory)),
                 ui::catalogue::catalogue_ui,
-                // Two in one: a tuple of systems holds twenty.
+                // Three in one: a tuple of systems holds twenty.
                 (
                     ui::new_world::new_world_ui
                         .run_if(ui::toolbar::panel_allowed(ui::layout::UiWindow::NewWorld)),
                     ui::new_avatar::new_avatar_ui
                         .run_if(ui::toolbar::panel_allowed(ui::layout::UiWindow::NewAvatar)),
+                    ui::journal::journal_ui,
                 )
                     .chain(),
                 ui::settings::settings_ui,

@@ -134,6 +134,11 @@ pub(super) struct Made {
 }
 
 impl Made {
+    /// Who has come to eat of it.
+    pub(super) fn eaters(&self) -> impl Iterator<Item = Entity> + '_ {
+        self.eat.iter().map(|(who, _)| *who)
+    }
+
     /// Gives `who`, who is so tall, a place to eat at where nobody else stands.
     fn seats(&mut self, who: Entity, tall: f32) {
         // Turned on by the golden angle each time, and out by the ground each takes:
@@ -175,6 +180,31 @@ pub(super) struct Likes {
 }
 
 impl Deeds {
+    /// `by` strokes `to`, and has for two seconds.
+    #[cfg(test)]
+    pub(super) fn stroking(by: Entity, to: Entity) -> Self {
+        let made = Made {
+            number: 1,
+            deed: Deed::Stroke,
+            by,
+            at: Vec3::ZERO,
+            age: 2.0,
+            to: Some(to),
+            waits: 0.0,
+            eat: Vec::new(),
+            ground: 0.0,
+        };
+        Self {
+            all: vec![made],
+            made: 1,
+        }
+    }
+
+    /// What `by` has done that is still to be seen.
+    pub(super) fn by(&self, by: Entity) -> impl Iterator<Item = &Made> {
+        self.all.iter().filter(move |made| made.by == by)
+    }
+
     /// What they ask of `who`, the member of that number, who is at `here`; `seed` is
     /// that of their piece.
     pub(super) fn of(

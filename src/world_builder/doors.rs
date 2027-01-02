@@ -15,6 +15,7 @@
 use bevy::ecs::entity::EntityHashMap;
 use bevy::prelude::*;
 
+use crate::pds::{GeneratorKind, SovereignTextureConfig};
 use crate::state::{LocalPlayer, RemotePeer};
 
 /// How long a door takes to open and to shut (s), and how long it waits
@@ -39,6 +40,25 @@ const IN_IT: f32 = 0.5;
 /// lives there. Its animals do not, or every hen would work the tavern's.
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct Comes;
+
+/// A part of the world that is a door or a leaf of one, for what looks for
+/// doors: the camera, which a shut one would stand before (#2174).
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Leaf;
+
+/// A pane of glass that stands still and is not solid, as the daylight comes in
+/// through it (`crate::ground_cover::daylight`). The camera stays on the body's
+/// side of it (#2174).
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Pane;
+
+/// Whether `kind` draws such a pane.
+pub(crate) fn glazes(kind: &GeneratorKind) -> bool {
+    matches!(kind, GeneratorKind::Plane { .. })
+        && crate::mesher::prim_parts(kind).is_some_and(|parts| {
+            !parts.solid && matches!(parts.material.texture, SovereignTextureConfig::Window(_))
+        })
+}
 
 /// Somebody a door opens for.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -146,6 +166,12 @@ impl Door {
     /// How far open it is drawn, 0 to 1: slow off its post and slow up to it.
     pub(super) fn drawn(&self) -> f32 {
         self.open * self.open * (3.0 - 2.0 * self.open)
+    }
+
+    /// Stand `open` of the way.
+    #[cfg(test)]
+    pub(super) fn stand(&mut self, open: f32) {
+        self.open = open;
     }
 
     pub(super) fn is_shut(&self) -> bool {

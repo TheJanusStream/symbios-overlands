@@ -22,6 +22,7 @@ const SET: RedrawnSet = RedrawnSet {
         &airlock::Airlock,
         &beacon::Beacon,
         &cargo_crate::CargoCrate,
+        &galley_module::GalleyModule,
         &rover::Rover,
         &scrap_canister::ScrapCanister,
         &gateway::SpaceOutpostGateway,

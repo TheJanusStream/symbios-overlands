@@ -1222,12 +1222,10 @@ pub(crate) fn studio_root(offset: f32) -> Transform {
 /// game's own [`rigged_root_transform`], the worn items queued for the
 /// dressing pass (`headless::dress_wear_bodies`, the game's seating), and
 /// the body in the [`standing_pose`]. Returns the root.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn spawn_standing(
     commands: &mut Commands,
     built: RiggedBuilt,
     meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
     bindposes: &mut Assets<SkinnedMeshInverseBindposes>,
 ) -> Entity {
@@ -1249,16 +1247,7 @@ pub(crate) fn spawn_standing(
         root.insert(PendingWear(built.worn));
     }
     let root = root.id();
-    spawn_avatar(
-        commands,
-        root,
-        built.avatar,
-        0.0,
-        meshes,
-        materials,
-        images,
-        bindposes,
-    );
+    spawn_avatar(commands, root, built.avatar, 0.0, meshes, images, bindposes);
     root
 }
 
@@ -1733,14 +1722,12 @@ pub mod tests {
             .run_system_once(
                 move |mut commands: Commands,
                       mut meshes: ResMut<Assets<Mesh>>,
-                      mut materials: ResMut<Assets<StandardMaterial>>,
                       mut images: ResMut<Assets<Image>>,
                       mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>| {
                     spawn_standing(
                         &mut commands,
                         built.take().expect("once"),
                         &mut meshes,
-                        &mut materials,
                         &mut images,
                         &mut bindposes,
                     )
@@ -1777,14 +1764,12 @@ pub mod tests {
             .run_system_once(
                 move |mut commands: Commands,
                       mut meshes: ResMut<Assets<Mesh>>,
-                      mut materials: ResMut<Assets<StandardMaterial>>,
                       mut images: ResMut<Assets<Image>>,
                       mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>| {
                     spawn_standing(
                         &mut commands,
                         built.take().expect("once"),
                         &mut meshes,
-                        &mut materials,
                         &mut images,
                         &mut bindposes,
                     )
@@ -2131,14 +2116,12 @@ pub mod tests {
             .run_system_once(
                 move |mut commands: Commands,
                       mut meshes: ResMut<Assets<Mesh>>,
-                      mut materials: ResMut<Assets<StandardMaterial>>,
                       mut images: ResMut<Assets<Image>>,
                       mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>| {
                     spawn_standing(
                         &mut commands,
                         built.take().expect("once"),
                         &mut meshes,
-                        &mut materials,
                         &mut images,
                         &mut bindposes,
                     )

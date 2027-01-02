@@ -10,6 +10,7 @@ const SET: RedrawnSet = RedrawnSet {
         &cemetery::Cemetery,
         &bell_tower::BellTower,
         &drowned_abbey::DrownedAbbey,
+        &raven_inn::RavenInn,
         &gravestone::Gravestone,
         &gargoyle::Gargoyle,
         &dead_tree::DeadTree,

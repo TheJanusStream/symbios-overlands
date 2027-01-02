@@ -32,7 +32,7 @@ BackStorey --> Split(Y) { 1.1: BackApron | ~1: Flats(0.05, 0.3) }
 // the apron of the back, in fewer and wider cases
 BackApron --> Extrude(WallD + 0.4) Split(Z) { WallD: ApronWall | ~1: BackApronOut }
 BackApronOut --> Split(Y) { ~1: BackScales | 0.02: Roll }
-BackScales --> Translate(0.3, 0, 0) Size(scope.x - 0.6, scope.y, 0) Repeat(X, 1.6) { Scale }
+BackScales --> Translate(0.3, 0, 0) Size(scope.x - 0.6, scope.y, 0) Repeat(X, 1.6) { OneScale }
 UpSide --> Translate(0, 0, -WallD) Repeat(Y, FloorH) { SideStorey }
 SideStorey --> when(scope.x > 9): Split(Y) { 1.1: Wall | ~1: Split3 } | else: Storey
 Storey --> Split(Y) { 1.1: ApronBand | ~1: Split3 }

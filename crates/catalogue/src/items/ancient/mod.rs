@@ -9,7 +9,8 @@
 //! and laurels stand about in pots. Two prosperity registers share it: the
 //! established town ([`ANCIENT_BAND`]) round its landmarks (the
 //! [`ruined_temple`], the [`lighthouse`], the [`ziggurat`] and the raw
-//! [`stone_circle`]), and the poor ([`ANCIENT_POOR`]) in mud brick, reed and
+//! [`stone_circle`]) and its cook shop to walk into (the [`thermopolium`]),
+//! and the poor ([`ANCIENT_POOR`]) in mud brick, reed and
 //! whitewash (the [`mudbrick_hut`] and the [`ruined_wall`]).
 //!
 //! The whole kit was redrawn as one set (#972), the five street buildings
@@ -44,6 +45,7 @@ pub mod brazier;
 pub mod colonnade;
 pub mod column_drum;
 pub mod statue_plinth;
+pub mod thermopolium;
 pub mod urn;
 // Poor variants - the prosperity-Poor end of the theme.
 pub mod mudbrick_hut;

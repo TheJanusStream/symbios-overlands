@@ -38,7 +38,7 @@
 //!
 //! ## Where they live
 //!
-//! [`PrefsStore`] addresses three kinds of slot:
+//! [`PrefsStore`] addresses these kinds of slot:
 //!
 //! * the machine's: `machine.json` / `symbios_overlands_machine_prefs_v1`;
 //! * one per account: `accounts/<DID>.json` (the DID percent-encoded, see
@@ -47,7 +47,10 @@
 //!   `symbios_overlands_prefs_v1`. It is READ-ONLY now. An account with no
 //!   slot of its own starts from a copy of it (owner decision 2026-09-22),
 //!   so no account lost its layout to the upgrade, and the machine's slot
-//!   is seeded from it once.
+//!   is seeded from it once;
+//! * an account's travel journal (#2175, [`crate::journal`]): `journals/<DID>.json` /
+//!   `symbios_overlands_journal_v1:<DID>`, and its photos one by one beside it. Not in
+//!   the account's slot, which is written whole at every window that is moved.
 //!
 //! Native files sit in `$XDG_CONFIG_HOME/symbios-overlands/`, falling back
 //! to `%APPDATA%` (Windows) then `~/.config`. With nowhere to write - no
@@ -81,6 +84,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_symbios_multiuser::auth::AtprotoSession;
@@ -89,6 +94,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::audio_mute::AudioMuted;
 use crate::editor_gizmo::GizmoFramePref;
+use crate::journal::{CarriedJournal, Journal};
 use crate::play::best::BestTimes;
 use crate::state::{LocalSettings, LoginScreenSettings, MutedDids};
 use crate::ui::arrival::LearntHints;
@@ -119,6 +125,11 @@ pub(crate) const MACHINE_KEY: &str = "symbios_overlands_machine_prefs_v1";
 
 /// Prefix of an account's `localStorage` key; the DID follows verbatim.
 pub(crate) const ACCOUNT_KEY_PREFIX: &str = "symbios_overlands_account_prefs_v1:";
+
+/// Prefixes of an account's travel journal and of the photos in it (#2175); the DID
+/// follows verbatim, and for a photo its number.
+const JOURNAL_KEY_PREFIX: &str = "symbios_overlands_journal_v1:";
+const PHOTO_KEY_PREFIX: &str = "symbios_overlands_photo_v1:";
 
 /// The pre-#1407 shared blob's key. Read, never written.
 pub(crate) const LEGACY_KEY: &str = "symbios_overlands_prefs_v1";
@@ -402,6 +413,12 @@ enum Slot<'a> {
     Account(&'a str),
     /// The pre-#1407 shared file: [`LegacyPrefs`]. Never written.
     Legacy,
+    /// One account's travel journal, by DID (#2175): [`Journal`].
+    Journal(&'a str),
+    /// One photo in it, by its number: a JPEG.
+    Photo(&'a str, u32),
+    /// Nobody's: written and emptied at once, to see whether there is room.
+    Trial,
 }
 
 impl Slot<'_> {
@@ -411,6 +428,9 @@ impl Slot<'_> {
             Slot::Machine => MACHINE_KEY.to_owned(),
             Slot::Account(did) => format!("{ACCOUNT_KEY_PREFIX}{did}"),
             Slot::Legacy => LEGACY_KEY.to_owned(),
+            Slot::Journal(did) => format!("{JOURNAL_KEY_PREFIX}{did}"),
+            Slot::Photo(did, number) => format!("{PHOTO_KEY_PREFIX}{did}:{number}"),
+            Slot::Trial => "symbios_overlands_trial".to_owned(),
         }
     }
 
@@ -421,6 +441,11 @@ impl Slot<'_> {
             Slot::Machine => "machine.json".into(),
             Slot::Account(did) => std::path::Path::new("accounts").join(account_file_name(did)),
             Slot::Legacy => "prefs.json".into(),
+            Slot::Journal(did) => std::path::Path::new("journals").join(account_file_name(did)),
+            Slot::Photo(did, number) => std::path::Path::new("journals")
+                .join(format!("{}-photos", account_file_stem(did)))
+                .join(format!("{number}.jpg")),
+            Slot::Trial => "trial".into(),
         }
     }
 }
@@ -524,7 +549,7 @@ impl PrefsStore {
     fn write(&self, slot: Slot<'_>, json: &str) -> Result<(), String> {
         match self {
             #[cfg(not(target_arch = "wasm32"))]
-            Self::Dir(dir) => write_file_atomically(&dir.join(slot.file()), json),
+            Self::Dir(dir) => write_file_atomically(&dir.join(slot.file()), json.as_bytes()),
             #[cfg(target_arch = "wasm32")]
             Self::Browser => local_storage()
                 .ok_or_else(|| "localStorage unavailable".to_owned())?
@@ -537,6 +562,85 @@ impl PrefsStore {
                 Ok(())
             }
         }
+    }
+
+    /// Empty one slot.
+    fn clear(&self, slot: Slot<'_>) {
+        match self {
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Dir(dir) => {
+                let _ = std::fs::remove_file(dir.join(slot.file()));
+            }
+            #[cfg(target_arch = "wasm32")]
+            Self::Browser => {
+                if let Some(storage) = local_storage() {
+                    let _ = storage.remove_item(&slot.storage_key());
+                }
+            }
+            Self::Memory(map) => {
+                if let Ok(mut map) = map.lock() {
+                    map.remove(&slot.storage_key());
+                }
+            }
+        }
+    }
+
+    /// The travel journal of the account `did` (#2175), where it has one.
+    pub(crate) fn journal(&self, did: &str) -> Option<Journal> {
+        self.load(Slot::Journal(did))
+    }
+
+    /// Writes the travel journal of `did`: whole, in few bytes, as it grows with every
+    /// world one goes to. Whether it is there now.
+    pub(crate) fn keep_journal(&self, did: &str, journal: &Journal) -> bool {
+        let written = serde_json::to_string(journal)
+            .map_err(|e| e.to_string())
+            .and_then(|json| self.write(Slot::Journal(did), &json));
+        written
+            .inspect_err(|e| warn!("failed to save the travel journal: {e}"))
+            .is_ok()
+    }
+
+    /// Whether there is little room in it: a browser gives a page some 5 MB for all it
+    /// keeps.
+    pub(crate) fn is_small(&self) -> bool {
+        cfg!(target_arch = "wasm32")
+    }
+
+    /// Whether `bytes` more would fit, in a store with little room.
+    pub(crate) fn has_room(&self, bytes: usize) -> Result<(), String> {
+        if !self.is_small() {
+            return Ok(());
+        }
+        let fits = self.write(Slot::Trial, &" ".repeat(bytes));
+        self.clear(Slot::Trial);
+        fits
+    }
+
+    /// The photo `number` in the journal of `did`: a JPEG. A file of its own, and where
+    /// only text is kept, as text.
+    pub(crate) fn photo(&self, did: &str, number: u32) -> Option<Vec<u8>> {
+        let slot = Slot::Photo(did, number);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Self::Dir(dir) = self {
+            return std::fs::read(dir.join(slot.file())).ok();
+        }
+        BASE64.decode(self.read(slot)?).ok()
+    }
+
+    /// Writes the photo `number` into the journal of `did`.
+    pub(crate) fn keep_photo(&self, did: &str, number: u32, jpeg: &[u8]) -> Result<(), String> {
+        let slot = Slot::Photo(did, number);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Self::Dir(dir) = self {
+            return write_file_atomically(&dir.join(slot.file()), jpeg);
+        }
+        self.write(slot, &BASE64.encode(jpeg))
+    }
+
+    /// Lets the photo `number` of `did` go.
+    pub(crate) fn drop_photo(&self, did: &str, number: u32) {
+        self.clear(Slot::Photo(did, number));
     }
 
     /// Read and parse one slot. `None` when it is empty, and when it no
@@ -590,19 +694,19 @@ fn config_dir_from(env: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<s
     Some(base.join("symbios-overlands"))
 }
 
-/// Write `json` to `path` through a sibling temp file and a rename, so a
+/// Write `bytes` to `path` through a sibling temp file and a rename, so a
 /// crash - or a second copy of the app saving the machine's slot at the
 /// same moment - leaves the old contents or the new, never half of each.
 /// The temp name carries the process id, so two copies never share one.
 #[cfg(not(target_arch = "wasm32"))]
-fn write_file_atomically(path: &std::path::Path, json: &str) -> Result<(), String> {
+fn write_file_atomically(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
     let dir = path
         .parent()
         .ok_or_else(|| format!("{} has no directory", path.display()))?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(format!(".{}.tmp", std::process::id()));
-    std::fs::write(&tmp, json).map_err(|e| e.to_string())?;
+    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, path).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         e.to_string()
@@ -1030,7 +1134,7 @@ pub fn save_prefs_when_changed(
 }
 
 /// A guest's visit bests on their way into the account that signed in from
-/// the visit (#1994): put in by [`carry_guest_bests`] at the signed-in
+/// the visit (#1994): put in by [`carry_what_a_guest_has`] at the signed-in
 /// arrival, or at a "Continue as" that lets the spot go, and taken by
 /// [`follow_session_prefs`] at the next sign-in - merged when that is the
 /// account `to` names, dropped when it is another. A new guest visit drops
@@ -1043,23 +1147,27 @@ pub struct CarriedBests {
     pub to: String,
 }
 
-/// Hand the bests a guest's sign-in spot carries to the prefs layer
-/// (#1994), as [`CarriedBests`] for the account `to`. Queued by the
+/// Hand what a guest's sign-in spot carries to the account `to`: its bests
+/// (#1994), as [`CarriedBests`], and its travel journal (#2175), as
+/// [`CarriedJournal`]. Queued by the
 /// signed-in arrival, and by a "Continue as" that lets the spot go, each
 /// BEFORE its removal of the spot, so it reads the spot while it stands. A
-/// spot with no bests, or none at all, hands nothing.
-pub(crate) fn carry_guest_bests(world: &mut World, to: &str) {
-    let Some(bests) = world
-        .get_resource::<crate::guest::GuestSignIn>()
-        .map(|spot| spot.best_times.clone())
-        .filter(|bests| !bests.is_empty())
-    else {
+/// spot with neither, or none at all, hands nothing.
+pub(crate) fn carry_what_a_guest_has(world: &mut World, to: &str) {
+    let Some(spot) = world.get_resource::<crate::guest::GuestSignIn>().cloned() else {
         return;
     };
-    world.insert_resource(CarriedBests {
-        bests,
-        to: to.to_owned(),
-    });
+    let to = to.to_owned();
+    if !spot.journal.is_empty() {
+        world.insert_resource(CarriedJournal {
+            journal: spot.journal,
+            to: to.clone(),
+        });
+    }
+    if !spot.best_times.is_empty() {
+        let bests = spot.best_times;
+        world.insert_resource(CarriedBests { bests, to });
+    }
 }
 
 /// Write `prefs` to `did`'s slot with the best times the slot already
@@ -2196,15 +2304,15 @@ mod tests {
         assert!(!app.world().contains_resource::<CarriedBests>());
     }
 
-    /// The hand-over reads the guest's sign-in spot (#1994): its bests, when
-    /// it has any; nothing for a spot without them or for no spot.
+    /// The hand-over reads the guest's sign-in spot (#1994): its bests and its
+    /// journal, when it has any; nothing for a spot without them or for no spot.
     #[test]
     fn the_hand_over_takes_only_a_spot_with_bests() {
         let mut world = World::new();
-        carry_guest_bests(&mut world, ALICE);
+        carry_what_a_guest_has(&mut world, ALICE);
         assert!(!world.contains_resource::<CarriedBests>(), "no spot");
         world.insert_resource(crate::guest::GuestSignIn::at("did:plc:host", None));
-        carry_guest_bests(&mut world, ALICE);
+        carry_what_a_guest_has(&mut world, ALICE);
         assert!(!world.contains_resource::<CarriedBests>(), "no bests");
         let mut spot = crate::guest::GuestSignIn::at("did:plc:host", None);
         spot.best_times.record(
@@ -2214,11 +2322,23 @@ mod tests {
             45_200,
         );
         world.insert_resource(spot.clone());
-        carry_guest_bests(&mut world, ALICE);
+        carry_what_a_guest_has(&mut world, ALICE);
         assert_eq!(
             world.get_resource::<CarriedBests>(),
             Some(&CarriedBests {
-                bests: spot.best_times,
+                bests: spot.best_times.clone(),
+                to: ALICE.into()
+            })
+        );
+        // The travel journal goes along the same way (#2175).
+        assert!(!world.contains_resource::<CarriedJournal>(), "no journal");
+        spot.journal.arrive("did:plc:host", "2027-01-02");
+        world.insert_resource(spot.clone());
+        carry_what_a_guest_has(&mut world, ALICE);
+        assert_eq!(
+            world.get_resource::<CarriedJournal>(),
+            Some(&CarriedJournal {
+                journal: spot.journal,
                 to: ALICE.into()
             })
         );

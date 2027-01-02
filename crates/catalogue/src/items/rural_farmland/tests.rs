@@ -9,6 +9,7 @@ use crate::pds::{Generator, GeneratorKind};
 const SET: RedrawnSet = RedrawnSet {
     pieces: &[
         &barn::Barn,
+        &cider_house::CiderHouse,
         &farmhouse::Farmhouse,
         &grain_silo::GrainSilo,
         &greenhouse::Greenhouse,

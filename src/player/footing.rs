@@ -102,6 +102,10 @@ const SLOWS_M_S2: f32 = 5.0;
 /// get its middle over a tread before it can take the next.
 const STEEPEST_FLIGHT: f32 = 1.2;
 
+/// How many ledges one behind the other are looked over for the step they make
+/// together.
+const LEDGES: usize = 4;
+
 /// How far off the ground a body is cast ahead from, looking for a step (m),
 /// at most; a small one by its own size.
 const CLEAR_M: f32 = 0.03;
@@ -123,6 +127,9 @@ struct StepUp {
     edge: Vec3,
     /// Level, a unit: from the edge in over the tread.
     inward: Vec3,
+    /// How high the feet were when the body last stood, before this step and
+    /// those it took in one go with it (m).
+    from: f32,
     /// How long the body has been at it (s).
     age: f32,
 }
@@ -1014,6 +1021,17 @@ enum Ahead {
     Step(StepUp, f32),
 }
 
+/// What a body came against, looked at more closely.
+enum Met {
+    /// No step it can take.
+    Wall,
+    /// A step, and how far off it is (m).
+    Step(StepUp, f32),
+    /// A ledge whose top is at `top` and `off` away (m), with no room on it
+    /// before the next riser.
+    Ledge { top: f32, off: f32 },
+}
+
 /// How a body goes over a step.
 struct Over {
     /// Its rise (m/s).
@@ -1044,9 +1062,10 @@ impl Stepping<'_, '_, '_> {
         }
         let found = self.find();
         let mut gap = None;
-        if let Some((step, off)) = found
-            && self.may_take(footing, &step)
+        if let Some((mut step, off)) = found
+            && let Some(from) = self.may_take(footing, &step)
         {
+            step.from = from;
             match footing.step.as_mut() {
                 Some(current) => {
                     if step.top > current.top + 0.01 {
@@ -1073,15 +1092,18 @@ impl Stepping<'_, '_, '_> {
         })
     }
 
-    /// Whether a step may be taken from where the body is: from the ground,
-    /// from a tread its middle stands over, or as the next of a flight that is
-    /// not too steep. Otherwise a body would run up any wall with ledges in it.
-    fn may_take(&self, footing: &mut Footing, step: &StepUp) -> bool {
+    /// Whether a step may be taken from where the body is, and from what
+    /// height it then began ([`StepUp::from`]): from the ground, from a tread
+    /// its middle stands over, or as the next of a flight that is not too
+    /// steep or no higher in all than one step. Otherwise a body would run up
+    /// any wall with ledges in it.
+    fn may_take(&self, footing: &mut Footing, step: &StepUp) -> Option<f32> {
+        let feet = self.walker.feet();
         let Some(last) = footing.step.or(footing.last) else {
-            return true;
+            return Some(feet);
         };
         if (step.top - last.top).abs() < 0.01 {
-            return true;
+            return Some(last.from);
         }
         if self
             .walker
@@ -1089,10 +1111,13 @@ impl Stepping<'_, '_, '_> {
             .is_some()
         {
             footing.last = None;
-            return true;
+            return Some(feet);
         }
         let run = (step.edge - last.edge).dot(step.inward);
-        step.top < last.top || (step.top - last.top) <= STEEPEST_FLIGHT * run
+        (step.top < last.top
+            || step.top - last.top <= STEEPEST_FLIGHT * run
+            || step.top - last.from <= self.walker.step_up() + 0.02)
+            .then_some(last.from)
     }
 
     /// What the head of a standing body at `at` meets within `reach` (m).
@@ -1180,6 +1205,10 @@ impl Stepping<'_, '_, '_> {
 
     /// The step at `hit`, which a body at `at` that goes `ahead` came against
     /// `clear` over its feet, and how far off it is (m).
+    ///
+    /// A ledge too narrow to stand on, with a riser behind it, is no step of
+    /// its own: the two are one, as high as the riser is - a kerb before a
+    /// boardwalk, a plinth under a sill.
     fn step_at(
         &self,
         ahead: Dir3,
@@ -1187,6 +1216,26 @@ impl Stepping<'_, '_, '_> {
         clear: f32,
         hit: &ShapeHitData,
     ) -> Option<(StepUp, f32)> {
+        let (mut hit, mut over, mut first) = (*hit, f32::NEG_INFINITY, None);
+        for _ in 0..LEDGES {
+            match self.meets(ahead, at, clear, &hit, over) {
+                Met::Wall => break,
+                Met::Step(step, off) => return Some((step, first.unwrap_or(off))),
+                Met::Ledge { top, off } => {
+                    first = first.or(Some(off));
+                    over = top;
+                    let up = Vec3::Y * (top - self.walker.feet() + 0.02);
+                    let reach = hit.distance + self.walker.radius();
+                    hit = self.cast(at + up, ahead, reach)?;
+                }
+            }
+        }
+        None
+    }
+
+    /// What the body came against at `hit`, if it is higher than `over`: see
+    /// [`Self::step_at`].
+    fn meets(&self, ahead: Dir3, at: Vec3, clear: f32, hit: &ShapeHitData, over: f32) -> Met {
         let Self {
             ground,
             walker,
@@ -1204,7 +1253,7 @@ impl Stepping<'_, '_, '_> {
             way
         };
         if inward.dot(way) < 0.2 {
-            return None;
+            return Met::Wall;
         }
         // The tread, a little way in from the edge.
         let edge = hit.point1;
@@ -1214,14 +1263,20 @@ impl Stepping<'_, '_, '_> {
         // end, and the less way there is to see that it rises at once.
         let near = ((radius - 0.04) * 0.1).clamp(0.005, 0.02);
         // A round edge is met below its top: there the tread begins further in.
-        let (onto, tread) = [near, radius * 0.3].into_iter().find_map(|onto| {
+        let Some((onto, tread)) = [near, radius * 0.3].into_iter().find_map(|onto| {
             drop(edge + inward * onto)
                 .filter(|tread| tread.normal.y >= WALKABLE_Y)
                 .map(|tread| (onto, tread))
-        })?;
+        }) else {
+            return Met::Wall;
+        };
         let high = tread.height - feet;
-        if high <= 0.01 || high > most + 0.02 || !ground.is_fixed(tread.collider) {
-            return None;
+        if high <= 0.01
+            || high > most + 0.02
+            || tread.height <= over + 0.01
+            || !ground.is_fixed(tread.collider)
+        {
+            return Met::Wall;
         }
         // A slope rises too: a step does it at once, a rounded one within a
         // hand's breadth.
@@ -1230,19 +1285,35 @@ impl Stepping<'_, '_, '_> {
             tread.height - foot >= STEEPEST_FLIGHT * (onto + beside)
         };
         if !at_once(beside) && !at_once(radius * 0.3) {
-            return None;
+            return Met::Wall;
         }
+        // The body is round underneath and meets a low edge under itself,
+        // which the lifted cast is not as near to.
+        let reaches = |radius: f32, high: f32| {
+            let high = high.clamp(0.0, radius);
+            (high * (2.0 * radius - high)).sqrt()
+        };
+        let nearer = reaches(radius, high) - reaches(radius - SLIMMER_M, high - clear - SLIMMER_M);
+        let off = (hit.distance - nearer).max(0.0);
+        let top = tread.height;
         // Ground on the far side, and not the top edge of a board.
         let deeper = (radius * 0.4).max(0.08);
-        let far = drop(edge + inward * deeper)?;
-        if (far.height - tread.height).abs() > deeper * STEEPEST + 0.02 {
-            return None;
+        let Some(far) = drop(edge + inward * deeper) else {
+            return Met::Wall;
+        };
+        let rises = far.height - top;
+        if rises.abs() > deeper * STEEPEST + 0.02 {
+            return if rises > 0.0 {
+                Met::Ledge { top, off }
+            } else {
+                Met::Wall
+            };
         }
         // Room for the body over it: straight up, a little way in - a flight's
         // next riser is no further - and for its head all the way.
         let up = Vec3::Y * (high + 0.02);
         if self.cast(at, Dir3::Y, up.y).is_some() {
-            return None;
+            return Met::Wall;
         }
         let shut = |ahead: Dir3| {
             self.cast(at + up, ahead, hit.distance + radius * 0.5)
@@ -1253,34 +1324,28 @@ impl Stepping<'_, '_, '_> {
                 })
         };
         if let Some(wall) = shut(ahead) {
+            let Some(wall) = wall.normal1.with_y(0.0).try_normalize() else {
+                return Met::Wall;
+            };
+            if wall.dot(inward) < -0.5 {
+                return Met::Ledge { top, off };
+            }
             // A wall beside the step, and not one that stands on it: over the
             // step the body goes on along it.
-            let wall = wall.normal1.with_y(0.0).try_normalize()?;
             let along = way - wall * wall.dot(way);
-            if wall.dot(inward) < -0.5
-                || along.length() < 0.2
-                || shut(Dir3::new(along).ok()?).is_some()
-            {
-                return None;
+            let on = Dir3::new(along).ok().filter(|_| along.length() >= 0.2);
+            if on.is_none_or(|on| shut(on).is_some()) {
+                return Met::Wall;
             }
         }
-        // The body is round underneath and meets a low edge under itself,
-        // which the lifted cast is not as near to.
-        let reaches = |radius: f32, high: f32| {
-            let high = high.clamp(0.0, radius);
-            (high * (2.0 * radius - high)).sqrt()
+        let step = StepUp {
+            top,
+            edge,
+            inward,
+            from: feet,
+            age: 0.0,
         };
-        let nearer = reaches(radius, high) - reaches(radius - SLIMMER_M, high - clear - SLIMMER_M);
-        let off = (hit.distance - nearer).max(0.0);
-        Some((
-            StepUp {
-                top: tread.height,
-                edge,
-                inward,
-                age: 0.0,
-            },
-            off,
-        ))
+        Met::Step(step, off)
     }
 }
 

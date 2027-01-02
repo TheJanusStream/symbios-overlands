@@ -54,13 +54,31 @@
 //!
 //! Only what is solid and stays where it is counts: the ground, and the solid
 //! parts of what is built. A body, a vehicle, a sensor and what a world's game
-//! has hidden do not; a door does until it is open. A roof that was drawn but
-//! never made solid cannot be felt, and the camera stays out.
+//! has hidden do not; a game's door does until it is open. A roof that was
+//! drawn but never made solid cannot be felt, and the camera stays out.
+//!
+//! **A door that opens for who comes** (#2174) is never solid, and shuts behind
+//! them: a camera that looked in through the doorway would stand before it.
+//! So its doorway counts as shut, whether it is open or not, once the body is
+//! a pace through it ([`cfg::ROOF_DOOR_M`]), and sooner where it shuts on one
+//! who has stopped right behind it - on the way in the camera comes
+//! in with the body, and on the way out it comes out. With a roof over the
+//! body, a doorway between the two is enough for it to be inside: where
+//! windows with no glass in them go all round there are places outside to see it
+//! from, and behind the door is none of them.
+//!
+//! **A pane of glass** is not solid either, for the daylight comes in through
+//! it. Nobody looks into their own room from the garden, so it shuts a way
+//! round as a wall does, and the camera stays on the body's side of it
+//! ([`Solids::glass`]): a café with windows on two sides is a room. A hole with
+//! no pane in it is open, to the camera as well.
 
 use avian3d::prelude::{
     Collider, ColliderOf, RigidBody, Sensor, ShapeCastConfig, SpatialQuery, SpatialQueryFilter,
 };
+use bevy::camera::primitives::Aabb;
 use bevy::ecs::system::SystemParam;
+use bevy::math::Affine3A;
 use bevy::prelude::*;
 use bevy_panorbit_camera::PanOrbitCamera;
 
@@ -70,6 +88,7 @@ use crate::interaction::locomotion::{locomotion_reach, locomotion_total_height};
 use crate::pds::LocomotionConfig;
 use crate::state::{LiveAvatarRecord, LocalPlayer, LocalSettings};
 use crate::terrain::FinishedHeightMap;
+use crate::world_builder::{Leaf, Pane, spin::Spinner};
 
 /// What stands fast in the world, as the camera meets it.
 #[derive(SystemParam)]
@@ -78,6 +97,11 @@ pub struct Solids<'w, 's> {
     sensors: Query<'w, 's, (), With<Sensor>>,
     owners: Query<'w, 's, &'static ColliderOf>,
     bodies: Query<'w, 's, &'static RigidBody>,
+    doors: Query<'w, 's, (Entity, &'static Spinner, &'static ChildOf), With<Leaf>>,
+    panes: Query<'w, 's, (&'static Aabb, &'static GlobalTransform), With<Pane>>,
+    parts: Query<'w, 's, &'static Children>,
+    drawn: Query<'w, 's, (&'static Aabb, &'static GlobalTransform)>,
+    frames: Query<'w, 's, &'static GlobalTransform>,
 }
 
 impl Solids<'_, '_> {
@@ -113,6 +137,68 @@ impl Solids<'_, '_> {
             .map(|hit| hit.distance)
     }
 
+    /// How far off the lens would meet a door within `far` of `from`, that way,
+    /// where it shuts: one that is shut, or that is [`cfg::ROOF_DOOR_M`] away,
+    /// as it will be before long. `None` also for a body that stands in it.
+    fn doorway(&self, from: Vec3, way: Dir3, far: f32) -> Option<f32> {
+        self.doors
+            .iter()
+            .filter_map(|(door, spinner, child_of)| {
+                let (least, most) = self.leaf(door)?;
+                let shut = spinner.hangs(self.frames.get(child_of.parent()).ok()?);
+                let off = meets(&shut, least, most, from, way)?;
+                (off < far && (spinner.is_shut() || off >= cfg::ROOF_DOOR_M)).then_some(off)
+            })
+            .reduce(f32::min)
+    }
+
+    /// How far off the lens would meet a pane of glass within `far` of `from`,
+    /// that way.
+    fn glass(&self, from: Vec3, way: Dir3, far: f32) -> Option<f32> {
+        self.panes
+            .iter()
+            .filter(|(aabb, at)| {
+                let near = far + cfg::ROOF_LENS_BALL_M + at.radius_vec3a(aabb.half_extents);
+                let middle = at.affine().transform_point3a(aabb.center);
+                middle.distance_squared(from.into()) < near * near
+            })
+            .filter_map(|(aabb, at)| {
+                let (least, most) = (aabb.min().into(), aabb.max().into());
+                meets(&at.affine(), least, most, from, way)
+            })
+            .filter(|&off| off < far)
+            .reduce(f32::min)
+    }
+
+    /// The box round all that `door` draws, in its own frame.
+    fn leaf(&self, door: Entity) -> Option<(Vec3, Vec3)> {
+        let into = self.frames.get(door).ok()?.affine().inverse();
+        let (mut least, mut most) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
+        let hangs = self.parts.iter_descendants::<Children>(door);
+        for (aabb, at) in std::iter::once(door)
+            .chain(hangs)
+            .filter_map(|part| self.drawn.get(part).ok())
+        {
+            let placed = into * at.affine();
+            for corner in 0..8 {
+                let side = |bit: u32| if corner & bit == 0 { -1.0 } else { 1.0 };
+                let off = Vec3::from(aabb.half_extents) * Vec3::new(side(1), side(2), side(4));
+                let corner = placed.transform_point3(Vec3::from(aabb.center) + off);
+                (least, most) = (least.min(corner), most.max(corner));
+            }
+        }
+        (least.is_finite() && most.is_finite()).then_some((least, most))
+    }
+
+    /// Whether the camera takes a body whose middle is at `from` to be in a
+    /// room, if it stays there.
+    #[cfg(test)]
+    pub(crate) fn is_a_room(&self, from: Vec3) -> bool {
+        let mut around = Around::default();
+        around.feel(Around::ALL, from, self);
+        around.inside()
+    }
+
     /// Where a body dropped from `from` comes to stand, `far` under it at the
     /// most: for the drawing tool's walker, which has no physics of its own.
     #[cfg(not(target_arch = "wasm32"))]
@@ -145,15 +231,52 @@ impl Solids<'_, '_> {
     }
 }
 
+/// How far from `from` the lens meets the box from `least` to `most` in the
+/// frame of `placed`, that way, if it does and does not begin in it.
+fn meets(placed: &Affine3A, least: Vec3, most: Vec3, from: Vec3, way: Dir3) -> Option<f32> {
+    let lens = cfg::ROOF_LENS_BALL_M
+        / Vec3::new(
+            placed.matrix3.x_axis.length(),
+            placed.matrix3.y_axis.length(),
+            placed.matrix3.z_axis.length(),
+        );
+    let into = placed.inverse();
+    let (at, goes) = (into.transform_point3(from), into.transform_vector3(*way));
+    enters(at, goes, least - lens, most + lens)
+}
+
+/// How far along `goes` from `at` a line enters the box from `least` to `most`,
+/// if it does and does not begin in it.
+fn enters(at: Vec3, goes: Vec3, least: Vec3, most: Vec3) -> Option<f32> {
+    let (mut enters, mut leaves) = (f32::NEG_INFINITY, f32::INFINITY);
+    for axis in 0..3 {
+        if goes[axis].abs() < 1e-9 {
+            if at[axis] < least[axis] || at[axis] > most[axis] {
+                return None;
+            }
+            continue;
+        }
+        let one = (least[axis] - at[axis]) / goes[axis];
+        let other = (most[axis] - at[axis]) / goes[axis];
+        enters = enters.max(one.min(other));
+        leaves = leaves.min(one.max(other));
+    }
+    (enters > 0.0 && enters <= leaves).then_some(enters)
+}
+
 /// How far off the camera may stand looking down `back` at `from`, `chosen` at
 /// the most: as far as a ball can go, less a little, so that it does not stand
 /// with its back to the wall and its head in what hangs from the ceiling -
-/// beams, lamps and roots are seldom solid.
-fn room_behind(solids: &Solids, from: Vec3, back: Dir3, chosen: f32) -> f32 {
+/// beams, lamps and roots are seldom solid. And how far, where that is less,
+/// if it is to stay on the body's side of a door.
+fn room_behind(solids: &Solids, from: Vec3, back: Dir3, chosen: f32) -> (f32, Option<f32>) {
     let (share, over) = (cfg::ROOF_SPARES, cfg::ROOF_SPARES_FROM_M);
     let far = chosen.max((chosen - share * over) / (1.0 - share));
+    let spared = |clear: f32| (clear - share * (clear - over).max(0.0)).min(chosen);
     let clear = solids.clear(from, back, far);
-    (clear - share * (clear - over).max(0.0)).min(chosen)
+    let clear = solids.glass(from, back, clear).unwrap_or(clear);
+    let door = solids.doorway(from, back, clear);
+    (spared(clear), door.map(spared))
 }
 
 /// How many ways round a body are felt.
@@ -188,8 +311,10 @@ impl Around {
                 let turn = way as f32 / WAYS as f32 * std::f32::consts::TAU;
                 let (up, level) = cfg::ROOF_LOOK_UP.sin_cos();
                 let toward = Vec3::new(turn.sin() * level, up, turn.cos() * level);
-                self.shut[way] = Dir3::new(toward)
-                    .is_ok_and(|toward| solids.shut(from, toward, cfg::ROOF_LOOK_M));
+                self.shut[way] = Dir3::new(toward).is_ok_and(|toward| {
+                    solids.shut(from, toward, cfg::ROOF_LOOK_M)
+                        || solids.glass(from, toward, cfg::ROOF_LOOK_M).is_some()
+                });
             }
             self.next = (self.next + 1) % Self::ALL;
             self.felt = (self.felt + 1).min(Self::ALL);
@@ -389,7 +514,11 @@ impl UnderARoof {
         } else {
             self.around = Around::default();
         }
-        self.change_phase(sight, wanted, arriving, dt);
+        let behind_a_door = self.around.roof
+            && room_behind(solids, sight.focus, sight.back, sight.chosen)
+                .1
+                .is_some();
+        self.change_phase(sight, wanted, behind_a_door, arriving, dt);
 
         let whole = if self.phase == Phase::Open {
             sight.open_air
@@ -413,8 +542,9 @@ impl UnderARoof {
         let distance = match self.phase {
             Phase::Open => self.follow(was, sight.open_air, 0.0, dt),
             Phase::Inside | Phase::Leaving { .. } => {
-                let clear = room_behind(solids, origin, sight.back, sight.chosen);
+                let (clear, door) = room_behind(solids, origin, sight.back, sight.chosen);
                 if self.phase == Phase::Inside {
+                    let clear = door.unwrap_or(clear);
                     if arriving {
                         self.speed = 0.0;
                         self.goal = clear;
@@ -422,6 +552,9 @@ impl UnderARoof {
                     } else {
                         self.follow(was, clear, cfg::ROOF_HOLD_S, dt)
                     }
+                } else if let Some(before) = door {
+                    // It is still in the house, and the door shuts.
+                    self.follow(was, before, 0.0, dt)
                 } else {
                     // Against the distance outside, once it is given back.
                     if clear >= sight.chosen - 1e-3 && self.outside.is_none() {
@@ -445,7 +578,14 @@ impl UnderARoof {
 
     /// In, once what is around has said so for a moment, and out likewise: a
     /// roof one is only passing under is none.
-    fn change_phase(&mut self, sight: &Sight, wanted: bool, arriving: bool, dt: f32) {
+    fn change_phase(
+        &mut self,
+        sight: &Sight,
+        wanted: bool,
+        behind_a_door: bool,
+        arriving: bool,
+        dt: f32,
+    ) {
         if !wanted {
             self.phase = Phase::Open;
             self.otherwise = 0.0;
@@ -457,9 +597,10 @@ impl UnderARoof {
             self.phase = Phase::Open;
         }
         let after = match self.phase {
+            Phase::Inside if behind_a_door => None,
             Phase::Inside => self.around.out_after(),
             Phase::Open | Phase::Leaving { .. } => {
-                self.around.inside().then_some(cfg::ROOF_IN_AFTER_S)
+                (self.around.inside() || behind_a_door).then_some(cfg::ROOF_IN_AFTER_S)
             }
         };
         self.otherwise = if after.is_some() {
@@ -584,11 +725,15 @@ impl UnderARoof {
         }
         // Twice: how far the view rises hangs on how near the camera is.
         let mut origin = sight.focus;
+        let room = |origin: Vec3| {
+            let (clear, door) = room_behind(solids, origin, sight.back, sight.chosen);
+            door.unwrap_or(clear)
+        };
         for _ in 0..2 {
-            let clear = room_behind(solids, origin, sight.back, sight.chosen);
+            let clear = room(origin);
             origin = sight.focus + Vec3::Y * Self::lift(sight.rise, clear, sight.chosen);
         }
-        let clear = room_behind(solids, origin, sight.back, sight.chosen);
+        let clear = room(origin);
         Some(origin + *sight.back * clear.max(cfg::ROOF_NEAREST_M))
     }
 }
@@ -1033,6 +1178,167 @@ mod tests {
         for pair in walk.seen.windows(2) {
             let moved = pair[0].camera.distance(pair[1].camera);
             assert!(moved < 1.3, "jumped {moved} m at {:?}", pair[1]);
+        }
+    }
+
+    /// **Through a door that shuts behind one** (#2174): the camera comes in
+    /// with the body and stands before no shut door, on the way in or out.
+    /// Where there is none in the doorway it looks in through it, as it did. In
+    /// a house of windows, whose walls are no higher than a sill, as well.
+    #[test]
+    fn the_camera_comes_through_a_door_with_the_body() {
+        use crate::pds::{Fp, Fp3, Generator, Spin, SpinTerm};
+        let mut diner = house();
+        for (middle, size) in &mut diner {
+            if size.y > 2.0 {
+                (middle.y, size.y) = (0.45, 0.9);
+            }
+        }
+        for (walls, door, scale) in [
+            (&house(), false, 1.0),
+            (&house(), true, 1.0),
+            (&house(), true, 1.5),
+            (&diner, false, 1.0),
+            (&diner, true, 1.0),
+        ] {
+            let mut walk = Walk::among(walls, FAR, 60.0);
+            let mut hung = None;
+            if door {
+                // Hinged at the left post, 1.5 m wide and 2.2 m high, and as
+                // it would stand open: what counts is where it shuts.
+                let mut node = Generator::default_cuboid();
+                node.spin = Some(Spin {
+                    axis: Fp3([0.0, 1.0, 0.0]),
+                    terms: vec![SpinTerm::Opens {
+                        turn: Fp(95.0),
+                        near: Fp(2.4),
+                    }],
+                });
+                let hinge = Transform::from_xyz(-0.75 / scale, 0.0, 3.15 / scale);
+                let mut leaf = Spinner::of_node(&node, hinge, 0.0).expect("it opens");
+                leaf.stand_open(1.0);
+                let open = hinge.with_rotation(Quat::from_rotation_y(95f32.to_radians()));
+                let board = Aabb::from_min_max(
+                    Vec3::new(0.0, 0.0, -0.03) / scale,
+                    Vec3::new(1.5, 2.2, 0.03) / scale,
+                );
+                let house = Transform::from_scale(Vec3::splat(scale));
+                let world = walk.app.world_mut();
+                let house = world.spawn(house).id();
+                let leaf = world.spawn((leaf, Leaf, open, ChildOf(house))).id();
+                world.spawn((board, Transform::IDENTITY, ChildOf(leaf)));
+                hung = Some(leaf);
+            }
+            walk.stand(0.5);
+            if let Some(leaf) = hung {
+                // Right behind it, and then it shuts on who stays there.
+                walk.to(Vec3::new(0.0, 0.0, 2.3), WALK).stand(1.0);
+                let outside = walk.last();
+                assert!(outside.camera.z > 3.3, "x{scale}: {outside:?}");
+                let mut shuts = |open: f32| {
+                    let world = walk.app.world_mut();
+                    world.get_mut::<Spinner>(leaf).unwrap().stand_open(open);
+                    walk.stand(1.0);
+                    walk.last()
+                };
+                let within = shuts(0.0);
+                assert!(within.camera.z < 3.15, "x{scale}: {within:?}");
+                shuts(1.0);
+            }
+            walk.to(Vec3::new(0.0, 0.0, 1.2), WALK).stand(1.0);
+            let within = walk.last();
+            assert_eq!(within.camera.z < 3.0, door, "x{scale}: {within:?}");
+            assert!(within.inside || !door, "{within:?}");
+            let from = walk.seen.len();
+            walk.to(Vec3::new(0.0, 0.0, 7.0), WALK).stand(0.5);
+            if door {
+                // Out of it again: never long behind the door with the body a
+                // stride before it.
+                let behind = walk.seen[from..]
+                    .iter()
+                    .filter(|frame| frame.feet.z > 5.2 && frame.camera.z < 3.3)
+                    .count();
+                assert!(behind <= 15, "x{scale}: behind it for {behind} frames");
+            }
+            walk.to(FAR, WALK).stand(3.0);
+            let out = walk.last();
+            assert!(
+                !out.inside && (out.distance - crate::basis::view::ORBIT_RADIUS).abs() < 1e-3,
+                "{out:?}"
+            );
+            for pair in walk.seen.windows(2) {
+                let moved = pair[0].camera.distance(pair[1].camera);
+                assert!(moved < 1.3, "jumped {moved} m at {:?}", pair[1]);
+            }
+        }
+    }
+
+    /// **Glass is no way out** (#2174): before a window a person is seen from
+    /// within the room, and through the same hole without a pane from outside.
+    /// It holds the camera of somebody in the garden not at all.
+    #[test]
+    fn the_camera_stays_on_this_side_of_a_pane() {
+        // A wall toward +Z with a hole in it, 2 m wide, from knee to lintel.
+        let mut walls = house();
+        walls.truncate(4);
+        walls.extend([
+            (Vec3::new(-2.0, 1.4, 3.15), Vec3::new(2.0, 2.8, 0.3)),
+            (Vec3::new(2.0, 1.4, 3.15), Vec3::new(2.0, 2.8, 0.3)),
+            (Vec3::new(0.0, 0.25, 3.15), Vec3::new(2.0, 0.5, 0.3)),
+            (Vec3::new(0.0, 2.65, 3.15), Vec3::new(2.0, 0.3, 0.3)),
+        ]);
+        let garden = Vec3::new(0.0, 0.0, 5.0);
+        for (glazed, scale) in [(false, 1.0), (true, 1.0), (true, 1.6)] {
+            let among = |at: Vec3| {
+                let mut walk = Walk::among(&walls, at, 60.0);
+                if glazed {
+                    // As a plane is drawn: flat on the ground, and then stood up.
+                    let pane = Transform::from_xyz(0.0, 1.5, 3.15)
+                        .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2))
+                        .with_scale(Vec3::splat(scale));
+                    let half = Vec3::new(1.0, 0.0, 1.0) / scale;
+                    let world = walk.app.world_mut();
+                    world.spawn((Pane, pane, Aabb::from_min_max(-half, half)));
+                }
+                walk
+            };
+            let mut walk = among(Vec3::new(0.0, 0.0, 1.5));
+            walk.stand(3.0);
+            let within = walk.last();
+            assert!(within.inside, "x{scale}: {within:?}");
+            assert_eq!(within.camera.z < 3.15, glazed, "x{scale}: {within:?}");
+            let mut walk = among(garden);
+            walk.stand(1.0);
+            let out = walk.last();
+            assert!((out.distance - crate::basis::view::ORBIT_RADIUS).abs() < 1e-3);
+        }
+    }
+
+    /// **A room of glass is a room** (#2174): with windows all round on walls no
+    /// higher than a sill one is inside, and with no glass in them outside.
+    #[test]
+    fn windows_all_round_are_walls_to_the_camera() {
+        let mut walls = house();
+        for (middle, size) in &mut walls {
+            if size.y > 2.0 {
+                (middle.y, size.y) = (0.45, 0.9);
+            }
+        }
+        for glazed in [false, true] {
+            let mut walk = Walk::among(&walls, Vec3::new(1.0, 0.0, 0.0), 60.0);
+            for side in 0..if glazed { 4 } else { 0 } {
+                let turn = Quat::from_rotation_y(side as f32 * std::f32::consts::FRAC_PI_2);
+                let stood = Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
+                let pane = Transform::from_translation(turn * Vec3::new(0.0, 1.85, 3.15))
+                    .with_rotation(turn * stood);
+                let half = Vec3::new(3.0, 0.0, 0.95);
+                let world = walk.app.world_mut();
+                world.spawn((Pane, pane, Aabb::from_min_max(-half, half)));
+            }
+            walk.stand(3.0);
+            let within = walk.last();
+            assert_eq!(within.inside, glazed, "{within:?}");
+            assert_eq!(within.camera.z < 3.15, glazed, "{within:?}");
         }
     }
 

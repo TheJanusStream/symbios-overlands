@@ -87,10 +87,13 @@ pub(super) struct EditorOpening {
     /// changing. That is exactly the kind of change a screenshot catches and
     /// a test does not.
     pub(super) avatar: bool,
+    /// `--editor-journal`: open the travel journal (#2175) instead of the World Editor,
+    /// with what this preferences folder holds of it for the world's own account.
+    pub(super) journal: Option<std::path::PathBuf>,
 }
 
 /// Every managed window, so `--editor-window` can name any of them.
-const WINDOWS: [UiWindow; 12] = [
+const WINDOWS: [UiWindow; 13] = [
     UiWindow::Chat,
     UiWindow::People,
     UiWindow::Avatar,
@@ -103,6 +106,7 @@ const WINDOWS: [UiWindow; 12] = [
     UiWindow::Settings,
     UiWindow::NewWorld,
     UiWindow::NewAvatar,
+    UiWindow::Journal,
 ];
 
 /// Parse `--editor-tab` by the tab's visible label.
@@ -189,6 +193,7 @@ pub(super) fn register(
     // Read before `opening` is moved into the world below.
     let avatar_editor = opening.avatar;
     let drafts = opening.drafts.clone();
+    let journal = opening.journal.clone();
     app.add_plugins(EguiPlugin::default())
         .insert_resource(crate::camera::egui_global_settings())
         .insert_state(AppState::InGame)
@@ -217,8 +222,9 @@ pub(super) fn register(
         // one editor is up - the World Editor, or the Avatar editor under
         // `--editor-avatar`.
         .insert_resource(ui::toolbar::UiPanels {
-            world_editor: !avatar_editor,
+            world_editor: !avatar_editor && journal.is_none(),
             avatar: avatar_editor,
+            journal: journal.is_some(),
             controls: false,
             ..default()
         })
@@ -322,6 +328,7 @@ pub(super) fn register(
                 ui::new_world::new_world_ui,
                 ui::new_avatar::new_avatar_ui,
                 ui::avatar::avatar_ui,
+                ui::journal::journal_ui,
                 ui::toast::toast_ui,
                 script::paint_cursor,
             )
@@ -330,6 +337,7 @@ pub(super) fn register(
         );
     crate::terrain::register_headless_edits(app);
     register_avatar_editor(app);
+    register_journal(app, journal, did);
     if let Some(folder) = drafts {
         app.init_resource::<PublishFeedback<crate::pds::InventoryRecord>>()
             .add_plugins(ui::drafts::DraftsPlugin {
@@ -474,6 +482,28 @@ fn register_avatar_editor(app: &mut App) {
         .init_resource::<crate::world_builder::asset_failure::AssetRetryRequests>();
 }
 
+/// The travel journal (#2175) as `folder` keeps it for the account `did`, in the files
+/// the game itself keeps it in: `journals/<DID>.json`, and the photos beside it. Read
+/// once, and never written.
+fn register_journal(app: &mut App, folder: Option<std::path::PathBuf>, did: &str) {
+    let kept = folder.as_ref().map(|folder| {
+        let file = crate::prefs::account_file_name(did);
+        let path = folder.join("journals").join(file);
+        let json = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("--editor-journal {}: {e}", path.display()));
+        serde_json::from_str::<crate::journal::Journal>(&json)
+            .unwrap_or_else(|e| panic!("--editor-journal {}: {e}", path.display()))
+    });
+    let store = folder.map_or_else(
+        crate::prefs::PrefsStore::memory,
+        crate::prefs::PrefsStore::Dir,
+    );
+    app.insert_resource(kept.unwrap_or_default())
+        .insert_resource(store)
+        .insert_resource(crate::prefs::PrefsOwner(Some(did.to_owned())))
+        .init_resource::<ui::journal::JournalView>();
+}
+
 /// The wardrobe entry the stand-in's record names. Nothing fetches it - the
 /// resolved body beside it is what the tab draws - but the rkey has to be a
 /// real TID shape, because the record is sanitised like any other.
@@ -544,7 +574,8 @@ mod tests {
                 | UiWindow::Controls
                 | UiWindow::Settings
                 | UiWindow::NewWorld
-                | UiWindow::NewAvatar => WINDOWS.contains(&window),
+                | UiWindow::NewAvatar
+                | UiWindow::Journal => WINDOWS.contains(&window),
             }
         }
         for window in WINDOWS {

@@ -838,6 +838,21 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   and the volumes the World Editor draws round every zone
   [`src/editor_gizmo/zones.rs`](../src/editor_gizmo/zones.rs). Ready pieces
   are in the catalogue's [`play`](../crates/catalogue/src/items/play/) folder.
+- [`src/journal/`](../src/journal/) - the travel journal (#2175): the worlds one
+  has been to, and in each the places found, whom one met, what one won and the
+  photos taken. [`notes.rs`](../src/journal/notes.rs) writes it from what the
+  game does anyway: a place to find is a board in an item whose name holds
+  `find_note`, and a game is won when a course is finished, a hunt completed, or
+  a rule shows a piece whose name holds `prize`, as every seeded world's do.
+  Whom one meets is told by [`src/life/meeting.rs`](../src/life/meeting.rs).
+  [`keep.rs`](../src/journal/keep.rs) keeps it on this computer, in a slot of its
+  own for each account beside the preferences. It is saved as soon as something is
+  written into it, as a browser's tab closes without a word, and merged with the
+  slot from what both began with, so that two sessions lose nothing of each
+  other's and a page torn out in one stays out. A guest's goes along to the
+  account they sign in with; an agent keeps none. Nothing of it is sent or written
+  into a repository.
+  The window is [`src/ui/journal.rs`](../src/ui/journal.rs).
 - [`src/life/`](../src/life/), [`crates/records/src/pds/life.rs`](../crates/records/src/pds/life.rs) - those
   who live in a world, and its seats (#2160). Two record kinds: `Inhabitants`
   (who, how many, how far they roam, their temper) and `Seat` (how many sit side
@@ -1279,7 +1294,8 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   houses, landmark and paving, and `dress.rs` turns the plan into buildings and
   instance sets of houses - #2117; before the other buildings it stands one that
   can be walked into, where the theme has one - `CatalogueEntry::walk_in`,
-  #2174 - at its own size, its floor over the ground), what is strange about it
+  #2174 - at its own size, its floor over the ground, and on top of what the other
+  buildings may weigh in a record, or there would be no others), what is strange about it
   ([`strange.rs`](../crates/worlds/src/room/strange.rs), #2118: colours, then a small
   thing grown tall, then a quarter another people built, then their landmark, each coming in
   at a point of the slider the seed draws), a realistic-first palette (with a bounded exotic lean reserved for

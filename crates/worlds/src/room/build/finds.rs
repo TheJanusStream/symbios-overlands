@@ -207,7 +207,7 @@ impl World<'_> {
     }
 
     /// Paints `lines` on the ground, as many as there is room for.
-    fn paint(&mut self, lines: impl Iterator<Item = Vec<Fp2>>) {
+    pub(super) fn paint(&mut self, lines: impl Iterator<Item = Vec<Fp2>>) {
         if let Some(terrain) = self.terrain_mut() {
             let room = crate::pds::limits::MAX_PATH_LINES.saturating_sub(terrain.paths.lines.len());
             terrain.paths.lines.extend(lines.take(room));
